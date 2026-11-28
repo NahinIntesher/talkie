@@ -126,17 +126,6 @@ class _BubbleSettingsRowState extends State<BubbleSettingsRow>
         SwitchListTile(
           secondary: const Icon(LucideIcons.messageCircle),
           title: Text(t('চ্যাট বাবল', 'Chat bubbles')),
-          subtitle: Text(
-            ready
-                ? t(
-                    'ভাসমান বাবল থেকে চ্যাট করুন',
-                    'Message from a floating bubble',
-                  )
-                : t(
-                    'চ্যাট বাবলের জন্য Android অনুমতি দিন',
-                    'Allow chat bubbles in Android settings',
-                  ),
-          ),
           value: status.enabled,
           onChanged: _busy
               ? null

@@ -3,10 +3,10 @@
 import { create } from 'zustand';
 import * as e2ee from '@talkie/e2ee';
 import type { AttachmentRef, DeviceKey, PrivacyAudience, StatusViewer, WireStatus } from '@talkie/contracts';
-import { api } from '../api';
+import { api, retryTemporary } from '../api';
 import { realtime } from '../realtime';
 import { deviceKeys, rememberKeys, senderKeys } from './keys';
-import { loadProfiles } from './engine';
+import { loadConversations, loadProfiles } from './engine';
 import { prepareImage, prepareVideo, primeAttachment, uploadEncrypted } from './media';
 import { useChat } from './store';
 
@@ -54,7 +54,7 @@ async function decrypt(list: Array<WireStatus & { viewCount?: number }>): Promis
 }
 
 export async function loadStatus() {
-  const feed = await api<{ mine: Array<WireStatus & { viewCount: number }>; others: WireStatus[]; mutedOwnerIds: string[] }>('/chat/status/feed');
+  const feed = await retryTemporary(() => api<{ mine: Array<WireStatus & { viewCount: number }>; others: WireStatus[]; mutedOwnerIds: string[] }>('/chat/status/feed'));
   const [mine, others] = await Promise.all([decrypt(feed.mine), decrypt(feed.others)]);
   const byOwner = new Map<string, StatusItem[]>();
   for (const item of others.filter((s) => s.body)) byOwner.set(item.ownerId, [...(byOwner.get(item.ownerId) ?? []), item]);
@@ -73,8 +73,10 @@ async function audience(): Promise<string[]> {
   ]);
   if (privacy.status === 'nobody') return [];
   const people = new Set(contacts.map((c) => c.id));
-  if (privacy.status === 'everyone')
+  if (privacy.status === 'everyone') {
+    if (!useChat.getState().ready) await loadConversations();
     for (const conversation of Object.values(useChat.getState().conversations)) if (conversation.peerId) people.add(conversation.peerId);
+  }
   return [...people];
 }
 

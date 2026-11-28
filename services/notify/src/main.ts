@@ -67,12 +67,12 @@ service.app.post('/internal/email/otp', { preHandler: guards.requireInternal }, 
 /** The device's push token (Firebase Cloud Messaging). */
 service.app.put('/notify/push-token', { preHandler: guards.requireAuth }, async (request) => {
   const auth = caller(request);
-  const input = z.object({ provider: z.enum(['fcm', 'webpush']), token: z.string().min(10).max(1024), inlineReply: z.boolean().default(false), phoneRingtone: z.boolean().default(false) }).parse(request.body);
+  const input = z.object({ provider: z.enum(['fcm', 'webpush']), token: z.string().min(10).max(1024), inlineReply: z.boolean().default(false), phoneRingtone: z.boolean().default(false), fullScreenCalls: z.boolean().default(false) }).parse(request.body);
   await db.run(
-    `INSERT INTO push_tokens (device_id, user_id, provider, token, inline_reply, phone_ringtone) VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO push_tokens (device_id, user_id, provider, token, inline_reply, phone_ringtone, full_screen_calls) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE provider = VALUES(provider), token = VALUES(token), user_id = VALUES(user_id),
-       inline_reply = VALUES(inline_reply), phone_ringtone = VALUES(phone_ringtone)`,
-    [auth.deviceId, auth.userId, input.provider, input.token, input.inlineReply, input.phoneRingtone],
+       inline_reply = VALUES(inline_reply), phone_ringtone = VALUES(phone_ringtone), full_screen_calls = VALUES(full_screen_calls)`,
+    [auth.deviceId, auth.userId, input.provider, input.token, input.inlineReply, input.phoneRingtone, input.fullScreenCalls],
   );
   return { ok: true };
 });
@@ -110,8 +110,9 @@ else {
       return ((await response.json()) as { profiles: Array<{ id: string; displayName: string; locale: 'bn' | 'en' }> }).profiles;
     },
   });
-  bus.subscribe('notify-push', ['message.sent', 'call.ringing', 'device.revoked'], async (event) => {
+  bus.subscribe('notify-push', ['message.sent', 'call.ringing', 'call.ended', 'device.revoked'], async (event) => {
     if (event.type === 'message.sent') await push.messageSent(event);
+    if (event.type === 'call.ended') await push.callEnded(event);
     else if (event.type === 'call.ringing') await push.callRinging(event);
     else await push.deviceRevoked(event);
   });

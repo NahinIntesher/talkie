@@ -20,15 +20,22 @@ export function connectRealtime(): Socket {
     reconnectionDelay: 500,
     reconnectionDelayMax: 8_000,
   };
-  socket = url ? io(url, options) : io(options);
+  const current = url ? io(url, options) : io(options);
+  socket = current;
+  let retriedAuthorization = false;
   const notify = (state: 'connected' | 'connecting' | 'offline') => listeners.forEach((listener) => listener(state));
-  socket.on('connect', () => notify('connected'));
+  socket.on('connect', () => {
+    retriedAuthorization = false;
+    notify('connected');
+  });
   socket.on('disconnect', () => notify('connecting'));
   socket.io.on('reconnect_attempt', () => notify('connecting'));
   socket.on('connect_error', async (error) => {
     notify('offline');
-    // Expired access token: refresh it, then the next automatic attempt uses the new one.
-    if (error.message === 'unauthorized') await refreshSession();
+    if (error.message === 'unauthorized' && !retriedAuthorization) {
+      retriedAuthorization = true;
+      if (await refreshSession() && socket === current) current.connect();
+    }
   });
   return socket;
 }

@@ -26,28 +26,73 @@ class MeetScreen extends StatefulWidget {
 class _MeetScreenState extends State<MeetScreen> {
   final code = TextEditingController();
   List<Json> meetings = [];
+  List<Json> invitations = [];
+  bool loadFailed = false;
   bool busy = false;
+  late final void Function() stopUpdates;
 
   @override
   void initState() {
     super.initState();
+    stopUpdates = context.read<Chat>().on('meeting:update', (_) => load());
     load();
   }
 
   @override
   void dispose() {
     code.dispose();
+    stopUpdates();
     super.dispose();
   }
 
   Future<void> load() async {
     try {
-      final r = await api.get('/meet/meetings');
-      if (mounted) setState(() => meetings = (r['meetings'] as List).cast<Json>().where((m) => m['status'] == 'scheduled' || m['status'] == 'live').toList());
-    } catch (_) {}
+      final r = await retryTemporary(() => api.get('/meet/meetings'));
+      List<Json> upcoming(String key) => (r[key] as List? ?? []).cast<Json>()
+          .where((m) => m['status'] == 'scheduled' || m['status'] == 'live').toList();
+      if (mounted) {
+        setState(() {
+          meetings = upcoming('meetings');
+          invitations = upcoming('invitations');
+          loadFailed = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => loadFailed = true);
+    }
+  }
+
+  Future<void> acceptInvitation(String meetingCode) async {
+    try {
+      await api.post('/meet/meetings/$meetingCode/invitation/accept');
+      await load();
+    } catch (error) {
+      if (mounted) showMessage(context, '$error', error: true);
+    }
+  }
+
+  Future<void> invite(String meetingCode) async {
+    final chat = context.read<Chat>();
+    final t = context.read<Prefs>().t;
+    final contacts = chat.ordered().where((c) => c.peerId != null && c.active).toList();
+    final userId = await showModalBottomSheet<String>(context: context, builder: (sheet) =>
+      SafeArea(child: ListView(shrinkWrap: true, children: [
+        ListTile(title: Text(t('মিটিংয়ে আমন্ত্রণ', 'Invite to meeting'))),
+        if (contacts.isEmpty) ListTile(title: Text(t('কোনো চ্যাট নেই', 'No chats available'))),
+        for (final contact in contacts)
+          ListTile(title: Text(chat.titleOf(contact)), onTap: () => Navigator.pop(sheet, contact.peerId)),
+      ])));
+    if (userId == null || !mounted) return;
+    try {
+      await api.post('/meet/meetings/$meetingCode/invitees', {'userId': userId});
+      if (mounted) showMessage(context, t('আমন্ত্রণ পাঠানো হয়েছে', 'Invitation sent'));
+    } catch (error) {
+      if (mounted) showMessage(context, '$error', error: true);
+    }
   }
 
   void open(String meetingCode) {
+    if (!mounted) return;
     if (context.read<Calls>().phase != null) {
       context.read<Calls>().showCall(false);
       return;
@@ -70,8 +115,14 @@ class _MeetScreenState extends State<MeetScreen> {
   void joinCode() {
     final raw = code.text.trim();
     if (raw.isEmpty) return;
-    final meetingCode = raw.contains('/') ? raw.split('/').where((s) => s.isNotEmpty).last : raw;
-    open(meetingCode.toLowerCase());
+    final candidate = raw.contains('/') ? Uri.tryParse(raw)?.pathSegments.lastOrNull ?? '' : raw;
+    final clean = candidate.toLowerCase().replaceAll('-', '');
+    if (!RegExp(r'^[a-z]{10}$').hasMatch(clean)) {
+      final t = context.read<Prefs>().t;
+      showMessage(context, t('সঠিক মিটিং কোড লিখুন', 'Enter a valid meeting code'), error: true);
+      return;
+    }
+    open('${clean.substring(0, 3)}-${clean.substring(3, 7)}-${clean.substring(7)}');
   }
 
   @override
@@ -104,6 +155,18 @@ class _MeetScreenState extends State<MeetScreen> {
               child: Text(t('যোগ দিন', 'Join'), style: const TextStyle(fontWeight: FontWeight.w800)),
             ),
           ]),
+          if (loadFailed)
+            TextButton(onPressed: load, child: Text(t('মিটিং আবার লোড করুন', 'Retry loading meetings'))),
+          if (invitations.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            Text(t('আমন্ত্রণ', 'Invitations'), style: Theme.of(context).textTheme.titleMedium),
+            for (final m in invitations)
+              ListTile(
+                leading: const Icon(LucideIcons.mail),
+                title: Text((m['title'] as String?)?.isNotEmpty == true ? m['title'] as String : m['code'] as String),
+                trailing: TextButton(onPressed: () => acceptInvitation(m['code'] as String), child: Text(t('গ্রহণ করুন', 'Accept'))),
+              ),
+          ],
           if (meetings.isNotEmpty) ...[
             const SizedBox(height: 24),
             for (final m in meetings)
@@ -121,7 +184,9 @@ class _MeetScreenState extends State<MeetScreen> {
                             : m['code'] as String,
                     style: TextStyle(color: m['status'] == 'live' ? p.success : p.subtle, fontWeight: FontWeight.w700),
                   ),
-                  trailing: Icon(LucideIcons.chevronRight, color: p.subtle),
+                  trailing: m['myRole'] == 'host' || m['myRole'] == 'cohost'
+                      ? IconButton(tooltip: t('আমন্ত্রণ', 'Invite'), onPressed: () => invite(m['code'] as String), icon: const Icon(LucideIcons.userPlus))
+                      : Icon(LucideIcons.chevronRight, color: p.subtle),
                   onTap: () => open(m['code'] as String),
                 ),
               ),

@@ -10,6 +10,7 @@ import '../chat/models.dart';
 import '../core/api.dart';
 import '../core/crypto.dart';
 import '../core/realtime.dart';
+import '../core/push.dart';
 
 enum CallPhase { outgoing, connecting, active, reconnecting, ended }
 
@@ -353,6 +354,7 @@ class Calls extends ChangeNotifier {
   void _ring(Json call) {
     chat.loadProfiles([call['initiatorId'] as String]);
     incoming = call;
+    if (chat.appVisible) unawaited(push.dismissIncomingCall(call['id'] as String).catchError((_) {}));
     _startRing();
     _changed();
   }
@@ -448,6 +450,12 @@ class Calls extends ChangeNotifier {
     _changed();
   }
 
+  Future<void> selectOutput(MediaDevice device) async {
+    await Hardware.instance.selectAudioOutput(device);
+    speakerOn = device.deviceId == 'speaker';
+    _changed();
+  }
+
   Future<void> flipCamera() async {
     final track = room?.localParticipant?.videoTrackPublications.firstOrNull?.track;
     if (track is! LocalVideoTrack) return;
@@ -502,6 +510,7 @@ class Calls extends ChangeNotifier {
   }
 
   void _ended(String callId, String outcome) {
+    unawaited(push.dismissIncomingCall(callId).catchError((_) {}));
     if (recoverable?['id'] == callId) { recoverable = null; _changed(); }
     if (incoming?['id'] == callId) {
       _stopRing();

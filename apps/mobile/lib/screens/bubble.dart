@@ -36,7 +36,12 @@ class _MessageBubbleState extends State<MessageBubble> {
     final m = widget.message;
     final t = prefs.t;
     final mine = m.senderId == chat.me;
-    if (!m.deleted && m.kind == 'call') return _CallHistoryCard(message: m, mine: mine, onLongPress: widget.onLongPress);
+    if (!m.deleted && m.kind == 'call') {
+      return Padding(
+        padding: EdgeInsets.only(left: mine ? 0 : 32),
+        child: _CallHistoryCard(message: m, mine: mine, onLongPress: widget.onLongPress),
+      );
+    }
     final media = m.kind == 'image' || m.kind == 'video';
     final fg = mine ? p.bubbleOutText : p.text;
     final meta = mine ? p.bubbleOutText.withValues(alpha: 0.75) : p.subtle;

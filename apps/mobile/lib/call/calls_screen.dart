@@ -20,22 +20,34 @@ class CallsScreen extends StatefulWidget {
 
 class _CallsScreenState extends State<CallsScreen> {
   List<Json>? calls;
+  late final void Function() stopUpdates;
+  bool loadFailed = false;
 
   @override
   void initState() {
     super.initState();
+    stopUpdates = context.read<Chat>().on('call:ended', (_) => load());
     load();
+  }
+
+  @override
+  void dispose() {
+    stopUpdates();
+    super.dispose();
   }
 
   Future<void> load() async {
     try {
-      final r = await api.get('/meet/calls');
+      final r = await retryTemporary(() => api.get('/meet/calls'));
       final list = (r['calls'] as List).cast<Json>();
       if (!mounted) return;
       context.read<Chat>().loadProfiles(list.expand((c) => (c['participants'] as List).map((p) => p['userId'] as String)));
-      setState(() => calls = list);
+      setState(() {
+        calls = list;
+        loadFailed = false;
+      });
     } catch (_) {
-      if (mounted) setState(() => calls ??= []);
+      if (mounted) setState(() => loadFailed = true);
     }
   }
 
@@ -43,15 +55,15 @@ class _CallsScreenState extends State<CallsScreen> {
   Widget build(BuildContext context) {
     final chat = context.watch<Chat>();
     final prefs = context.watch<Prefs>();
-    // Reload when a call finishes.
-    context.select<Calls, bool>((c) => c.phase == null);
     final t = prefs.t;
     final p = context.palette;
     return Scaffold(
       appBar: AppBar(title: Text(t('কল', 'Calls')), titleSpacing: 20),
       body: RefreshIndicator(
         onRefresh: load,
-        child: calls == null
+        child: loadFailed && calls == null
+            ? Center(child: TextButton(onPressed: load, child: Text(t('কল আবার লোড করুন', 'Retry loading calls'))))
+            : calls == null
             ? const Center(child: CircularProgressIndicator())
             : calls!.isEmpty
                 ? ListView(children: [
@@ -91,7 +103,14 @@ class _CallsScreenState extends State<CallsScreen> {
                             : IconButton(
                                 icon: Icon(video ? LucideIcons.video : LucideIcons.phone, color: p.brand),
                                 onPressed: () async {
-                                  final error = await context.read<Calls>().start(call['conversationId'] as String, video);
+                                  final callEngine = context.read<Calls>();
+                                  final id = call['conversationId'] as String;
+                                  if (conversation == null && await chat.reload(id) == null) {
+                                    if (context.mounted) showMessage(context, t('চ্যাটটি পাওয়া যাচ্ছে না', 'This chat is unavailable'), error: true);
+                                    return;
+                                  }
+                                  if (!context.mounted) return;
+                                  final error = await callEngine.start(id, video);
                                   if (error != null && context.mounted) showMessage(context, error, error: true);
                                 },
                               ),

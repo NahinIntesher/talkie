@@ -27,6 +27,7 @@ export interface BubbleActions {
   retry: (message: ChatMessage) => void;
   jumpTo: (messageId: string) => void;
   copy: (text: string) => void;
+  forward: (message: ChatMessage) => void;
 }
 
 const linkify = (text: string) =>
@@ -116,6 +117,7 @@ export const MessageBubble = memo(function MessageBubble({
   const menuItems = [
     { label: s.reply, icon: <Reply />, run: () => actions.reply(message), show: !deleted && !local },
     { label: s.copy, icon: <Copy />, run: () => actions.copy(text), show: !!text && !deleted },
+    { label: locale === 'bn' ? 'ফরওয়ার্ড' : 'Forward', icon: <Reply className="-scale-x-100" />, run: () => actions.forward(message), show: !!text && message.kind === 'text' && !deleted && !local },
     { label: s.edit, icon: <Pencil />, run: () => actions.edit(message), show: canEdit },
     { label: message.starred ? s.unstar : s.star, icon: message.starred ? <StarOff /> : <Star />, run: () => actions.star(message), show: !deleted && !local },
     { label: pinned ? s.unpin : s.pin, icon: pinned ? <PinOff /> : <Pin />, run: () => actions.pin(message, !pinned), show: !deleted && !local },

@@ -8,9 +8,9 @@ import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Users, Video } from '
 import type { CallInfo } from '@talkie/contracts';
 import { Avatar, IconButton } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
-import { api } from '@/lib/api';
+import { api, retryTemporary } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
-import { loadProfiles } from '@/lib/chat/engine';
+import { loadProfiles, reload } from '@/lib/chat/engine';
 import { conversationTitle, nameOf, useChat } from '@/lib/chat/store';
 import { dayLabel, timeOf } from '@/lib/chat/strings';
 import { startCall, useCall } from '@/lib/call/engine';
@@ -28,16 +28,22 @@ export default function CallsPage() {
   const active = useCall((s) => s.session);
   const [calls, setCalls] = useState<CallInfo[] | null>(null);
   const [filter, setFilter] = useState<'all' | 'missed'>('all');
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     if (!chat.ready) return;
-    api<{ calls: CallInfo[] }>('/meet/calls')
+    let cancelled = false;
+    retryTemporary(() => api<{ calls: CallInfo[] }>('/meet/calls'))
       .then(({ calls: list }) => {
+        if (cancelled) return;
         setCalls(list);
+        setLoadFailed(false);
         void loadProfiles(list.flatMap((c) => c.participants.map((p) => p.userId)));
       })
-      .catch(() => setCalls([]));
-  }, [chat.ready, active?.phase]);
+      .catch(() => { if (!cancelled) setLoadFailed(true); });
+    return () => { cancelled = true; };
+  }, [chat.ready, active?.phase, retry]);
 
   const me = chat.me?.userId;
   const missed = (call: CallInfo) => call.initiatorId !== me && call.participants.find((p) => p.userId === me)?.state === 'missed';
@@ -57,7 +63,10 @@ export default function CallsPage() {
           ))}
         </div>
         <div className="scrollbar-thin flex-1 overflow-y-auto px-2 pb-4">
-          {calls === null && <div className="mx-auto mt-10 size-8 animate-spin rounded-full border-[3px] border-brand/25 border-t-brand" />}
+          {loadFailed && <button className="block mx-auto mt-6 text-brand" onClick={() => { setLoadFailed(false); setRetry((value) => value + 1); }}>
+            {locale === 'bn' ? 'কল আবার লোড করুন' : 'Retry loading calls'}
+          </button>}
+          {calls === null && !loadFailed && <div className="mx-auto mt-10 size-8 animate-spin rounded-full border-[3px] border-brand/25 border-t-brand" />}
           {list.map((call) => {
             const conversation = call.conversationId ? chat.conversations[call.conversationId] : undefined;
             const other = call.participants.find((p) => p.userId !== me)?.userId ?? call.initiatorId;
@@ -83,7 +92,15 @@ export default function CallsPage() {
                   </span>
                 </Link>
                 {call.conversationId && (
-                  <IconButton label={call.media === 'video' ? t.video : t.voice} onClick={() => void startCall(call.conversationId!, call.media).then((error) => error && toast(error, 'error'))}>
+                  <IconButton label={call.media === 'video' ? t.video : t.voice} onClick={async () => {
+                    const id = call.conversationId!;
+                    if (!conversation && !await reload(id)) {
+                      toast(locale === 'bn' ? 'চ্যাটটি পাওয়া যাচ্ছে না' : 'This chat is unavailable', 'error');
+                      return;
+                    }
+                    const error = await startCall(id, call.media);
+                    if (error) toast(error, 'error');
+                  }}>
                     {call.media === 'video' ? <Video className="size-5 text-brand" /> : <Phone className="size-5 text-brand" />}
                   </IconButton>
                 )}

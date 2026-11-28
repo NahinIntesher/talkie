@@ -1,0 +1,1 @@
+ALTER TABLE push_tokens ADD COLUMN full_screen_calls BOOLEAN NOT NULL DEFAULT FALSE;
