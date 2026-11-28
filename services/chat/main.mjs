@@ -827,7 +827,15 @@ var mediaClient = (env2, log) => ({
   }
 });
 var usersClient = (env2, log) => ({
-  relationships: async (userId, otherIds) => (await lookupInternal(env2.INTERNAL_TOKEN, log, "users.relationships", `${env2.USERS_URL}/internal/relationships`, { userId, otherIds })).relationships
+  relationships: async (userId, otherIds) => {
+    const relationships = [];
+    for (let offset = 0; offset < otherIds.length; offset += 1024) {
+      const batch2 = otherIds.slice(offset, offset + 1024);
+      const response = await lookupInternal(env2.INTERNAL_TOKEN, log, "users.relationships", `${env2.USERS_URL}/internal/relationships`, { userId, otherIds: batch2 });
+      relationships.push(...response.relationships);
+    }
+    return relationships;
+  }
 });
 async function messageRecipients(ctx2, conversationId, fresh = false) {
   const members = await activeMemberIds(ctx2.db, conversationId);
@@ -1144,7 +1152,7 @@ function registerStatusRoutes(app, ctx2) {
   app.post("/chat/status/devices", auth, async (request) => {
     const { userIds } = z3.object({ userIds: z3.array(id).max(5e3) }).parse(request.body);
     const me = caller(request);
-    return { devices: await ctx2.devices.forUsers([.../* @__PURE__ */ new Set([...userIds, me.userId])]) };
+    return { devices: await ctx2.devices.forUsers([.../* @__PURE__ */ new Set([...userIds, me.userId])], true) };
   });
   app.post("/chat/status", { ...auth, bodyLimit: 4 * 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (request, reply) => {
     const me = caller(request);
@@ -1154,10 +1162,16 @@ function registerStatusRoutes(app, ctx2) {
     const audience = [...new Set(input.audience)].filter((id3) => id3 !== me.userId);
     const relationships = audience.length ? await ctx2.users.relationships(me.userId, audience) : [];
     const allowed = audience.filter((id3) => relationships.find((r) => r.userId === id3 && !r.blocked));
-    const devices = await ctx2.devices.forUsers([...allowed, me.userId]);
+    const devices = await ctx2.devices.forUsers([...allowed, me.userId], true);
     const valid = new Set(devices.map((d) => d.deviceId));
     valid.add(me.deviceId);
     const keys = input.keys.filter((key) => valid.has(key.deviceId));
+    const keyed = new Set(keys.map((key) => key.deviceId));
+    if (devices.some((device2) => !keyed.has(device2.deviceId))) {
+      return reply.status(409).send({ error: { code: "devices_changed", message: "Status recipients changed. Try posting again." } });
+    }
+    const reachable = new Set(devices.map((device2) => device2.userId));
+    const recipients = allowed.filter((id3) => reachable.has(id3));
     const id2 = ctx2.ids.next();
     await db2.tx(async (tx) => {
       await tx.run("INSERT INTO statuses (id, owner_id, sender_device_id, kind, ciphertext, nonce, media_id, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
@@ -1170,19 +1184,19 @@ function registerStatusRoutes(app, ctx2) {
         input.mediaId ?? null,
         new Date(Date.now() + STATUS_TTL_MS)
       ]);
-      for (let offset = 0; offset < allowed.length; offset += 500) {
-        const batch2 = allowed.slice(offset, offset + 500);
+      for (let offset = 0; offset < recipients.length; offset += 500) {
+        const batch2 = recipients.slice(offset, offset + 500);
         await tx.run(`INSERT INTO status_audience (status_id, user_id) VALUES ${batch2.map(() => "(?, ?)").join(",")}`, batch2.flatMap((user) => [id2, user]));
       }
       for (let offset = 0; offset < keys.length; offset += 500) {
         const batch2 = keys.slice(offset, offset + 500);
         await tx.run(`INSERT INTO status_keys (status_id, device_id, sealed_key) VALUES ${batch2.map(() => "(?, ?, ?)").join(",")}`, batch2.flatMap((key) => [id2, key.deviceId, decode(key.sealedKey)]));
       }
-      await emit(tx, ctx2, "status.updated", id2, [me.userId, ...allowed], { statusId: id2, ownerId: me.userId, change: "posted" });
+      await emit(tx, ctx2, "status.updated", id2, [me.userId, ...recipients], { statusId: id2, ownerId: me.userId, change: "posted" });
     });
     ctx2.relay.kick();
     reply.status(201);
-    return { id: id2, sharedWith: allowed.length };
+    return { id: id2, sharedWith: recipients.length };
   });
   app.get("/chat/status/feed", auth, async (request) => {
     const me = caller(request);
@@ -1207,9 +1221,12 @@ function registerStatusRoutes(app, ctx2) {
       mine.map((s) => s.id)
     ) : [];
     const counts = new Map(viewCounts.map((row) => [row.status_id, Number(row.total)]));
+    const owners = [...new Set(others.map((row) => row.owner_id))];
+    const relationships = await ctx2.users.relationships(me.userId, owners);
+    const visible = new Set(relationships.filter((relation) => !relation.blocked).map((relation) => relation.userId));
     return {
       mine: mine.map((row) => ({ ...toWire2(row), viewCount: counts.get(row.id) ?? 0 })),
-      others: others.map(toWire2),
+      others: others.filter((row) => visible.has(row.owner_id)).map(toWire2),
       mutedOwnerIds: muted.map((row) => row.muted_id)
     };
   });
@@ -1221,7 +1238,9 @@ function registerStatusRoutes(app, ctx2) {
       "SELECT s.owner_id FROM statuses s JOIN status_audience a ON a.status_id = s.id AND a.user_id = ? WHERE s.id = ? AND s.expires_at > CURRENT_TIMESTAMP(3)",
       [me.userId, id2]
     );
-    if (!status) fail("not_found", "This status is no longer available.");
+    if (!status) return fail("not_found", "This status is no longer available.");
+    const [relationship] = await ctx2.users.relationships(me.userId, [status.owner_id]);
+    if (!relationship || relationship.blocked) fail("not_found", "This status is no longer available.");
     await db2.tx(async (tx) => {
       const result = await tx.run(
         `INSERT INTO status_views (status_id, viewer_id, reaction) VALUES (?, ?, ?)
@@ -1742,8 +1761,19 @@ function registerMessageRoutes(app, ctx2) {
     if (relationships.some((r) => r.blocked)) fail("blocked", "You cannot message this person.");
   };
   const insertKeys = async (tx, messageId, keys) => {
-    for (let offset = 0; offset < keys.length; offset += 500) {
-      const batch2 = keys.slice(offset, offset + 500);
+    const backups = keys.map((key) => key.deviceId).filter((id2) => (BigInt(id2) & 1n << 63n) !== 0n);
+    const activeBackups = /* @__PURE__ */ new Set();
+    for (let offset = 0; offset < backups.length; offset += 500) {
+      const ids2 = backups.slice(offset, offset + 500);
+      const rows = await tx.query(
+        `SELECT recipient_id FROM history_backups WHERE recipient_id IN (${ids2.map(() => "?").join(",")}) ORDER BY recipient_id FOR UPDATE`,
+        ids2
+      );
+      for (const row of rows) activeBackups.add(row.recipient_id);
+    }
+    const currentKeys = keys.filter((key) => (BigInt(key.deviceId) & 1n << 63n) === 0n || activeBackups.has(key.deviceId));
+    for (let offset = 0; offset < currentKeys.length; offset += 500) {
+      const batch2 = currentKeys.slice(offset, offset + 500);
       await tx.run(
         `INSERT INTO message_keys (message_id, device_id, sealed_key) VALUES ${batch2.map(() => "(?, ?, ?)").join(",")}`,
         batch2.flatMap((key) => [messageId, key.deviceId, decode(key.sealedKey)])
@@ -2206,6 +2236,12 @@ function registerHistoryRoutes(app, { db: db2, devices, guards: guards2, ids: id
     const source = await sourceFor(me, input.target, input.purpose);
     const submitted = new Map(input.keys.map((key) => [key.messageId, key]));
     const added = await db2.tx(async (tx) => {
+      if (input.purpose) {
+        const recipient = input.purpose === "backup" ? input.target.deviceId : source;
+        if (!await tx.one("SELECT 1 FROM history_backups WHERE user_id = ? AND recipient_id = ? FOR UPDATE", [me.userId, recipient])) {
+          fail("not_found", "The recovery key is no longer available.");
+        }
+      }
       const rows = await tx.query(
         `SELECT m.id, m.nonce ${ELIGIBLE} AND m.id IN (${[...submitted].map(() => "?").join(",")}) ORDER BY m.id FOR UPDATE`,
         [me.userId, source, ...submitted.keys()]

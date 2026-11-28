@@ -1100,10 +1100,11 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
       const byId = new Map(people.map((person) => [person.id, person]));
       const caller2 = byId.get(p.initiatorId)?.displayName ?? "Talkie";
       await deliver(targets, (userId) => {
-        if (!prefer(userId).calls) return null;
+        const pref = prefer(userId);
+        if (!pref.calls) return null;
         const w = words[byId.get(userId)?.locale ?? "bn"];
         return {
-          title: caller2,
+          title: pref.show_preview ? caller2 : "Talkie",
           body: `${p.media === "video" ? w.videoCall : w.voiceCall}${p.group ? ` \xB7 ${w.groupCall}` : ""}`,
           data: { type: "call", callId: p.callId, conversationId: p.conversationId, media: p.media, locale: byId.get(userId)?.locale ?? "bn" },
           channel: "calls",
@@ -1240,7 +1241,7 @@ else {
   });
   bus.subscribe("notify-push", ["message.sent", "call.ringing", "call.ended", "device.revoked"], async (event) => {
     if (event.type === "message.sent") await push.messageSent(event);
-    if (event.type === "call.ended") await push.callEnded(event);
+    else if (event.type === "call.ended") await push.callEnded(event);
     else if (event.type === "call.ringing") await push.callRinging(event);
     else await push.deviceRevoked(event);
   });
