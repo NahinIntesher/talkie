@@ -384,11 +384,17 @@ class _DevicesScreenState extends State<DevicesScreen> {
           if (setup) ...[SelectableText(code), TextButton.icon(icon: const Icon(Icons.copy), label: Text(t('কপি', 'Copy')), onPressed: () async {
             await Clipboard.setData(ClipboardData(text: code));
             if (dialog.mounted) showMessage(dialog, t('কী কপি হয়েছে', 'Key copied'));
-          })] else TextField(autofocus: true, autocorrect: false, enableSuggestions: false, onChanged: (v) => code = v, decoration: const InputDecoration(hintText: 'TK1.…')),
+          })] else _RecoveryKeyField(onChanged: (value) => code = value),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog), child: Text(t('বাতিল', 'Cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(setup ? t('সংরক্ষণ করেছি', 'I saved my key') : t('ফিরিয়ে আনুন', 'Restore'))),
+          FilledButton(onPressed: () {
+            if (!setup && !RegExp(r'^TK1\.[A-Za-z0-9_-]{43}$').hasMatch(code.trim())) {
+              showMessage(dialog, t('সম্পূর্ণ রিকভারি কী পেস্ট করুন।', 'Paste the full recovery key.'), error: true);
+              return;
+            }
+            Navigator.pop(dialog, true);
+          }, child: Text(setup ? t('সংরক্ষণ করেছি', 'I saved my key') : t('ফিরিয়ে আনুন', 'Restore'))),
         ],
       ));
       if (confirmed != true || !mounted) return;
@@ -553,13 +559,19 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final p = context.palette;
     final ownKey = context.watch<Session>().keys?.publicKey;
     return Scaffold(
-      appBar: AppBar(title: Text(t('ডিভাইস', 'Devices')), actions: [
+      appBar: AppBar(title: Text(widget.historyFirst ? t('চ্যাট রিকভারি', 'Chat recovery') : t('ডিভাইস', 'Devices')), actions: [
         IconButton(tooltip: t('রিফ্রেশ করুন', 'Refresh'), onPressed: load, icon: const Icon(LucideIcons.refreshCw)),
       ]),
-      body: devices == null
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(children: [
-              ListTile(leading: const Icon(LucideIcons.shieldCheck), title: Text(t('চ্যাট ব্যাকআপ ও রিকভারি', 'Chat backup and recovery')),
+      body: ListView(padding: widget.historyFirst ? const EdgeInsets.all(12) : EdgeInsets.zero, children: [
+              if (widget.historyFirst)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: Text(t('সংরক্ষিত কী বা পুরোনো ডিভাইস দিয়ে বার্তা ফিরিয়ে আনুন।',
+                    'Restore messages with your saved key or approval from an older device.')),
+                ),
+              ListTile(leading: const Icon(LucideIcons.shieldCheck), title: Text(backupComplete == null
+                  ? t('রিকভারি কী তৈরি করুন', 'Set up a recovery key')
+                  : t('রিকভারি কী ব্যবহার করুন', 'Use recovery key')),
                 subtitle: Text(backupStatusFailed
                     ? t('ব্যাকআপের অবস্থা দেখা যায়নি। আবার চেষ্টা করুন।', 'Backup status could not load. Try again.')
                     : switch (backupComplete) {
@@ -570,7 +582,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 trailing: const Icon(Icons.chevron_right), onTap: transferring ? null : _backup),
               if (!widget.historyFirst) ...[
               Padding(padding: const EdgeInsets.all(16), child: Text(t('একসঙ্গে সর্বোচ্চ তিনটি ডিভাইস সক্রিয় থাকবে।', 'Up to three devices can stay signed in.'))),
-              for (final d in devices!)
+              for (final d in devices ?? const <Json>[])
                 ListTile(
                   leading: CircleAvatar(
                     backgroundColor: p.brandSoft,
@@ -599,14 +611,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
               ),
               ListTile(
                 leading: const Icon(LucideIcons.history),
-                title: Text(t('পুরোনো চ্যাট ফিরিয়ে আনুন', 'Restore chat history')),
+                title: Text(t('পুরোনো ডিভাইসে অনুরোধ পাঠান', 'Request from an older device')),
                 subtitle: Text(historyPending ? t('চেনা পুরোনো ডিভাইসে এই অনুরোধ অনুমোদন দিন।', 'Approve this request on a trusted older device.') : t('পুরোনো ডিভাইসে অনুমোদনের অনুরোধ পাঠান।', 'Request approval from an older device.')),
                 onTap: transferring || historyPending ? null : _requestHistory,
               ),
               if (historyPending && ownKey != null)
                 Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: SelectableText('${t('এই ডিভাইসের যাচাই কোড', 'This device’s verification code')} ${historyApprovalCode(ownKey)}')),
               for (final request in historyRequests)
-                if (devices!.where((d) => d['id'] == request['deviceId']).firstOrNull case final device?)
+                if ((devices ?? const <Json>[]).where((d) => d['id'] == request['deviceId']).firstOrNull case final device?)
                   ListTile(
                     leading: const Icon(LucideIcons.shieldCheck),
                     title: Text(t('চ্যাট ইতিহাসের অনুরোধ', 'History restore request')),
@@ -630,6 +642,49 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 onTap: transferring ? null : _transfer,
               )]),
             ]),
+    );
+  }
+}
+
+class _RecoveryKeyField extends StatefulWidget {
+  const _RecoveryKeyField({required this.onChanged});
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_RecoveryKeyField> createState() => _RecoveryKeyFieldState();
+}
+
+class _RecoveryKeyFieldState extends State<_RecoveryKeyField> {
+  final controller = TextEditingController();
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.read<Prefs>().t;
+    return TextField(
+      controller: controller,
+      autocorrect: false,
+      enableSuggestions: false,
+      onChanged: widget.onChanged,
+      decoration: InputDecoration(
+        labelText: t('রিকভারি কী', 'Recovery key'),
+        hintText: 'TK1.…',
+        suffixIcon: IconButton(
+          tooltip: t('কী পেস্ট করুন', 'Paste key'),
+          icon: const Icon(Icons.content_paste),
+          onPressed: () async {
+            final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim();
+            if (!mounted || text == null) return;
+            controller.text = text;
+            widget.onChanged(text);
+          },
+        ),
+      ),
     );
   }
 }

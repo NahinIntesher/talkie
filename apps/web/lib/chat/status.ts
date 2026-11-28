@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import * as e2ee from '@talkie/e2ee';
 import type { AttachmentRef, DeviceKey, PrivacyAudience, StatusViewer, WireStatus } from '@talkie/contracts';
-import { api, retryTemporary } from '../api';
+import { api, ApiError, retryTemporary } from '../api';
 import { realtime } from '../realtime';
 import { deviceKeys, rememberKeys, senderKeys } from './keys';
 import { loadConversations, loadProfiles } from './engine';
@@ -34,9 +34,11 @@ interface StatusState {
   mine: StatusItem[];
   groups: StatusGroup[];
   muted: string[];
+  unavailable: number;
 }
 
-export const useStatus = create<StatusState>(() => ({ loaded: false, mine: [], groups: [], muted: [] }));
+const emptyStatus: StatusState = { loaded: false, mine: [], groups: [], muted: [], unavailable: 0 };
+export const useStatus = create<StatusState>(() => emptyStatus);
 
 export const STATUS_BACKGROUNDS = ['#d97706', '#b45309', '#db2777', '#0ea5e9', '#059669', '#7c3aed', '#dc2626', '#0f172a'];
 export const STATUS_FONTS = ['font-sans', 'font-serif', 'font-mono', 'italic font-semibold'];
@@ -54,15 +56,19 @@ async function decrypt(list: Array<WireStatus & { viewCount?: number }>): Promis
 }
 
 export async function loadStatus() {
+  const account = useChat.getState().me;
+  if (!account) return;
   const feed = await retryTemporary(() => api<{ mine: Array<WireStatus & { viewCount: number }>; others: WireStatus[]; mutedOwnerIds: string[] }>('/chat/status/feed'));
+  if (useChat.getState().me !== account) return;
   const [mine, others] = await Promise.all([decrypt(feed.mine), decrypt(feed.others)]);
+  if (useChat.getState().me !== account) return;
   const byOwner = new Map<string, StatusItem[]>();
   for (const item of others.filter((s) => s.body)) byOwner.set(item.ownerId, [...(byOwner.get(item.ownerId) ?? []), item]);
   const groups = [...byOwner.entries()]
     .map(([ownerId, items]) => ({ ownerId, items, allViewed: items.every((i) => i.viewed), latestAt: items.at(-1)!.createdAt }))
     .sort((a, b) => b.latestAt.localeCompare(a.latestAt));
   void loadProfiles(groups.map((g) => g.ownerId));
-  useStatus.setState({ loaded: true, mine, groups, muted: feed.mutedOwnerIds });
+  useStatus.setState({ loaded: true, mine, groups, muted: feed.mutedOwnerIds, unavailable: others.filter((item) => !item.body).length });
 }
 
 /** Who sees my status, following my Status privacy choice (set in Settings → Privacy). */
@@ -84,10 +90,16 @@ async function post(kind: 'text' | 'image' | 'video', body: StatusBody, mediaId?
   const keys = deviceKeys();
   if (!keys) throw new Error('Device keys are not ready');
   const people = await audience();
-  const { devices } = await api<{ devices: DeviceKey[] }>('/chat/status/devices', { method: 'POST', body: { userIds: people } });
-  rememberKeys(devices);
-  const sealed = e2ee.seal(body, keys.pair, devices);
-  const result = await api<{ sharedWith: number }>('/chat/status', { method: 'POST', body: { kind, ...sealed, audience: people, ...(mediaId ? { mediaId } : {}) } });
+  const send = async () => {
+    const { devices } = await retryTemporary(() => api<{ devices: DeviceKey[] }>('/chat/status/devices', { method: 'POST', body: { userIds: people } }));
+    rememberKeys(devices);
+    const sealed = e2ee.seal(body, keys.pair, devices);
+    return api<{ sharedWith: number }>('/chat/status', { method: 'POST', body: { kind, ...sealed, audience: people, ...(mediaId ? { mediaId } : {}) } });
+  };
+  const result = await send().catch((error: unknown) => {
+    if (!(error instanceof ApiError) || error.code !== 'devices_changed') throw error;
+    return send();
+  });
   await loadStatus();
   return result.sharedWith;
 }
@@ -142,15 +154,24 @@ export async function muteStatus(userId: string, muted: boolean) {
   await loadStatus();
 }
 
-let bound = false;
+export function resetStatus() {
+  useStatus.setState(emptyStatus);
+}
+
 /** Live: reload the feed when someone posts, views or deletes a status. */
 export function watchStatus() {
   const socket = realtime();
-  if (!socket || bound) return;
-  bound = true;
+  if (!socket) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  socket.on('status:update', () => {
+  const reload = () => {
     clearTimeout(timer);
     timer = setTimeout(() => void loadStatus().catch(() => {}), 300);
-  });
+  };
+  socket.on('status:update', reload);
+  socket.on('connect', reload);
+  return () => {
+    clearTimeout(timer);
+    socket.off('status:update', reload);
+    socket.off('connect', reload);
+  };
 }

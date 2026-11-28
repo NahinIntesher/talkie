@@ -146,10 +146,11 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
       const byId = new Map(people.map((person) => [person.id, person]));
       const caller = byId.get(p.initiatorId)?.displayName ?? 'Talkie';
       await deliver(targets, (userId) => {
-        if (!prefer(userId).calls) return null;
+        const pref = prefer(userId);
+        if (!pref.calls) return null;
         const w = words[byId.get(userId)?.locale ?? 'bn'];
         return {
-          title: caller,
+          title: pref.show_preview ? caller : 'Talkie',
           body: `${p.media === 'video' ? w.videoCall : w.voiceCall}${p.group ? ` · ${w.groupCall}` : ''}`,
           data: { type: 'call', callId: p.callId, conversationId: p.conversationId, media: p.media, locale: byId.get(userId)?.locale ?? 'bn' },
           channel: 'calls',

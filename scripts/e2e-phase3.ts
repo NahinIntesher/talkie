@@ -80,6 +80,10 @@ export async function phase3(
   // Status
   const { body: statusDevices } = await call('chat', '/chat/status/devices', { token: ayesha.token, body: { userIds: [rafi.userId] } });
   const statusSealed = e2ee.seal({ v: 1, text: 'Good morning ☀️', background: '#5b5bf7' }, ayesha.keys, statusDevices.devices);
+  const missingRecipient = await call('chat', '/chat/status', { token: ayesha.token, body: {
+    kind: 'text', ...statusSealed, keys: statusSealed.keys.filter((entry) => entry.deviceId !== rafi.deviceId), audience: [rafi.userId],
+  } });
+  check('posting requests fresh keys instead of silently excluding a recipient', missingRecipient.status === 409, missingRecipient.body);
   const posted = await call('chat', '/chat/status', { token: ayesha.token, body: { kind: 'text', ...statusSealed, audience: [rafi.userId] } });
   check('status posted to the chosen audience', posted.status === 201 && posted.body.sharedWith === 1, posted.body);
   const { body: rafiFeed } = await call('chat', '/chat/status/feed', { token: rafi.token });
@@ -87,6 +91,13 @@ export async function phase3(
   check('Rafi sees and decrypts the status', !!seenStatus && e2ee.open(seenStatus, ayesha.keys.publicKey, rafi.keys).text === 'Good morning ☀️');
   const { body: mimFeed } = await call('chat', '/chat/status/feed', { token: mim.token });
   check('people outside the audience do not see it', !mimFeed.others.some((st: { id: string }) => st.id === posted.body.id));
+  await call('users', `/users/me/blocks/${rafi.userId}`, { method: 'PUT', token: ayesha.token, body: {} });
+  const blockedFeed = await call('chat', '/chat/status/feed', { token: rafi.token });
+  check('blocking removes already-posted statuses from the recipient feed',
+    blockedFeed.status === 200 && !blockedFeed.body.others.some((st: { id: string }) => st.id === posted.body.id));
+  const blockedView = await call('chat', `/chat/status/${posted.body.id}/view`, { token: rafi.token, body: {} });
+  check('a blocked recipient cannot record a new view', blockedView.status === 404);
+  await call('users', `/users/me/blocks/${rafi.userId}`, { method: 'DELETE', token: ayesha.token });
   await call('chat', `/chat/status/${posted.body.id}/view`, { token: rafi.token, body: { reaction: '😍' } });
   const { body: viewers } = await call('chat', `/chat/status/${posted.body.id}/viewers`, { token: ayesha.token });
   check('Ayesha sees who viewed it', viewers.viewers[0]?.userId === rafi.userId && viewers.viewers[0]?.reaction === '😍', viewers);

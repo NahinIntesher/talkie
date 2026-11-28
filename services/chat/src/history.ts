@@ -167,6 +167,12 @@ export function registerHistoryRoutes(app: FastifyInstance, { db, devices, guard
     const source = await sourceFor(me, input.target, input.purpose);
     const submitted = new Map(input.keys.map((key) => [key.messageId, key]));
     const added = await db.tx(async (tx) => {
+      if (input.purpose) {
+        const recipient = input.purpose === 'backup' ? input.target.deviceId : source;
+        if (!(await tx.one('SELECT 1 FROM history_backups WHERE user_id = ? AND recipient_id = ? FOR UPDATE', [me.userId, recipient]))) {
+          fail('not_found', 'The recovery key is no longer available.');
+        }
+      }
       // Lock the message while attaching a wrapper for this version of its ciphertext.
       const rows = await tx.query<{ id: string; nonce: Buffer }>(
         `SELECT m.id, m.nonce ${ELIGIBLE} AND m.id IN (${[...submitted].map(() => '?').join(',')}) ORDER BY m.id FOR UPDATE`,

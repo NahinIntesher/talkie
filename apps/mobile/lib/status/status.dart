@@ -45,6 +45,7 @@ class Statuses extends ChangeNotifier {
   final Chat chat;
   bool loaded = false;
   bool loadFailed = false;
+  int unavailable = 0;
   List<StatusItem> mine = [];
   List<StatusGroup> groups = [];
   List<String> muted = [];
@@ -78,6 +79,7 @@ class Statuses extends ChangeNotifier {
     }
     final results = await Future.wait([_decrypt((feed['mine'] as List).cast<Json>()), _decrypt((feed['others'] as List).cast<Json>())]);
     mine = results[0];
+    unavailable = results[1].where((item) => item.body == null).length;
     final byOwner = <String, List<StatusItem>>{};
     for (final item in results[1].where((s) => s.body != null)) {
       byOwner.putIfAbsent(item.ownerId, () => []).add(item);
@@ -105,24 +107,38 @@ class Statuses extends ChangeNotifier {
     return people.toList();
   }
 
-  Future<void> _post(String kind, Json body, [String? mediaId]) async {
+  Future<int> _post(String kind, Json body, [String? mediaId]) async {
     final keys = chat.session.keys;
     if (keys == null) throw StateError('Device keys are not ready');
     final people = await _audience();
-    final result = await api.post('/chat/status/devices', {'userIds': people});
-    final devices = (result['devices'] as List).map((d) => Recipient.fromJson(d as Json)).toList();
-    chat.rememberKeys(devices);
-    final sealed = Crypto.instance.seal(body, keys, devices);
-    await api.post('/chat/status', {'kind': kind, ...sealed.toJson(), 'audience': people, 'mediaId': ?mediaId});
-    await load();
+    Future<dynamic> post() async {
+      final result = await retryTemporary(() => api.post('/chat/status/devices', {'userIds': people}));
+      final devices = (result['devices'] as List).map((d) => Recipient.fromJson(d as Json)).toList();
+      chat.rememberKeys(devices);
+      final sealed = Crypto.instance.seal(body, keys, devices);
+      return api.post('/chat/status', {'kind': kind, ...sealed.toJson(), 'audience': people, 'mediaId': ?mediaId});
+    }
+    final dynamic posted;
+    try {
+      posted = await post();
+    } on ApiError catch (error) {
+      if (error.code != 'devices_changed') rethrow;
+      return _finishPosting(await post());
+    }
+    return _finishPosting(posted);
   }
 
-  Future<void> postText(String text, int background) => _post('text', {'v': 1, 'text': text, 'background': '#${(background & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}', 'font': 0});
+  Future<int> _finishPosting(dynamic posted) async {
+    await load();
+    return (posted['sharedWith'] as num).toInt();
+  }
 
-  Future<void> postMedia(Uint8List bytes, {required bool video, required String name, required String mime, Json extra = const {}, String caption = ''}) async {
+  Future<int> postText(String text, int background) => _post('text', {'v': 1, 'text': text, 'background': '#${(background & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}', 'font': 0});
+
+  Future<int> postMedia(Uint8List bytes, {required bool video, required String name, required String mime, Json extra = const {}, String caption = ''}) async {
     final uploaded = await Media.uploadEncrypted(bytes, 'status');
     final attachment = {'mime': mime, 'name': name, 'size': bytes.length, ...extra, 'mediaId': uploaded.mediaId, 'key': uploaded.key, 'header': uploaded.header};
-    await _post(video ? 'video' : 'image', {'v': 1, if (caption.isNotEmpty) 'text': caption, 'attachment': attachment}, uploaded.mediaId);
+    return _post(video ? 'video' : 'image', {'v': 1, if (caption.isNotEmpty) 'text': caption, 'attachment': attachment}, uploaded.mediaId);
   }
 
   void markViewed(StatusItem item) {

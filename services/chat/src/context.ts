@@ -52,8 +52,15 @@ export const mediaClient = (env: ChatEnv, log: Logger): MediaClient => ({
 });
 
 export const usersClient = (env: ChatEnv, log: Logger): UsersClient => ({
-  relationships: async (userId, otherIds) =>
-    (await lookupInternal<{ relationships: Relationship[] }>(env.INTERNAL_TOKEN, log, 'users.relationships', `${env.USERS_URL}/internal/relationships`, { userId, otherIds })).relationships,
+  relationships: async (userId, otherIds) => {
+    const relationships: Relationship[] = [];
+    for (let offset = 0; offset < otherIds.length; offset += 1024) {
+      const batch = otherIds.slice(offset, offset + 1024);
+      const response = await lookupInternal<{ relationships: Relationship[] }>(env.INTERNAL_TOKEN, log, 'users.relationships', `${env.USERS_URL}/internal/relationships`, { userId, otherIds: batch });
+      relationships.push(...response.relationships);
+    }
+    return relationships;
+  },
 });
 
 /**

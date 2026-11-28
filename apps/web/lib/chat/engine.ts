@@ -22,6 +22,7 @@ const catchUps = new Map<string, { task: Promise<void>; rerun: boolean }>();
 const readSent = new Map<string, string>();
 const deliveredSent = new Map<string, string>();
 let started = false;
+let startupGeneration = 0;
 let cleanup: Array<() => void> = [];
 
 const newer = (a: string, b: string) => BigInt(a) > BigInt(b);
@@ -85,8 +86,10 @@ export async function refreshProfile(userId: string) {
 
 // ───────── Conversations ─────────
 
-async function storeSummaries(summaries: ConversationSummary[], replace = false) {
+async function storeSummaries(summaries: ConversationSummary[], replace = false, generation = startupGeneration) {
+  if (generation !== startupGeneration) return;
   const lasts = await decrypt(summaries.map((s) => s.lastMessage).filter((m): m is WireMessage => !!m));
+  if (generation !== startupGeneration) return;
   const lastBy = new Map(lasts.map((m) => [m.id, m]));
   set((state) => {
     const conversations = replace ? {} : { ...state.conversations };
@@ -107,8 +110,9 @@ async function storeSummaries(summaries: ConversationSummary[], replace = false)
 }
 
 export async function loadConversations() {
+  const generation = startupGeneration;
   const { conversations } = await api<{ conversations: ConversationSummary[] }>('/chat/conversations');
-  await storeSummaries(conversations, true);
+  await storeSummaries(conversations, true, generation);
 }
 
 async function reloadConversation(conversationId: string) {
@@ -677,23 +681,7 @@ function bindRealtime() {
     });
   });
 
-  on('chat:history-synced', () => {
-    const { activeId, threads } = get();
-    set({ threads: Object.fromEntries(Object.entries(threads).filter(([id, thread]) => id === activeId || !thread.items.some((m) => m.unreadable))) });
-    if (activeId) {
-      const locked = threads[activeId]?.items.filter((m) => m.unreadable).slice(0, 25) ?? [];
-      void Promise.all(locked.map((m) => fetchMessage(m.id))).then((messages) => {
-        const byId = new Map(messages.flatMap((m) => m && !m.unreadable ? [[m.id, m] as const] : []));
-        set((state) => {
-          const current = state.threads[activeId];
-          if (!current) return {};
-          const items = current.items.map((m) => m.unreadable ? byId.get(m.id) ?? m : m);
-          return { threads: { ...state.threads, [activeId]: { ...current, items } } };
-        });
-      }).catch(() => {});
-    }
-    void loadConversations().catch(() => {});
-  });
+  on('chat:history-synced', () => { void refreshRestoredHistory().catch(() => {}); });
 
   on('typing', ({ conversationId, userId, active }: { conversationId: string; userId: string; active: boolean }) => {
     set((state) => {
@@ -768,15 +756,42 @@ function notifyIncoming() {
 export async function startChat(userId: string) {
   if (started) return;
   started = true;
-  const account = await api<{ deviceId: string }>('/auth/account');
-  await ensureDeviceKeys(account.deviceId);
-  set({ me: { userId, deviceId: account.deviceId } });
-  bindRealtime();
-  await loadConversations();
-  set({ ready: true });
+  const generation = ++startupGeneration;
+  try {
+    const account = await retryTemporary(() => api<{ deviceId: string }>('/auth/account'));
+    if (generation !== startupGeneration) return;
+    await ensureDeviceKeys(account.deviceId);
+    if (generation !== startupGeneration) return;
+    set({ me: { userId, deviceId: account.deviceId } });
+    bindRealtime();
+    set({ ready: true });
+    void loadConversations().catch(() => {});
+  } catch (error) {
+    if (generation === startupGeneration) started = false;
+    throw error;
+  }
+}
+
+export async function refreshRestoredHistory() {
+  const { activeId, threads, me } = get();
+  set({ threads: Object.fromEntries(Object.entries(threads).filter(([id, thread]) => id === activeId || !thread.items.some((m) => m.unreadable))) });
+  const locked = activeId ? threads[activeId]?.items.filter((m) => m.unreadable) ?? [] : [];
+  for (let i = 0; activeId && i < locked.length && get().me === me; i += 8) {
+    const messages = await Promise.all(locked.slice(i, i + 8).map((message) => fetchMessage(message.id).catch(() => null)));
+    if (get().me !== me) return;
+    const byId = new Map(messages.flatMap((message) => message && !message.unreadable ? [[message.id, message] as const] : []));
+    set((state) => {
+      const current = state.threads[activeId];
+      if (!current) return {};
+      const items = current.items.map((message) => message.unreadable ? byId.get(message.id) ?? message : message);
+      return { threads: { ...state.threads, [activeId]: { ...current, items } } };
+    });
+  }
+  if (get().me === me) await loadConversations();
 }
 
 export function stopChat() {
+  startupGeneration++;
   started = false;
   cleanup.forEach((fn) => fn());
   cleanup = [];

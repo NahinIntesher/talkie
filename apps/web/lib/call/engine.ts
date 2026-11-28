@@ -149,6 +149,9 @@ async function connect(grant: MediaGrant, callKey: string, video: boolean): Prom
 }
 
 function friendly(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'hosting_verification') {
+    return 'The server blocked this connection before the call could start. Try again on another network.';
+  }
   if (error instanceof ApiError && error.status === 0) return 'Connection unavailable. Try calling again.';
   if (error instanceof ApiError) return error.message;
   if ((error as Error)?.name === 'NotAllowedError') return 'Allow camera and microphone access to call.';

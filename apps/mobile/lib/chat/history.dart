@@ -21,7 +21,7 @@ Future<({int added, int unreadable})> recoverHistory(Chat chat, String code, boo
   if (target == null) throw StateError('Device is still connecting');
   final saved = await transferHistory(chat, "${backup['deviceId']}.${backup['identityKey']}", purpose: 'backup');
   final restored = await transferHistory(chat, target, purpose: 'restore', readWith: pair);
-  await chat.loadConversations();
+  await chat.refreshRestoredHistory();
   return (added: restored.added, unreadable: saved.unreadable + restored.unreadable);
 }
 

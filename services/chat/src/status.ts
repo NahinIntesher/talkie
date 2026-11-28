@@ -43,7 +43,7 @@ export function registerStatusRoutes(app: FastifyInstance, ctx: Context) {
   app.post('/chat/status/devices', auth, async (request) => {
     const { userIds } = z.object({ userIds: z.array(contract.id).max(5000) }).parse(request.body);
     const me = caller(request);
-    return { devices: await ctx.devices.forUsers([...new Set([...userIds, me.userId])]) };
+    return { devices: await ctx.devices.forUsers([...new Set([...userIds, me.userId])], true) };
   });
 
   app.post('/chat/status', { ...auth, bodyLimit: 4 * 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
@@ -54,10 +54,16 @@ export function registerStatusRoutes(app: FastifyInstance, ctx: Context) {
     const audience = [...new Set(input.audience)].filter((id) => id !== me.userId);
     const relationships = audience.length ? await ctx.users.relationships(me.userId, audience) : [];
     const allowed = audience.filter((id) => relationships.find((r) => r.userId === id && !r.blocked));
-    const devices = await ctx.devices.forUsers([...allowed, me.userId]);
+    const devices = await ctx.devices.forUsers([...allowed, me.userId], true);
     const valid = new Set(devices.map((d) => d.deviceId));
     valid.add(me.deviceId);
     const keys = input.keys.filter((key) => valid.has(key.deviceId));
+    const keyed = new Set(keys.map((key) => key.deviceId));
+    if (devices.some((device) => !keyed.has(device.deviceId))) {
+      return reply.status(409).send({ error: { code: 'devices_changed', message: 'Status recipients changed. Try posting again.' } });
+    }
+    const reachable = new Set(devices.map((device) => device.userId));
+    const recipients = allowed.filter((id) => reachable.has(id));
     const id = ctx.ids.next();
     await db.tx(async (tx) => {
       await tx.run('INSERT INTO statuses (id, owner_id, sender_device_id, kind, ciphertext, nonce, media_id, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
@@ -70,19 +76,19 @@ export function registerStatusRoutes(app: FastifyInstance, ctx: Context) {
         input.mediaId ?? null,
         new Date(Date.now() + contract.STATUS_TTL_MS),
       ]);
-      for (let offset = 0; offset < allowed.length; offset += 500) {
-        const batch = allowed.slice(offset, offset + 500);
+      for (let offset = 0; offset < recipients.length; offset += 500) {
+        const batch = recipients.slice(offset, offset + 500);
         await tx.run(`INSERT INTO status_audience (status_id, user_id) VALUES ${batch.map(() => '(?, ?)').join(',')}`, batch.flatMap((user) => [id, user]));
       }
       for (let offset = 0; offset < keys.length; offset += 500) {
         const batch = keys.slice(offset, offset + 500);
         await tx.run(`INSERT INTO status_keys (status_id, device_id, sealed_key) VALUES ${batch.map(() => '(?, ?, ?)').join(',')}`, batch.flatMap((key) => [id, key.deviceId, decode(key.sealedKey)]));
       }
-      await emit(tx, ctx, 'status.updated', id, [me.userId, ...allowed], { statusId: id, ownerId: me.userId, change: 'posted' });
+      await emit(tx, ctx, 'status.updated', id, [me.userId, ...recipients], { statusId: id, ownerId: me.userId, change: 'posted' });
     });
     ctx.relay.kick();
     reply.status(201);
-    return { id, sharedWith: allowed.length };
+    return { id, sharedWith: recipients.length };
   });
 
   /** My own updates and everyone else's that I may see, newest first, grouped on the client by owner. */
@@ -111,9 +117,12 @@ export function registerStatusRoutes(app: FastifyInstance, ctx: Context) {
         )
       : [];
     const counts = new Map(viewCounts.map((row) => [row.status_id, Number(row.total)]));
+    const owners = [...new Set(others.map((row) => row.owner_id))];
+    const relationships = await ctx.users.relationships(me.userId, owners);
+    const visible = new Set(relationships.filter((relation) => !relation.blocked).map((relation) => relation.userId));
     return {
       mine: mine.map((row) => ({ ...toWire(row), viewCount: counts.get(row.id) ?? 0 })),
-      others: others.map(toWire),
+      others: others.filter((row) => visible.has(row.owner_id)).map(toWire),
       mutedOwnerIds: muted.map((row) => row.muted_id),
     };
   });
@@ -126,7 +135,9 @@ export function registerStatusRoutes(app: FastifyInstance, ctx: Context) {
       'SELECT s.owner_id FROM statuses s JOIN status_audience a ON a.status_id = s.id AND a.user_id = ? WHERE s.id = ? AND s.expires_at > CURRENT_TIMESTAMP(3)',
       [me.userId, id],
     );
-    if (!status) fail('not_found', 'This status is no longer available.');
+    if (!status) return fail('not_found', 'This status is no longer available.');
+    const [relationship] = await ctx.users.relationships(me.userId, [status.owner_id]);
+    if (!relationship || relationship.blocked) fail('not_found', 'This status is no longer available.');
     await db.tx(async (tx) => {
       const result = await tx.run(
         `INSERT INTO status_views (status_id, viewer_id, reaction) VALUES (?, ?, ?)
