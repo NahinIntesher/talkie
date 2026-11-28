@@ -18,7 +18,7 @@ class CallsScreen extends StatefulWidget {
   State<CallsScreen> createState() => _CallsScreenState();
 }
 
-class _CallsScreenState extends State<CallsScreen> {
+class _CallsScreenState extends State<CallsScreen> with WidgetsBindingObserver {
   List<Json>? calls;
   late final void Function() stopUpdates;
   bool loadFailed = false;
@@ -26,14 +26,21 @@ class _CallsScreenState extends State<CallsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     stopUpdates = context.read<Chat>().on('call:ended', (_) => load());
     load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     stopUpdates();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) load();
   }
 
   Future<void> load() async {
@@ -66,13 +73,14 @@ class _CallsScreenState extends State<CallsScreen> {
             : calls == null
             ? const Center(child: CircularProgressIndicator())
             : calls!.isEmpty
-                ? ListView(children: [
+                ? ListView(physics: const AlwaysScrollableScrollPhysics(), children: [
                     const SizedBox(height: 160),
                     Center(child: CircleAvatar(radius: 42, backgroundColor: p.brandSoft, child: Icon(LucideIcons.phone, color: p.brand, size: 34))),
                     const SizedBox(height: 16),
                     Center(child: Text(t('কোনো কল নেই', 'No calls yet'), style: Theme.of(context).textTheme.titleMedium)),
                   ])
                 : ListView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     itemCount: calls!.length,
                     itemBuilder: (context, i) {
                       final call = calls![i];
@@ -80,7 +88,8 @@ class _CallsScreenState extends State<CallsScreen> {
                       final others = (call['participants'] as List).map((x) => x['userId'] as String).where((u) => u != chat.me).toList();
                       final conversation = chat.conversations[call['conversationId']];
                       final name = conversation != null ? chat.titleOf(conversation) : (others.isEmpty ? '…' : chat.nameOf(others.first));
-                      final missed = !outgoing && call['answeredAt'] == null;
+                      final missed = !outgoing && (call['participants'] as List).any((participant) =>
+                        participant['userId'] == chat.me && participant['state'] == 'missed');
                       final video = call['media'] == 'video';
                       final time = DateTime.parse(call['createdAt'] as String).toLocal();
                       final length = call['answeredAt'] != null && call['endedAt'] != null

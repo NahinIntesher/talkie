@@ -7,7 +7,7 @@ import { Camera, Globe, Laptop, Loader2, LogOut, Monitor, Moon, Palette, Shield,
 import { uploadPhoto } from '@/lib/chat/media';
 import { historyApprovalCode, historyTransferCode, transferHistory, recoverHistory } from '@/lib/chat/history';
 import { ready, newRecoveryCode } from '@talkie/e2ee';
-import { loadConversations } from '@/lib/chat/engine';
+import { refreshRestoredHistory } from '@/lib/chat/engine';
 import { about as aboutRule, displayName as displayNameRule, type DeviceInfo, type PrivacyAudience, type PrivacyKey } from '@talkie/contracts';
 import { Avatar, Button, Segmented, Switch, TextField } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
@@ -329,7 +329,7 @@ function HistorySection() {
     setTransferring(true);
     try {
       const { saved, restored } = await recoverHistory(key.trim(), mode === 'create');
-      await loadConversations();
+      await refreshRestoredHistory();
       await refreshBackup();
       toast(saved.unreadable || restored.unreadable ? historyText('কিছু বার্তার জন্য যে ডিভাইসে সেগুলো দেখা যায় সেখানে একই কী ব্যবহার করুন।', 'Use the same key on a device that can read the remaining messages.')
         : mode === 'create' ? historyText('চ্যাট ব্যাকআপ হয়েছে। নতুন বার্তাও সংরক্ষিত হবে।', 'Readable chats backed up. New messages are protected automatically.')
@@ -400,10 +400,17 @@ function HistorySection() {
             catch (error) { toast(error instanceof ApiError ? error.message : t.errors.generic, 'error'); }
           }}>{historyText('ব্যাকআপ সরান', 'Remove backup')}</Button>
         </div>}
-        {!mode ? <Button onClick={() => void begin()}>{historyText('ব্যাকআপ ও রিকভারি', 'Back up or restore')}</Button> : <div className="space-y-3">
+        {!mode ? <Button onClick={() => void begin()}>{backup
+          ? historyText('রিকভারি কী ব্যবহার করুন', 'Use recovery key')
+          : historyText('রিকভারি কী তৈরি করুন', 'Set up a recovery key')}</Button> : <div className="space-y-3">
           {mode === 'create' ? <><code className="block break-all rounded-xl bg-surface-2 p-3 select-all">{key}</code>
             <Button variant="ghost" onClick={() => void navigator.clipboard.writeText(key).then(() => toast(historyText('কপি হয়েছে', 'Key copied'))).catch(() => toast(t.errors.generic, 'error'))}>{historyText('কী কপি করুন', 'Copy key')}</Button></>
-            : <TextField label={historyText('সংরক্ষিত রিকভারি কী', 'Saved recovery key')} value={key} onChange={e => setKey(e.target.value)} autoComplete="off" spellCheck={false} />}
+            : <>
+              <TextField label={historyText('সংরক্ষিত রিকভারি কী', 'Saved recovery key')} value={key} onChange={e => setKey(e.target.value)} autoComplete="off" spellCheck={false} />
+              <Button variant="ghost" onClick={() => void navigator.clipboard.readText().then((text) => setKey(text.trim())).catch(() => toast(historyText('কীটি ইনপুটে পেস্ট করুন।', 'Paste the key into the field.'), 'info'))}>
+                {historyText('কী পেস্ট করুন', 'Paste key')}
+              </Button>
+            </>}
           <Button disabled={transferring || !key} onClick={() => void runBackup()}>{transferring ? historyText('চলছে…', 'Working…') : mode === 'create' ? historyText('কী সংরক্ষণ করেছি', 'I saved my key') : historyText('চ্যাট ফিরিয়ে আনুন', 'Restore chats')}</Button>
           <Button variant="ghost" disabled={transferring} onClick={() => { setMode(null); setKey(''); }}>{historyText('বাতিল', 'Cancel')}</Button>
         </div>}

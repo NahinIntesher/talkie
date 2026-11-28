@@ -51,8 +51,18 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: Context) {
   };
 
   const insertKeys = async (tx: Executor, messageId: string, keys: Array<{ deviceId: string; sealedKey: string }>) => {
-    for (let offset = 0; offset < keys.length; offset += 500) {
-      const batch = keys.slice(offset, offset + 500);
+    const backups = keys.map((key) => key.deviceId).filter((id) => (BigInt(id) & (1n << 63n)) !== 0n);
+    const activeBackups = new Set<string>();
+    for (let offset = 0; offset < backups.length; offset += 500) {
+      const ids = backups.slice(offset, offset + 500);
+      const rows = await tx.query<{ recipient_id: string }>(
+        `SELECT recipient_id FROM history_backups WHERE recipient_id IN (${ids.map(() => '?').join(',')}) ORDER BY recipient_id FOR UPDATE`, ids,
+      );
+      for (const row of rows) activeBackups.add(row.recipient_id);
+    }
+    const currentKeys = keys.filter((key) => (BigInt(key.deviceId) & (1n << 63n)) === 0n || activeBackups.has(key.deviceId));
+    for (let offset = 0; offset < currentKeys.length; offset += 500) {
+      const batch = currentKeys.slice(offset, offset + 500);
       await tx.run(
         `INSERT INTO message_keys (message_id, device_id, sealed_key) VALUES ${batch.map(() => '(?, ?, ?)').join(',')}`,
         batch.flatMap((key) => [messageId, key.deviceId, decode(key.sealedKey)]),

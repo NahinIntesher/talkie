@@ -888,21 +888,7 @@ class Chat extends ChangeNotifier {
       if (_asJson(raw)['deviceId'] == session.deviceId) session.deviceRevoked();
     });
 
-    socket.on('chat:history-synced', (_) async {
-      try {
-        final selected = activeId;
-        threads.removeWhere((id, thread) => id != selected && thread.items.any((message) => message.unreadable != null));
-        final current = threads[selected];
-        if (current != null) {
-          final locked = current.items.where((message) => message.unreadable != null).take(25);
-          final restored = await Future.wait(locked.map((message) => fetchMessage(message.id)));
-          final byId = {for (final message in restored.whereType<ChatMessage>()) if (message.unreadable == null) message.id: message};
-          current.items = current.items.map((message) => message.unreadable != null ? byId[message.id] ?? message : message).toList();
-          _changed();
-        }
-        await loadConversations();
-      } catch (_) {}
-    });
+    socket.on('chat:history-synced', (_) => unawaited(refreshRestoredHistory().catchError((_) {})));
 
     // Keep the socket's token fresh alongside the HTTP session.
     _timers.add(Timer.periodic(const Duration(minutes: 10), (_) async {
@@ -932,6 +918,24 @@ class Chat extends ChangeNotifier {
       }
       if (changed) _changed();
     }));
+  }
+
+  Future<void> refreshRestoredHistory() async {
+    _fetched.removeWhere((_, message) => message?.unreadable != null);
+    final selected = activeId;
+    threads.removeWhere((id, thread) => id != selected && thread.items.any((message) => message.unreadable != null));
+    final current = threads[selected];
+    if (current != null) {
+      final ids = current.items.where((message) => message.unreadable != null).map((message) => message.id).toList();
+      for (var i = 0; i < ids.length && !_disposed; i += 8) {
+        final restored = await Future.wait(ids.skip(i).take(8).map((id) => fetchMessage(id).catchError((_) => null)));
+        if (_disposed || !identical(threads[selected], current)) break;
+        final byId = {for (final message in restored.whereType<ChatMessage>()) if (message.unreadable == null) message.id: message};
+        current.items = current.items.map((message) => message.unreadable != null ? byId[message.id] ?? message : message).toList();
+        _changed();
+      }
+    }
+    if (!_disposed) await loadConversations();
   }
 
   /// Called when the app returns to the foreground.

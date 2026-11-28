@@ -65,6 +65,12 @@ class StatusScreen extends StatelessWidget {
         child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 120), children: [
           if (statuses.loadFailed)
             TextButton(onPressed: statuses.load, child: Text(t('স্ট্যাটাস আবার লোড করুন', 'Retry loading statuses'))),
+          if (statuses.unavailable > 0)
+            ListTile(
+              leading: const Icon(LucideIcons.lock),
+              title: Text(t('কিছু স্ট্যাটাস এই ডিভাইসে খোলা যায়নি', 'Some statuses could not open on this device')),
+              trailing: IconButton(tooltip: t('আবার চেষ্টা করুন', 'Try again'), onPressed: statuses.load, icon: const Icon(LucideIcons.refreshCw)),
+            ),
           ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: statuses.mine.isEmpty
@@ -120,12 +126,19 @@ class StatusScreen extends StatelessWidget {
         final info = await Media.describeImage(bytes);
         extra.addAll({'width': info.width, 'height': info.height, 'thumb': info.thumb});
       }
-      await statuses.postMedia(bytes, video: video, name: picked.name, mime: mime, extra: extra);
-      if (context.mounted) showMessage(context, t('পোস্ট হয়েছে', 'Posted'));
+      final count = await statuses.postMedia(bytes, video: video, name: picked.name, mime: mime, extra: extra);
+      if (context.mounted) _posted(context, count);
     } catch (err) {
       if (context.mounted) showMessage(context, '$err', error: true);
     }
   }
+}
+
+void _posted(BuildContext context, int count) {
+  final t = context.read<Prefs>().t;
+  showMessage(context, count == 0
+      ? t('স্ট্যাটাস শুধু আপনি দেখতে পাবেন। প্রাইভেসি সেটিংস দেখুন।', 'Only you can see this status. Check your privacy settings.')
+      : t('$count জনের সাথে শেয়ার হয়েছে', 'Shared with $count people'));
 }
 
 class _Header extends StatelessWidget {
@@ -218,8 +231,11 @@ class _TextComposerState extends State<_TextComposer> {
                 final navigator = Navigator.of(context);
                 setState(() => posting = true);
                 try {
-                  await context.read<Statuses>().postText(text.text.trim(), statusBackgrounds[background]);
-                  navigator.pop();
+                  final count = await context.read<Statuses>().postText(text.text.trim(), statusBackgrounds[background]);
+                  if (context.mounted) {
+                    _posted(context, count);
+                    navigator.pop();
+                  }
                 } catch (err) {
                   if (context.mounted) showMessage(context, '$err', error: true);
                   setState(() => posting = false);

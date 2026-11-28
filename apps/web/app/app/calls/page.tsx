@@ -14,6 +14,7 @@ import { loadProfiles, reload } from '@/lib/chat/engine';
 import { conversationTitle, nameOf, useChat } from '@/lib/chat/store';
 import { dayLabel, timeOf } from '@/lib/chat/strings';
 import { startCall, useCall } from '@/lib/call/engine';
+import { realtime } from '@/lib/realtime';
 
 const copy = {
   en: { title: 'Calls', recent: 'Recent', empty: 'No calls yet', missed: 'Missed', incoming: 'Incoming', outgoing: 'Outgoing', all: 'All', voice: 'Voice call', video: 'Video call' },
@@ -30,6 +31,20 @@ export default function CallsPage() {
   const [filter, setFilter] = useState<'all' | 'missed'>('all');
   const [loadFailed, setLoadFailed] = useState(false);
   const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    if (!chat.ready) return;
+    const socket = realtime();
+    const refresh = () => setRetry((value) => value + 1);
+    socket?.on('call:ended', refresh);
+    socket?.on('connect', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      socket?.off('call:ended', refresh);
+      socket?.off('connect', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [chat.ready]);
 
   useEffect(() => {
     if (!chat.ready) return;

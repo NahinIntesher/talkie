@@ -8,6 +8,7 @@ import { I18nProvider, type Locale } from '@/lib/i18n';
 import { SessionProvider, useSession } from '@/lib/session';
 import { useI18n } from '@/lib/i18n';
 import { startChat, stopChat } from '@/lib/chat/engine';
+import { resetStatus } from '@/lib/chat/status';
 import { bindCalls, unbindCalls } from '@/lib/call/engine';
 import { registerWebPush } from '@/lib/push';
 import { resetMeet, useMeet, leave, toggleMic } from '@/lib/meet/engine';
@@ -43,8 +44,35 @@ function LiveSessions() {
   useEffect(() => {
     if (!userId) return;
     let active = true;
-    void startChat(userId).then(() => { if (active) { bindCalls(); void registerWebPush(); } }).catch(() => {});
-    return () => { active = false; unbindCalls(); resetMeet(); stopChat(); };
+    let starting = false;
+    let initialized = false;
+    const initialize = async () => {
+      if (starting || initialized) return;
+      starting = true;
+      try {
+        await startChat(userId);
+        if (!active) return;
+        bindCalls();
+        initialized = true;
+        void registerWebPush();
+      } catch {
+        // Try again when the connection returns or the user comes back to the tab.
+      } finally {
+        starting = false;
+      }
+    };
+    void initialize();
+    window.addEventListener('online', initialize);
+    window.addEventListener('focus', initialize);
+    return () => {
+      active = false;
+      window.removeEventListener('online', initialize);
+      window.removeEventListener('focus', initialize);
+      unbindCalls();
+      resetMeet();
+      stopChat();
+      resetStatus();
+    };
   }, [userId]);
   if (!userId) return null;
   return <><CallOverlay /><MessageBanner key={userId} /><RoomAudio room={room} />

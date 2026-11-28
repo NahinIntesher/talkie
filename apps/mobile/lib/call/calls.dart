@@ -207,7 +207,10 @@ class Calls extends ChangeNotifier {
   }
 
   String _friendly(Object error) {
-    debugPrint('Talkie call failed: $error');
+    debugPrint('Talkie call failed: ${error is ApiError ? '${error.status} ${error.code}' : error.runtimeType}');
+    if (error is ApiError && error.code == 'hosting_verification') {
+      return 'The server blocked this connection before the call could start. Try again on another network.';
+    }
     if (error is ApiError && error.status == 0) return 'Connection unavailable. Try calling again.';
     return error is ApiError ? error.message : 'The call could not connect.';
   }

@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
 import { ChevronLeft, ChevronRight, Eye, Image as ImageIcon, Pause, Pencil, Play, Plus, SendHorizontal, Trash2, Type, X } from 'lucide-react';
-import { Avatar, IconButton } from '@/components/ui/primitives';
+import { Avatar, Button, IconButton } from '@/components/ui/primitives';
 import { Dialog } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
 import { useI18n } from '@/lib/i18n';
@@ -83,13 +83,14 @@ export default function StatusPage() {
   const [composer, setComposer] = useState<'text' | null>(null);
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [posting, setPosting] = useState<number | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!chat.ready) return;
-    void loadStatus().catch(() => toast(locale === 'bn' ? 'স্ট্যাটাস লোড হয়নি' : 'Could not load status', 'error'));
-    watchStatus();
-  }, [chat.ready, locale, toast]);
+    void loadStatus().then(() => setLoadFailed(false), () => setLoadFailed(true));
+    return watchStatus();
+  }, [chat.ready]);
 
   const recent = status.groups.filter((g) => !g.allViewed && !status.muted.includes(g.ownerId));
   const seen = status.groups.filter((g) => g.allViewed && !status.muted.includes(g.ownerId));
@@ -135,6 +136,16 @@ export default function StatusPage() {
         />
 
         <div className="scrollbar-thin flex-1 overflow-y-auto px-2 pb-4">
+          {(loadFailed || status.unavailable > 0) && (
+            <div className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
+              <span>{loadFailed
+                ? (locale === 'bn' ? 'স্ট্যাটাস লোড হয়নি' : 'Could not load statuses')
+                : (locale === 'bn' ? 'কিছু স্ট্যাটাস এই ডিভাইসে খোলা যায়নি' : 'Some statuses could not open on this device')}</span>
+              <Button size="sm" variant="ghost" onClick={() => void loadStatus().then(() => setLoadFailed(false), () => setLoadFailed(true))}>
+                {locale === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}
+              </Button>
+            </div>
+          )}
           {/* My status */}
           <button
             onClick={() => (status.mine.length ? setViewing({ ownerId: user!.id, index: 0 }) : setComposer('text'))}

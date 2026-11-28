@@ -112,7 +112,7 @@ else {
   });
   bus.subscribe('notify-push', ['message.sent', 'call.ringing', 'call.ended', 'device.revoked'], async (event) => {
     if (event.type === 'message.sent') await push.messageSent(event);
-    if (event.type === 'call.ended') await push.callEnded(event);
+    else if (event.type === 'call.ended') await push.callEnded(event);
     else if (event.type === 'call.ringing') await push.callRinging(event);
     else await push.deviceRevoked(event);
   });
