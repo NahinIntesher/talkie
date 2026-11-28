@@ -16,10 +16,15 @@ import 'notification_reply.dart';
 
 @pragma('vm:entry-point')
 Future<void> backgroundMessage(RemoteMessage message) async {
-  if (message.data['type'] != 'message' || message.notification != null) return;
+  final type = message.data['type'];
+  if ((type != 'message' && type != 'call') || message.notification != null) return;
   await Firebase.initializeApp();
   await Push.instance._local(message.data['locale'] != 'en');
-  await Push.instance._showMessage(message, null);
+  if (type == 'call') {
+    await Push.instance._showIncomingCall(message);
+  } else {
+    await Push.instance._showMessage(message, null);
+  }
 }
 
 /// Push notifications through Firebase Cloud Messaging.
@@ -48,6 +53,13 @@ class Push {
   final ValueNotifier<String?> openConversation = ValueNotifier(null);
 
   bool get available => _ready;
+
+  int _callNoticeId(String id) => id.codeUnits.fold(19, (hash, digit) => (31 * hash + digit) & 0x7fffffff);
+
+  Future<bool> requestFullScreenCalls() async {
+    final android = _notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    return await android?.requestFullScreenIntentPermission() ?? false;
+  }
 
   /// Called once at start-up, before the first screen.
   Future<void> init({required bool bangla}) async {
@@ -84,6 +96,7 @@ class Push {
     if (payload == null) return;
     if (payload.startsWith('{')) {
       final item = jsonDecode(payload);
+      if (item['type'] == 'call') return;
       final stored = await _storage.read(key: 'talkie.device');
       if (stored == null || item['deviceId'] != null && jsonDecode(stored)['deviceId'] != item['deviceId']) return;
       openConversation.value = item['conversationId'] as String?;
@@ -108,8 +121,37 @@ class Push {
 
   void _opened(RemoteMessage message) {
     // Calls: opening the app is enough, the call screen comes from the live connection.
-    if (message.data['type'] == 'message') unawaited(_openPayload(jsonEncode(message.data)));
+    if (message.data['type'] == 'message' || message.data['type'] == 'missed-call') {
+      unawaited(_openPayload(jsonEncode(message.data)));
+    }
   }
+
+  Future<void> _showIncomingCall(RemoteMessage message) async {
+    final id = message.data['callId'];
+    final device = message.data['deviceId'];
+    if (id is! String || !validBubbleId(id) || device is! String) return;
+    final saved = await _storage.read(key: 'talkie.device');
+    if (saved == null || jsonDecode(saved)['deviceId'] != device) return;
+    final sentAt = message.sentTime;
+    final left = sentAt == null ? 45_000 : 45_000 - DateTime.now().difference(sentAt).inMilliseconds;
+    if (left <= 0) return;
+    await _notifications.show(
+      id: _callNoticeId(id),
+      title: message.data['title'] as String?,
+      body: message.data['body'] as String?,
+      payload: jsonEncode(message.data),
+      notificationDetails: NotificationDetails(android: AndroidNotificationDetails(
+        'incoming_calls', message.data['locale'] == 'en' ? 'Calls' : 'কল',
+        importance: Importance.max, priority: Priority.high, category: AndroidNotificationCategory.call,
+        sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
+        audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+        fullScreenIntent: true, timeoutAfter: left.clamp(1, 45_000),
+        tag: id, visibility: NotificationVisibility.private,
+      )),
+    );
+  }
+
+  Future<void> dismissIncomingCall(String id) => _notifications.cancel(id: _callNoticeId(id), tag: id);
 
   /// After sign-in: ask for permission and tell the server where to reach this device.
   Future<void> register({required String? Function() openChat, bool requestPermission = true}) async {
@@ -145,13 +187,30 @@ class Push {
 
   Future<void> _showMessage(RemoteMessage message, String? activeChat) async {
     final id = message.data['conversationId'];
-    if (message.data['type'] != 'message' || id is! String || !validBubbleId(id) || id == activeChat) return;
+    final missed = message.data['type'] == 'missed-call';
+    if ((!missed && message.data['type'] != 'message') || id is! String || !validBubbleId(id) || (!missed && id == activeChat)) return;
     final device = message.data['deviceId'];
     if (device != null) {
       final saved = await _storage.read(key: 'talkie.device');
       if (saved == null || jsonDecode(saved)['deviceId'] != device) return;
     }
     try {
+      if (missed) {
+        final callId = message.data['callId'];
+        if (callId is! String || !validBubbleId(callId)) return;
+        await _notifications.show(
+          id: _callNoticeId(callId),
+          title: message.notification?.title,
+          body: message.notification?.body,
+          payload: jsonEncode(message.data),
+          notificationDetails: NotificationDetails(android: AndroidNotificationDetails(
+            _messages.id, _messages.name, importance: Importance.high, priority: Priority.high,
+            category: AndroidNotificationCategory.missedCall, tag: callId,
+            visibility: NotificationVisibility.private,
+          )),
+        );
+        return;
+      }
       await _postChat(
         conversation: id,
         device: device as String?,
@@ -244,7 +303,7 @@ class Push {
   Future<void> _send(String token) async {
     _unsentToken = token;
     try {
-      await api.put('/notify/push-token', {'provider': 'fcm', 'token': token, 'inlineReply': true, 'phoneRingtone': true});
+      await api.put('/notify/push-token', {'provider': 'fcm', 'token': token, 'inlineReply': true, 'phoneRingtone': true, 'fullScreenCalls': true});
       if (_unsentToken == token) _unsentToken = null;
     } catch (_) { /* Retry on resume. */ }
   }

@@ -138,7 +138,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
           if (!chat.ready)
             const SliverFillRemaining(hasScrollBody: false, child: Center(child: CircularProgressIndicator()))
           else if (chat.loadFailed && chat.conversations.isEmpty)
-            SliverFillRemaining(hasScrollBody: false, child: Center(child: TextButton(onPressed: chat.loadConversations, child: Text(t('চ্যাট লোড হয়নি। আবার চেষ্টা করুন', 'Chats could not load. Try again')))))
+            SliverFillRemaining(hasScrollBody: false, child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(chat.conversationLoadError == 'hosting_verification'
+                  ? t('হোস্টিং যাচাইয়ে সংযোগ আটকে গেছে।', 'Hosting verification blocked this connection.')
+                  : t('চ্যাট লোড হয়নি', 'Chats could not load')),
+              TextButton(onPressed: chat.loadConversations, child: Text(t('আবার চেষ্টা করুন', 'Try again'))),
+            ])))
           else if (list.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,

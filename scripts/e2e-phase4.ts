@@ -96,6 +96,21 @@ export async function phase4({ call, check }: { call: Call; check: Check }, peop
   const created = await call('meet', '/meet/meetings', { token: ayesha.token, body: { title: 'Sprint review', access: 'trusted', inviteeIds: [rafi.userId] } });
   check('meeting created with a Meet-style code', created.status === 201 && /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(created.body.meeting.code), created.body);
   const code = created.body.meeting.code as string;
+  const inviteList = await call('meet', '/meet/meetings', { token: rafi.token });
+  check('an invite stays out of the meeting list until accepted',
+    inviteList.body.invitations?.some((m: { code: string }) => m.code === code) &&
+    !inviteList.body.meetings?.some((m: { code: string }) => m.code === code));
+  const outsiderList = await call('meet', '/meet/meetings', { token: mim.token });
+  check('another user’s meeting is not discoverable in the list',
+    ![...outsiderList.body.meetings, ...outsiderList.body.invitations].some((m: { code: string }) => m.code === code));
+  const acceptInvite = () => call('meet', `/meet/meetings/${code}/invitation/accept`, { token: rafi.token, body: {} });
+  const firstAccept = await acceptInvite();
+  const secondAccept = await acceptInvite();
+  const acceptedList = await call('meet', '/meet/meetings', { token: rafi.token });
+  check('accepting twice leaves an invited meeting in the list once',
+    firstAccept.status === 200 && secondAccept.status === 200 &&
+    acceptedList.body.meetings?.filter((m: { code: string }) => m.code === code).length === 1 &&
+    !acceptedList.body.invitations?.some((m: { code: string }) => m.code === code));
   const hostJoin = await call('meet', `/meet/meetings/${code}/join`, { token: ayesha.token, body: {} });
   check('host joins and the meeting goes live', hostJoin.body.state === 'admitted' && hostJoin.body.role === 'host');
   const hostClaims = decodeJwt(hostJoin.body.grant.token) as { video?: { roomAdmin?: boolean } };

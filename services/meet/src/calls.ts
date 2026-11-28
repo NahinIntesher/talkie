@@ -117,6 +117,7 @@ export function registerCallRoutes(app: FastifyInstance, ctx: Context) {
       outcome: state,
       durationSeconds: state === 'ended' ? duration : 0,
       joinedIds: people.filter((p) => p.joined_at).map((p) => p.user_id),
+      missedIds: people.filter((p) => p.state === 'missed' && p.user_id !== call.initiator_id).map((p) => p.user_id),
     });
     return true;
   };

@@ -32,6 +32,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const [showJump, setShowJump] = useState(false);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
   const [deletingChat, setDeletingChat] = useState(false);
   const [info, setInfo] = useState<{ message: ChatMessage; readBy: string[]; deliveredTo: string[] } | null>(null);
@@ -139,6 +140,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
       retry: (message) => message.body?.text && void engine.sendText(conversationId, message.body.text, message.replyToId ?? undefined, message).catch(fail),
       jumpTo: (id) => void jumpTo(id),
       copy: (text) => void navigator.clipboard.writeText(text).then(() => toast(s.copied, 'success')),
+      forward: setForwarding,
     }),
     [conversationId, fail, jumpTo, toast, s.copied],
   );
@@ -417,6 +419,19 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
       />
 
       {/* Delete */}
+      <Dialog open={!!forwarding} onClose={() => setForwarding(null)} title={locale === 'bn' ? 'বার্তা ফরওয়ার্ড করুন' : 'Forward message'}>
+        <div className="max-h-[55vh] space-y-1 overflow-y-auto px-5 pb-5">
+          {Object.values(state.conversations).filter((item) => item.active).map((item) => (
+            <Button key={item.id} block variant="secondary" onClick={() => {
+              if (!forwarding) return;
+              setForwarding(null);
+              void engine.forwardText(item.id, forwarding)
+                .then(() => toast(locale === 'bn' ? 'বার্তা ফরওয়ার্ড হয়েছে' : 'Message forwarded', 'success'))
+                .catch(fail);
+            }}>{conversationTitle(state, item)}</Button>
+          ))}
+        </div>
+      </Dialog>
       <Dialog open={!!deleting} onClose={() => setDeleting(null)} title={s.deleteTitle}>
         {deleting && (
           <div className="flex flex-col gap-2 px-5 pb-5">

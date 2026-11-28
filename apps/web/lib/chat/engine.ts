@@ -61,7 +61,8 @@ export async function loadProfiles(userIds: string[]) {
   try {
     for (let offset = 0; offset < missing.length; offset += 50) {
       const ids = missing.slice(offset, offset + 50);
-      const { users } = await api<{ users: Profile[] }>('/users/lookup', { method: 'POST', body: { ids } }).catch(async () => {
+      const { users } = await retryTemporary(() => api<{ users: Profile[] }>('/users/lookup', { method: 'POST', body: { ids } })).catch(async (error: unknown) => {
+        if (!(error instanceof ApiError) || error.status !== 404) return { users: [] };
         const users: Profile[] = [];
         for (const id of ids) {
           const result = await api<{ user: Profile }>(`/users/${id}`).catch(() => null);
@@ -343,6 +344,7 @@ function upsertMessage(conversationId: string, message: ChatMessage, replaceId?:
 interface SendOptions {
   replyToId?: string;
   local?: ChatMessage;
+  forwardedCount?: number;
   /** Runs before posting (e.g. uploads); returns body additions and the uploaded media ids. */
   prepare?: (localId: string) => Promise<{ body?: Partial<e2ee.MessageBody>; mediaIds?: string[] }>;
 }
@@ -365,7 +367,7 @@ async function sendMessage(conversationId: string, kind: Exclude<MessageKind, 's
         sealedKey: null,
         systemEvent: null,
         replyToId: options.replyToId ?? null,
-        forwardedCount: 0,
+        forwardedCount: options.forwardedCount ?? 0,
         editedAt: null,
         deletedAt: null,
         expiresAt: null,
@@ -383,7 +385,7 @@ async function sendMessage(conversationId: string, kind: Exclude<MessageKind, 's
       retryTemporary(() => api<{ message: WireMessage }>(`/chat/conversations/${conversationId}/messages`, {
         method: 'POST',
         signal: AbortSignal.timeout(15_000),
-        body: { clientMessageId, kind, ...sealed, mediaIds: prepared.mediaIds ?? [], ...(optimistic.replyToId ? { replyToId: optimistic.replyToId } : {}) },
+        body: { clientMessageId, kind, ...sealed, mediaIds: prepared.mediaIds ?? [], forwardedCount: optimistic.forwardedCount, ...(optimistic.replyToId ? { replyToId: optimistic.replyToId } : {}) },
       })),
     );
     upsertMessage(conversationId, { ...message, body: finalBody }, localId);
@@ -408,6 +410,12 @@ function setProgress(localId: string, value: number | null) {
 export async function sendText(conversationId: string, text: string, replyToId?: string, local?: ChatMessage) {
   if (local && local.kind !== 'text') throw new Error('Choose the file again to resend it.');
   await sendMessage(conversationId, 'text', { v: 1, text }, { replyToId, local });
+}
+
+export async function forwardText(conversationId: string, message: ChatMessage) {
+  const text = message.body?.text;
+  if (!text) return;
+  await sendMessage(conversationId, 'text', { v: 1, text }, { forwardedCount: Math.min(255, message.forwardedCount + 1) });
 }
 
 /** Photos, videos, documents and voice notes: encrypted on this device, uploaded, then sent. */

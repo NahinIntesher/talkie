@@ -77,8 +77,8 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
   /** Sends to every device of each user; forgets tokens Firebase says are dead. */
   const deliver = async (userIds: string[], build: (userId: string) => PushMessage | null) => {
     if (!userIds.length) return;
-    const tokens = await db.query<{ device_id: string; user_id: string; token: string; inline_reply: number; phone_ringtone: number }>(
-      `SELECT device_id, user_id, token, inline_reply, phone_ringtone FROM push_tokens WHERE provider = 'fcm' AND user_id IN (${placeholders(userIds)})`,
+    const tokens = await db.query<{ device_id: string; user_id: string; token: string; inline_reply: number; phone_ringtone: number; full_screen_calls: number }>(
+      `SELECT device_id, user_id, token, inline_reply, phone_ringtone, full_screen_calls FROM push_tokens WHERE provider = 'fcm' AND user_id IN (${placeholders(userIds)})`,
       userIds,
     );
     await Promise.all(
@@ -87,7 +87,9 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
         if (!message) return;
         if (message.channel === 'calls' && row.phone_ringtone) message.channel = 'incoming_calls';
         message.data = { ...message.data, deviceId: row.device_id, userId: row.user_id };
-        const result = await fcm.send(row.token, message, !!row.inline_reply && message.channel === 'messages');
+        const useLocalNotification = (message.data.type === 'message' && !!row.inline_reply) ||
+          (message.data.type === 'call' && !!row.full_screen_calls);
+        const result = await fcm.send(row.token, message, useLocalNotification);
         if (result === 'invalid_token') await db.run('DELETE FROM push_tokens WHERE device_id = ? AND token = ?', [row.device_id, row.token]);
       }),
     );
@@ -149,13 +151,35 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
         return {
           title: caller,
           body: `${p.media === 'video' ? w.videoCall : w.voiceCall}${p.group ? ` · ${w.groupCall}` : ''}`,
-          data: { type: 'call', callId: p.callId, conversationId: p.conversationId, media: p.media },
+          data: { type: 'call', callId: p.callId, conversationId: p.conversationId, media: p.media, locale: byId.get(userId)?.locale ?? 'bn' },
           channel: 'calls',
           tag: p.callId, // same tag as the web app's own call notification, so the browser shows one
           urgent: true,
           link: `${origin}/app`,
           // A ring is useless a minute later.
           ttlSeconds: 45,
+        };
+      });
+    },
+
+    async callEnded(event: BusEvent) {
+      const p = event.payload as { missedIds?: string[]; initiatorId: string; conversationId: string; callId: string; media: 'audio' | 'video' };
+      const targets = p.missedIds ?? [];
+      if (!targets.length) return;
+      const [people, prefer] = await Promise.all([profiles([p.initiatorId, ...targets]), preferences(targets)]);
+      const byId = new Map(people.map((person) => [person.id, person]));
+      const caller = byId.get(p.initiatorId)?.displayName ?? 'Talkie';
+      await deliver(targets, (id) => {
+        const pref = prefer(id);
+        if (!pref.calls) return null;
+        const en = byId.get(id)?.locale === 'en';
+        return {
+          title: pref.show_preview ? caller : 'Talkie',
+          body: en ? (p.media === 'video' ? 'Missed video call' : 'Missed voice call') : (p.media === 'video' ? 'মিসড ভিডিও কল' : 'মিসড ভয়েস কল'),
+          data: { type: 'missed-call', callId: p.callId, conversationId: p.conversationId },
+          channel: 'messages',
+          tag: p.callId,
+          link: `${origin}/app?c=${p.conversationId}`,
         };
       });
     },

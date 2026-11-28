@@ -62,7 +62,9 @@ class StatusScreen extends StatelessWidget {
       ]),
       body: RefreshIndicator(
         onRefresh: statuses.load,
-        child: ListView(padding: const EdgeInsets.only(bottom: 120), children: [
+        child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 120), children: [
+          if (statuses.loadFailed)
+            TextButton(onPressed: statuses.load, child: Text(t('স্ট্যাটাস আবার লোড করুন', 'Retry loading statuses'))),
           ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: statuses.mine.isEmpty

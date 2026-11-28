@@ -44,6 +44,7 @@ class Statuses extends ChangeNotifier {
 
   final Chat chat;
   bool loaded = false;
+  bool loadFailed = false;
   List<StatusItem> mine = [];
   List<StatusGroup> groups = [];
   List<String> muted = [];
@@ -66,7 +67,15 @@ class Statuses extends ChangeNotifier {
   }
 
   Future<void> load() async {
-    final feed = await api.get('/chat/status/feed');
+    final dynamic feed;
+    try {
+      feed = await retryTemporary(() => api.get('/chat/status/feed'));
+    } catch (_) {
+      loadFailed = true;
+      loaded = true;
+      notifyListeners();
+      return;
+    }
     final results = await Future.wait([_decrypt((feed['mine'] as List).cast<Json>()), _decrypt((feed['others'] as List).cast<Json>())]);
     mine = results[0];
     final byOwner = <String, List<StatusItem>>{};
@@ -77,6 +86,7 @@ class Statuses extends ChangeNotifier {
     muted = List<String>.from(feed['mutedOwnerIds'] as List? ?? []);
     chat.loadProfiles(groups.map((g) => g.ownerId));
     loaded = true;
+    loadFailed = false;
     notifyListeners();
   }
 
@@ -87,6 +97,7 @@ class Statuses extends ChangeNotifier {
     if (setting == 'nobody') return [];
     final people = <String>{for (final c in results[1]['contacts'] as List) c['id'] as String};
     if (setting == 'everyone') {
+      if (!chat.ready || chat.loadFailed) await chat.loadConversations();
       for (final c in chat.conversations.values) {
         if (c.peerId != null) people.add(c.peerId!);
       }

@@ -48,6 +48,7 @@ class Chat extends ChangeNotifier {
   bool _started = false;
   bool _disposed = false;
   Future<void>? _loadingConversations;
+  String? conversationLoadError;
 
   String get me => session.userId;
   Crypto get _crypto => Crypto.instance;
@@ -58,11 +59,11 @@ class Chat extends ChangeNotifier {
 
   // ───────── Lifecycle ─────────
 
-  Future<void> start() async {
+  Future<void> start({bool loadList = true}) async {
     if (_started) return;
     _started = true;
     _bindRealtime();
-    await loadConversations();
+    if (loadList) await loadConversations();
   }
 
   void stop() {
@@ -164,13 +165,14 @@ class Chat extends ChangeNotifier {
       for (var i = 0; i < missing.length; i += 50) {
         final batch = missing.sublist(i, (i + 50).clamp(0, missing.length));
         try {
-          final result = await api.post('/users/lookup', {'ids': batch});
+          final result = await retryTemporary(() => api.post('/users/lookup', {'ids': batch}));
           for (final u in result['users'] as List) {
             final p = Profile(u as Json);
             profiles[p.id] = p;
           }
           _changed();
-        } catch (_) {
+        } on ApiError catch (error) {
+          if (error.status != 404) continue;
           for (final id in batch) {
             if (_disposed) return;
             try {
@@ -242,9 +244,11 @@ class Chat extends ChangeNotifier {
         final result = await retryTemporary(() => api.get('/chat/conversations'));
         ready = true;
         loadFailed = false;
+        conversationLoadError = null;
         await _storeSummaries((result['conversations'] as List).cast<Json>(), replace: true);
-      } catch (_) {
+      } catch (error) {
         loadFailed = true;
+        conversationLoadError = error is ApiError ? error.code : null;
       } finally {
         ready = true;
         _loadingConversations = null;
@@ -277,13 +281,14 @@ class Chat extends ChangeNotifier {
     activeId = conversationId;
     if (conversationId == null) return;
     final summary = reload(conversationId);
-    if (!conversations.containsKey(conversationId) && await summary == null) throw ApiError(0, 'unavailable', 'Could not load this chat.');
     final thread = threads[conversationId];
     if (thread?.loaded != true) {
-      await loadOlder(conversationId, initial: true);
+      await Future.wait([summary, loadOlder(conversationId, initial: true)]);
     } else {
       unawaited(_loadNewer(conversationId));
+      if (!conversations.containsKey(conversationId)) await summary;
     }
+    if (!conversations.containsKey(conversationId)) throw ApiError(0, 'unavailable', 'Could not load this chat.');
     markRead(conversationId);
   }
 
@@ -467,7 +472,7 @@ class Chat extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> _send(String conversationId, String kind, Json body, {String? replyToId, String? requestId, ChatMessage? retry, Future<({Json? body, List<String> mediaIds})> Function(String localId)? prepare}) async {
+  Future<void> _send(String conversationId, String kind, Json body, {String? replyToId, String? requestId, ChatMessage? retry, int forwardedCount = 0, Future<({Json? body, List<String> mediaIds})> Function(String localId)? prepare}) async {
     final clientMessageId = retry?.id.substring(6) ?? requestId ?? _crypto.clientMessageId();
     final localId = 'local:$clientMessageId';
     final optimistic = retry?.copyWith(local: 'sending') ??
@@ -481,6 +486,7 @@ class Chat extends ChangeNotifier {
           createdAt: DateTime.now().toUtc().toIso8601String(),
           body: body,
           local: 'sending',
+          forwardedCount: forwardedCount,
         );
     _upsert(conversationId, optimistic);
     try {
@@ -494,6 +500,7 @@ class Chat extends ChangeNotifier {
           'kind': kind,
           ...sealed.toJson(),
           'mediaIds': prepared.mediaIds,
+          'forwardedCount': optimistic.forwardedCount,
           if (optimistic.replyToId != null) 'replyToId': optimistic.replyToId,
         })),
       );
@@ -520,6 +527,9 @@ class Chat extends ChangeNotifier {
 
   Future<void> sendText(String conversationId, String text, {String? replyToId, ChatMessage? retry, String? requestId}) =>
       _send(conversationId, 'text', {'v': 1, 'text': text}, replyToId: replyToId, retry: retry, requestId: requestId);
+
+  Future<void> forwardText(String conversationId, ChatMessage message) =>
+      _send(conversationId, 'text', {'v': 1, 'text': message.text!}, forwardedCount: (message.forwardedCount + 1).clamp(1, 100));
 
   /// Sends a message whose attachment is uploaded first (see media.dart).
   Future<void> sendWithUpload(String conversationId, String kind, Json body, Future<({Json? body, List<String> mediaIds})> Function(String localId) prepare, {String? replyToId}) =>

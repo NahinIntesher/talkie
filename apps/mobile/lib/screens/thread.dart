@@ -30,6 +30,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   final scroll = ScrollController();
   ChatMessage? replyTo;
   ChatMessage? editing;
+  String? selectedMessageId;
   bool loadFailed = false;
   late final Chat chat = context.read<Chat>();
 
@@ -182,7 +183,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       if (m.kind == 'system')
                         _DayChip(label: systemText(m, chat, prefs))
                       else
-                        MessageBubble(
+                        ColoredBox(
+                          color: selectedMessageId == m.id ? p.brandSoft : Colors.transparent,
+                          child: MessageBubble(
                           key: ValueKey(m.id),
                           message: m,
                           conversation: c,
@@ -193,6 +196,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                             editing = null;
                           }),
                           onLongPress: () => _actions(m),
+                          ),
                         ),
                     ]);
                   },
@@ -343,7 +347,34 @@ class _ThreadScreenState extends State<ThreadScreen> {
     );
   }
 
-  void _actions(ChatMessage m) {
+  Future<void> _forward(ChatMessage message) async {
+    final t = context.read<Prefs>().t;
+    final targets = chat.ordered().where((conversation) => conversation.active).toList();
+    final target = await showModalBottomSheet<Conversation>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(child: FractionallySizedBox(
+        heightFactor: .65,
+        child: ListView(children: [
+          ListTile(title: Text(t('বার্তা ফরওয়ার্ড করুন', 'Forward message'))),
+          if (targets.isEmpty) ListTile(title: Text(t('কোনো চ্যাট নেই', 'No chats available'))),
+          for (final conversation in targets)
+            ListTile(
+              leading: Avatar(name: chat.titleOf(conversation), url: chat.avatarOf(conversation), size: 36),
+              title: Text(chat.titleOf(conversation)),
+              onTap: () => Navigator.pop(sheet, conversation),
+            ),
+        ]),
+      )),
+    );
+    if (target == null || !mounted) return;
+    await _guard(() async {
+      await chat.forwardText(target.id, message);
+      if (mounted) showMessage(context, t('বার্তা ফরওয়ার্ড হয়েছে', 'Message forwarded'));
+    });
+  }
+
+  Future<void> _actions(ChatMessage m) async {
     final t = context.read<Prefs>().t;
     final mine = m.senderId == chat.me;
     final p = context.palette;
@@ -370,10 +401,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final pinned = chat.pins[widget.conversationId]?.contains(m.id) ?? false;
     const emojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
     final myReaction = m.reactions.where((r) => r.userIds.contains(chat.me)).firstOrNull?.emoji;
-    showModalBottomSheet<void>(
+    setState(() => selectedMessageId = m.id);
+    await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (sheet) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
@@ -402,6 +435,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
               Clipboard.setData(ClipboardData(text: m.text!));
               showMessage(context, t('কপি হয়েছে', 'Copied'));
             }),
+          if (m.kind == 'text' && (m.text ?? '').isNotEmpty)
+            _item(sheet, LucideIcons.forward, t('ফরওয়ার্ড', 'Forward'), () => _forward(m)),
           if (editable) _item(sheet, LucideIcons.pencil, t('সম্পাদনা', 'Edit'), () => setState(() {
                 editing = m;
                 replyTo = null;
@@ -410,9 +445,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
           _item(sheet, m.starred ? LucideIcons.starOff : LucideIcons.star, m.starred ? t('তারকা সরান', 'Unstar') : t('তারকা দিন', 'Star'), () => chat.star(widget.conversationId, m.id, !m.starred)),
           _item(sheet, pinned ? LucideIcons.pinOff : LucideIcons.pin, pinned ? t('পিন সরান', 'Unpin') : t('পিন করুন', 'Pin'), () => chat.pin(widget.conversationId, m.id, !pinned)),
           _item(sheet, LucideIcons.trash2, t('মুছুন', 'Delete'), () => _delete(m, mine), danger: true),
-        ]),
+        ])),
       ),
     );
+    if (mounted) setState(() => selectedMessageId = null);
   }
 
   Widget _item(BuildContext sheet, IconData icon, String label, VoidCallback onTap, {bool danger = false}) {

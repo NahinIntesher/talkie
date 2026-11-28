@@ -63,7 +63,7 @@ class _FloatingChatAppState extends State<FloatingChatApp>
             await _ownsDevice() &&
             mounted) {
           final chat = _chat = Chat(_session);
-          unawaited(chat.start());
+          unawaited(chat.start(loadList: false));
         }
       }
     } catch (_) {
@@ -131,13 +131,17 @@ class _FloatingChatAppState extends State<FloatingChatApp>
                 body: Center(
                   child: _loading
                       ? const CircularProgressIndicator()
-                      : FilledButton(
+                      : Column(mainAxisSize: MainAxisSize.min, children: [
+                          Text(prefs.t('চ্যাট খোলা যায়নি', 'Couldn’t open this chat')),
+                          const SizedBox(height: 12),
+                          FilledButton(
                           onPressed: () {
                             setState(() => _loading = true);
                             unawaited(_load());
                           },
                           child: Text(prefs.t('আবার চেষ্টা করুন', 'Try again')),
-                        ),
+                          ),
+                        ]),
                 ),
               )
             : MultiProvider(

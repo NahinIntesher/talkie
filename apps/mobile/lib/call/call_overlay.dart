@@ -74,6 +74,7 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
       setState(() => notice = null);
+      unawaited(context.read<Calls>().checkIncoming());
     }
   }
 
@@ -228,16 +229,57 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-            Expanded(child: widget.child),
+            Expanded(child: small ? MediaQuery.removePadding(context: context, removeTop: true, child: widget.child) : widget.child),
           ],
         ),
-        if (calls.incoming != null && calls.phase == null)
-          const Positioned(left: 0, right: 0, top: 0, child: _IncomingCard()),
+        if (calls.incoming != null && calls.phase == null && !pip)
+          if (chat.activeId == null && !meeting)
+            const Positioned.fill(child: _IncomingScreen())
+          else
+            const Positioned(left: 0, right: 0, top: 0, child: _IncomingCard()),
         if (pip)
           Positioned.fill(
             child: _Picture(room: active ? calls.room : m?.room, name: name),
           ),
       ],
+    );
+  }
+}
+
+class _IncomingScreen extends StatelessWidget {
+  const _IncomingScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    final calls = context.watch<Calls>();
+    final chat = context.watch<Chat>();
+    final call = calls.incoming!;
+    final video = call['media'] == 'video';
+    final p = context.palette;
+    final t = context.watch<Prefs>().t;
+    return Material(
+      color: const Color(0xFF141829),
+      child: SafeArea(child: Column(children: [
+        const Spacer(),
+        Avatar(name: _peerName(chat, call), url: _peerAvatar(chat, call), size: 108),
+        const SizedBox(height: 24),
+        Text(_peerName(chat, call), textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        Text(video ? t('ভিডিও কল আসছে', 'Incoming video call') : t('ভয়েস কল আসছে', 'Incoming voice call'),
+          style: const TextStyle(color: Colors.white70)),
+        const Spacer(),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+            _RoundButton(icon: LucideIcons.phoneOff, color: p.danger, size: 60, onTap: () => calls.decline()),
+            _RoundButton(icon: video ? LucideIcons.video : LucideIcons.phone, color: p.success, size: 60, onTap: () async {
+              final error = await calls.accept(video);
+              if (error != null && context.mounted) showMessage(context, error, error: true);
+            }),
+          ]),
+        ),
+      ])),
     );
   }
 }
@@ -429,6 +471,35 @@ class _CallScreen extends StatefulWidget {
 
 class _CallScreenState extends State<_CallScreen> {
   Timer? tick;
+  Offset? previewOffset;
+
+  Future<void> _audioOutput(Calls calls) async {
+    final List<MediaDevice> outputs;
+    try {
+      outputs = await Hardware.instance.audioOutputs();
+    } catch (_) {
+      await calls.toggleSpeaker();
+      return;
+    }
+    if (!mounted) return;
+    if (!outputs.any((device) => device.deviceId == 'bluetooth' || device.deviceId == 'wired-headset')) {
+      await calls.toggleSpeaker();
+      return;
+    }
+    final t = context.read<Prefs>().t;
+    final output = await showModalBottomSheet<MediaDevice>(context: context, builder: (sheet) =>
+      SafeArea(child: ListView(shrinkWrap: true, children: [
+        ListTile(title: Text(t('অডিও আউটপুট', 'Audio output'))),
+        for (final device in outputs)
+          ListTile(title: Text(device.label), onTap: () => Navigator.pop(sheet, device)),
+      ])));
+    if (output == null || !mounted) return;
+    try {
+      await calls.selectOutput(output);
+    } catch (_) {
+      if (mounted) showMessage(context, t('অডিও আউটপুট বদলানো যায়নি', 'Couldn’t switch audio output'), error: true);
+    }
+  }
 
   @override
   void initState() {
@@ -590,7 +661,7 @@ class _CallScreenState extends State<_CallScreen> {
                         iconColor: calls.speakerOn
                             ? Colors.black
                             : Colors.white,
-                        onTap: calls.toggleSpeaker,
+                        onTap: () => _audioOutput(calls),
                       ),
                       _RoundButton(
                         icon: calls.camOn
@@ -631,11 +702,20 @@ class _CallScreenState extends State<_CallScreen> {
             ),
           ),
           if (localVideo != null)
-            Positioned(
-              right: 16,
-              top: MediaQuery.paddingOf(context).top + 16,
-              child: GestureDetector(
-                onTap: calls.flipCamera,
+            Positioned.fill(
+              child: LayoutBuilder(builder: (previewContext, bounds) {
+                final safe = MediaQuery.paddingOf(previewContext);
+                final maxX = (bounds.maxWidth - 116).clamp(12.0, double.infinity);
+                final minY = safe.top + 12;
+                final maxY = (bounds.maxHeight - safe.bottom - 162).clamp(minY, double.infinity);
+                final pos = previewOffset ?? Offset(maxX, minY);
+                final visible = Offset(pos.dx.clamp(12.0, maxX), pos.dy.clamp(minY, maxY));
+                return Stack(children: [Positioned(
+                  left: visible.dx,
+                  top: visible.dy,
+                  child: GestureDetector(
+                    onTap: calls.flipCamera,
+                    onPanUpdate: (event) => setState(() => previewOffset = visible + event.delta),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(18),
                   child: SizedBox(
@@ -650,7 +730,9 @@ class _CallScreenState extends State<_CallScreen> {
                     ),
                   ),
                 ),
-              ),
+                  ),
+                )]);
+              }),
             ),
         ],
       ),

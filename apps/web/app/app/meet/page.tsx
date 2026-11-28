@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
@@ -12,8 +12,9 @@ import { useToast } from '@/components/ui/toast';
 import { api, ApiError } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { dayLabel, timeOf } from '@/lib/chat/strings';
-import { nameOf, useChat } from '@/lib/chat/store';
+import { conversationTitle, nameOf, useChat } from '@/lib/chat/store';
 import { loadProfiles } from '@/lib/chat/engine';
+import { realtime } from '@/lib/realtime';
 
 const copy = {
   en: {
@@ -80,20 +81,54 @@ export default function MeetPage() {
   const chat = useChat();
   const [code, setCode] = useState('');
   const [meetings, setMeetings] = useState<MeetingInfo[] | null>(null);
+  const [invitations, setInvitations] = useState<MeetingInfo[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [created, setCreated] = useState<MeetingInfo | null>(null);
   const [scheduling, setScheduling] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [inviting, setInviting] = useState<MeetingInfo | null>(null);
 
-  const load = () =>
-    api<{ meetings: MeetingInfo[] }>('/meet/meetings')
-      .then(({ meetings: list }) => {
+  const load = useCallback(() =>
+    api<{ meetings: MeetingInfo[]; invitations?: MeetingInfo[] }>('/meet/meetings')
+      .then(({ meetings: list, invitations: pending = [] }) => {
         setMeetings(list);
-        void loadProfiles(list.map((m) => m.hostId));
+        setInvitations(pending);
+        setLoadFailed(false);
+        void loadProfiles([...list, ...pending].map((m) => m.hostId));
       })
-      .catch(() => setMeetings([]));
+      .catch(() => setLoadFailed(true)), []);
   useEffect(() => {
     void load();
-  }, []);
+    const socket = realtime();
+    const refresh = (event: { change?: string }) => {
+      if (event.change === 'invited' || event.change === 'cancelled') void load();
+    };
+    socket?.on('meeting:update', refresh);
+    window.addEventListener('focus', load);
+    return () => {
+      socket?.off('meeting:update', refresh);
+      window.removeEventListener('focus', load);
+    };
+  }, [load]);
+
+  const acceptInvitation = async (meeting: MeetingInfo) => {
+    try {
+      await api(`/meet/meetings/${meeting.code}/invitation/accept`, { method: 'POST', body: {} });
+      await load();
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : 'Could not accept invitation', 'error');
+    }
+  };
+
+  const invite = async (meeting: MeetingInfo, userId: string) => {
+    try {
+      await api(`/meet/meetings/${meeting.code}/invitees`, { method: 'POST', body: { userId } });
+      setInviting(null);
+      toast(locale === 'bn' ? 'আমন্ত্রণ পাঠানো হয়েছে' : 'Invitation sent', 'success');
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : 'Could not send invitation', 'error');
+    }
+  };
 
   const create = async (body: object, open: boolean) => {
     setBusy(true);
@@ -166,6 +201,18 @@ export default function MeetPage() {
           </div>
         </div>
 
+        {loadFailed && <Button className="mt-6" variant="secondary" onClick={() => void load()}>
+          {locale === 'bn' ? 'মিটিং আবার লোড করুন' : 'Retry loading meetings'}
+        </Button>}
+        {invitations.length > 0 && <section className="mt-10 space-y-3">
+          <h2 className="text-lg font-bold">{locale === 'bn' ? 'আমন্ত্রণ' : 'Invitations'}</h2>
+          {invitations.map((meeting) => (
+            <div key={meeting.id} className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4">
+              <span className="min-w-0 truncate">{meeting.title || meeting.code}</span>
+              <Button size="sm" onClick={() => void acceptInvitation(meeting)}>{locale === 'bn' ? 'গ্রহণ করুন' : 'Accept'}</Button>
+            </div>
+          ))}
+        </section>}
         <section className="mt-14">
           <h2 className="text-lg font-bold">{t.upcoming}</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -201,6 +248,9 @@ export default function MeetPage() {
                   <Button size="sm" variant="secondary" leading={<Copy className="size-4" aria-hidden />} onClick={() => copyLink(meeting.code)}>
                     {t.copy}
                   </Button>
+                  {(meeting.myRole === 'host' || meeting.myRole === 'cohost') && (
+                    <Button size="sm" variant="secondary" onClick={() => setInviting(meeting)}>{locale === 'bn' ? 'আমন্ত্রণ' : 'Invite'}</Button>
+                  )}
                 </div>
               </motion.div>
             ))}
@@ -209,6 +259,15 @@ export default function MeetPage() {
         </section>
       </div>
 
+      <Dialog open={!!inviting} onClose={() => setInviting(null)} title={locale === 'bn' ? 'মিটিংয়ে আমন্ত্রণ' : 'Invite to meeting'}>
+        <div className="max-h-[55vh] space-y-1 overflow-y-auto px-5 pb-5">
+          {Object.values(chat.conversations).filter((item) => item.active && item.peerId).map((item) => (
+            <Button key={item.id} block variant="secondary" onClick={() => inviting && item.peerId && void invite(inviting, item.peerId)}>
+              {conversationTitle(chat, item)}
+            </Button>
+          ))}
+        </div>
+      </Dialog>
       <Dialog open={!!created} onClose={() => setCreated(null)} title={t.ready}>
         {created && (
           <div className="space-y-4 px-5 pb-6">
