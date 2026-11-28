@@ -1039,7 +1039,7 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
   const deliver = async (userIds, build) => {
     if (!userIds.length) return;
     const tokens = await db2.query(
-      `SELECT device_id, user_id, token, inline_reply, phone_ringtone FROM push_tokens WHERE provider = 'fcm' AND user_id IN (${placeholders(userIds)})`,
+      `SELECT device_id, user_id, token, inline_reply, phone_ringtone, full_screen_calls FROM push_tokens WHERE provider = 'fcm' AND user_id IN (${placeholders(userIds)})`,
       userIds
     );
     await Promise.all(
@@ -1048,7 +1048,8 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
         if (!message) return;
         if (message.channel === "calls" && row.phone_ringtone) message.channel = "incoming_calls";
         message.data = { ...message.data, deviceId: row.device_id, userId: row.user_id };
-        const result = await fcm2.send(row.token, message, !!row.inline_reply && message.channel === "messages");
+        const useLocalNotification = message.data.type === "message" && !!row.inline_reply || message.data.type === "call" && !!row.full_screen_calls;
+        const result = await fcm2.send(row.token, message, useLocalNotification);
         if (result === "invalid_token") await db2.run("DELETE FROM push_tokens WHERE device_id = ? AND token = ?", [row.device_id, row.token]);
       })
     );
@@ -1104,7 +1105,7 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
         return {
           title: caller2,
           body: `${p.media === "video" ? w.videoCall : w.voiceCall}${p.group ? ` \xB7 ${w.groupCall}` : ""}`,
-          data: { type: "call", callId: p.callId, conversationId: p.conversationId, media: p.media },
+          data: { type: "call", callId: p.callId, conversationId: p.conversationId, media: p.media, locale: byId.get(userId)?.locale ?? "bn" },
           channel: "calls",
           tag: p.callId,
           // same tag as the web app's own call notification, so the browser shows one
@@ -1112,6 +1113,27 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
           link: `${origin}/app`,
           // A ring is useless a minute later.
           ttlSeconds: 45
+        };
+      });
+    },
+    async callEnded(event) {
+      const p = event.payload;
+      const targets = p.missedIds ?? [];
+      if (!targets.length) return;
+      const [people, prefer] = await Promise.all([profiles([p.initiatorId, ...targets]), preferences(targets)]);
+      const byId = new Map(people.map((person) => [person.id, person]));
+      const caller2 = byId.get(p.initiatorId)?.displayName ?? "Talkie";
+      await deliver(targets, (id2) => {
+        const pref = prefer(id2);
+        if (!pref.calls) return null;
+        const en = byId.get(id2)?.locale === "en";
+        return {
+          title: pref.show_preview ? caller2 : "Talkie",
+          body: en ? p.media === "video" ? "Missed video call" : "Missed voice call" : p.media === "video" ? "\u09AE\u09BF\u09B8\u09A1 \u09AD\u09BF\u09A1\u09BF\u0993 \u0995\u09B2" : "\u09AE\u09BF\u09B8\u09A1 \u09AD\u09AF\u09BC\u09C7\u09B8 \u0995\u09B2",
+          data: { type: "missed-call", callId: p.callId, conversationId: p.conversationId },
+          channel: "messages",
+          tag: p.callId,
+          link: `${origin}/app?c=${p.conversationId}`
         };
       });
     },
@@ -1176,12 +1198,12 @@ service.app.post("/internal/email/otp", { preHandler: guards.requireInternal }, 
 });
 service.app.put("/notify/push-token", { preHandler: guards.requireAuth }, async (request) => {
   const auth = caller(request);
-  const input = z3.object({ provider: z3.enum(["fcm", "webpush"]), token: z3.string().min(10).max(1024), inlineReply: z3.boolean().default(false), phoneRingtone: z3.boolean().default(false) }).parse(request.body);
+  const input = z3.object({ provider: z3.enum(["fcm", "webpush"]), token: z3.string().min(10).max(1024), inlineReply: z3.boolean().default(false), phoneRingtone: z3.boolean().default(false), fullScreenCalls: z3.boolean().default(false) }).parse(request.body);
   await db.run(
-    `INSERT INTO push_tokens (device_id, user_id, provider, token, inline_reply, phone_ringtone) VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO push_tokens (device_id, user_id, provider, token, inline_reply, phone_ringtone, full_screen_calls) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE provider = VALUES(provider), token = VALUES(token), user_id = VALUES(user_id),
-       inline_reply = VALUES(inline_reply), phone_ringtone = VALUES(phone_ringtone)`,
-    [auth.deviceId, auth.userId, input.provider, input.token, input.inlineReply, input.phoneRingtone]
+       inline_reply = VALUES(inline_reply), phone_ringtone = VALUES(phone_ringtone), full_screen_calls = VALUES(full_screen_calls)`,
+    [auth.deviceId, auth.userId, input.provider, input.token, input.inlineReply, input.phoneRingtone, input.fullScreenCalls]
   );
   return { ok: true };
 });
@@ -1216,8 +1238,9 @@ else {
       return (await response.json()).profiles;
     }
   });
-  bus.subscribe("notify-push", ["message.sent", "call.ringing", "device.revoked"], async (event) => {
+  bus.subscribe("notify-push", ["message.sent", "call.ringing", "call.ended", "device.revoked"], async (event) => {
     if (event.type === "message.sent") await push.messageSent(event);
+    if (event.type === "call.ended") await push.callEnded(event);
     else if (event.type === "call.ringing") await push.callRinging(event);
     else await push.deviceRevoked(event);
   });
