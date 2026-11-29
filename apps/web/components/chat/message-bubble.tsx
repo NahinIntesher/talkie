@@ -4,7 +4,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { AlertCircle, Ban, ChevronDown, Clock, Copy, Forward, Info, Lock, Pencil, Pin, PinOff, Reply, SmilePlus, Star, StarOff, Trash2 } from 'lucide-react';
+import { AlertCircle, Ban, ChevronDown, Clock, Copy, Forward, Info, Lock, Pencil, Pin, PinOff, Reply, SmilePlus, SquareCheck, Star, StarOff, Trash2 } from 'lucide-react';
 import { DELETE_FOR_EVERYONE_WINDOW_MS, EDIT_WINDOW_MS, type AttachmentRef, type PollBody } from '@talkie/contracts';
 import { DocumentAttachment, ImageAttachment, PollView, VideoAttachment, VoiceAttachment } from './attachments';
 import { CallLine } from './call-line';
@@ -28,6 +28,7 @@ export interface BubbleActions {
   jumpTo: (messageId: string) => void;
   copy: (text: string) => void;
   forward: (message: ChatMessage) => void;
+  select: (message: ChatMessage) => void;
 }
 
 const linkify = (text: string) =>
@@ -122,6 +123,7 @@ export const MessageBubble = memo(function MessageBubble({
     { label: message.starred ? s.unstar : s.star, icon: message.starred ? <StarOff /> : <Star />, run: () => actions.star(message), show: !deleted && !local },
     { label: pinned ? s.unpin : s.pin, icon: pinned ? <PinOff /> : <Pin />, run: () => actions.pin(message, !pinned), show: !deleted && !local },
     { label: s.info, icon: <Info />, run: () => actions.info(message), show: mine && !local && !deleted },
+    { label: locale === 'bn' ? 'নির্বাচন করুন' : 'Select message', icon: <SquareCheck />, run: () => actions.select(message), show: !deleted && !local },
     { label: s.delete, icon: <Trash2 />, run: () => actions.remove(message), show: !local || message.local === 'failed', danger: true },
   ].filter((item) => item.show);
 

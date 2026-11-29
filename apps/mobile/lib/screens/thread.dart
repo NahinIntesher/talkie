@@ -30,7 +30,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
   final scroll = ScrollController();
   ChatMessage? replyTo;
   ChatMessage? editing;
-  String? selectedMessageId;
+  final selectedIds = <String>{};
+  bool processingSelection = false;
   bool loadFailed = false;
   late final Chat chat = context.read<Chat>();
 
@@ -75,6 +76,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final title = c == null ? '' : chat.titleOf(c, fallback: t('চ্যাট', 'Chat'));
     final thread = chat.threads[widget.conversationId];
     final items = thread?.items ?? [];
+    final selected = items.where((m) => selectedIds.contains(m.id) && _selectable(m)).toList();
+    final selecting = selected.isNotEmpty;
+    final bnCount = MaterialLocalizations.of(context).formatDecimal(selected.length);
     final typing = chat.typingIn(widget.conversationId).where((u) => u != chat.me).toList();
 
     String status = '';
@@ -93,9 +97,21 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final blocked = c != null && !c.isGroup && (chat.profiles[c.peerId]?.blockedByMe ?? false);
     final canSend = c != null && c.active && !blocked && !(c.isGroup && c.group?['sendPolicy'] == 'admins' && !c.isAdmin);
 
-    return Scaffold(
+    final scaffold = Scaffold(
       backgroundColor: p.wallpaper,
-      appBar: AppBar(
+      appBar: selecting ? AppBar(
+        leading: IconButton(tooltip: t('নির্বাচন বাতিল করুন', 'Clear selection'), icon: const Icon(Icons.close), onPressed: processingSelection ? null : _clearSelection),
+        title: Text(t('$bnCount নির্বাচিত', '${selected.length} selected')),
+        actions: [
+          if (selected.every((m) => (m.text ?? '').isNotEmpty))
+            IconButton(tooltip: t('কপি', 'Copy'), icon: const Icon(LucideIcons.copy), onPressed: processingSelection ? null : () => _copy(selected)),
+          if (selected.every((m) => m.kind == 'text' && (m.text ?? '').isNotEmpty))
+            IconButton(tooltip: t('ফরওয়ার্ড', 'Forward'), icon: const Icon(LucideIcons.forward), onPressed: processingSelection ? null : () => _forward(selected)),
+          IconButton(tooltip: t('মুছুন', 'Delete'), icon: const Icon(LucideIcons.trash2), onPressed: processingSelection ? null : () => _delete(selected)),
+          if (selected.length == 1)
+            IconButton(tooltip: t('আরও অপশন', 'More options'), icon: const Icon(LucideIcons.ellipsisVertical), onPressed: processingSelection ? null : () => _actions(selected.single)),
+        ],
+      ) : AppBar(
         leading: widget.floating ? IconButton(
           tooltip: t('বাবল ছোট করুন', 'Collapse bubble'),
           icon: const Icon(Icons.keyboard_arrow_down),
@@ -183,19 +199,30 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       if (m.kind == 'system')
                         _DayChip(label: systemText(m, chat, prefs))
                       else
-                        ColoredBox(
-                          color: selectedMessageId == m.id ? p.brandSoft : Colors.transparent,
-                          child: MessageBubble(
-                          key: ValueKey(m.id),
-                          message: m,
-                          conversation: c,
-                          firstOfRun: firstOfRun,
-                          lastOfRun: lastOfRun,
-                          onReply: () => setState(() {
-                            replyTo = m;
-                            editing = null;
-                          }),
-                          onLongPress: () => _actions(m),
+                        Semantics(
+                          selected: selecting && _selectable(m) ? selectedIds.contains(m.id) : null,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: selecting && _selectable(m) ? () => _toggleSelection(m) : null,
+                            onLongPress: selecting && _selectable(m) ? () => _toggleSelection(m) : null,
+                            child: ColoredBox(
+                              color: selectedIds.contains(m.id) && _selectable(m) ? p.brandSoft : Colors.transparent,
+                              child: AbsorbPointer(
+                                absorbing: selecting,
+                                child: MessageBubble(
+                                  key: ValueKey(m.id),
+                                  message: m,
+                                  conversation: c,
+                                  firstOfRun: firstOfRun,
+                                  lastOfRun: lastOfRun,
+                                  onReply: () => setState(() {
+                                    replyTo = m;
+                                    editing = null;
+                                  }),
+                                  onLongPress: () => _selectable(m) ? _toggleSelection(m) : _actions(m),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                     ]);
@@ -203,7 +230,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 ),
         ),
         if (c != null && canSend)
-          Composer(
+          Offstage(offstage: selecting, child: Composer(
             conversationId: widget.conversationId,
             replyTo: replyTo,
             editing: editing,
@@ -211,8 +238,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
               replyTo = null;
               editing = null;
             }),
-          )
-        else if (c != null)
+          ))
+        else if (c != null && !selecting)
           SafeArea(
             top: false,
             child: Container(
@@ -228,7 +255,51 @@ class _ThreadScreenState extends State<ThreadScreen> {
           ),
       ]),
     );
+    return PopScope(
+      canPop: !selecting && !processingSelection,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && selecting && !processingSelection) _clearSelection();
+      },
+      child: scaffold,
+    );
   }
+
+  bool _selectable(ChatMessage m) => m.kind != 'system' && !m.deleted && m.local == null;
+
+  void _clearSelection() => setState(selectedIds.clear);
+
+  void _toggleSelection(ChatMessage m) {
+    if (processingSelection) return;
+    FocusScope.of(context).unfocus();
+    if (selectedIds.isEmpty) HapticFeedback.selectionClick();
+    setState(() {
+      if (!selectedIds.remove(m.id)) selectedIds.add(m.id);
+    });
+  }
+
+  Future<void> _runOnMessages(List<ChatMessage> messages, Future<void> Function(ChatMessage) run, {VoidCallback? onSuccess}) async {
+    if (processingSelection) return;
+    setState(() => processingSelection = true);
+    try {
+      await _guard(() async {
+        for (final message in messages) {
+          await run(message);
+          if (mounted) setState(() => selectedIds.remove(message.id));
+        }
+        if (mounted) onSuccess?.call();
+      });
+    } finally {
+      if (mounted) setState(() => processingSelection = false);
+    }
+  }
+
+  Future<void> _copy(List<ChatMessage> messages) => _guard(() async {
+    await Clipboard.setData(ClipboardData(text: messages.map((m) => m.text!).join('\n')));
+    if (!mounted) return;
+    final t = context.read<Prefs>().t;
+    _clearSelection();
+    showMessage(context, t('কপি হয়েছে', 'Copied'));
+  });
 
   void _openInfo() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationInfoScreen(conversationId: widget.conversationId)));
 
@@ -347,7 +418,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     );
   }
 
-  Future<void> _forward(ChatMessage message) async {
+  Future<void> _forward(List<ChatMessage> messages) async {
     final t = context.read<Prefs>().t;
     final targets = chat.ordered().where((conversation) => conversation.active).toList();
     final target = await showModalBottomSheet<Conversation>(
@@ -356,7 +427,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
       builder: (sheet) => SafeArea(child: FractionallySizedBox(
         heightFactor: .65,
         child: ListView(children: [
-          ListTile(title: Text(t('বার্তা ফরওয়ার্ড করুন', 'Forward message'))),
+          ListTile(title: Text(t('বার্তা ফরওয়ার্ড করুন', messages.length == 1 ? 'Forward message' : 'Forward messages'))),
           if (targets.isEmpty) ListTile(title: Text(t('কোনো চ্যাট নেই', 'No chats available'))),
           for (final conversation in targets)
             ListTile(
@@ -368,10 +439,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
       )),
     );
     if (target == null || !mounted) return;
-    await _guard(() async {
-      await chat.forwardText(target.id, message);
-      if (mounted) showMessage(context, t('বার্তা ফরওয়ার্ড হয়েছে', 'Message forwarded'));
-    });
+    await _runOnMessages(messages, (message) => chat.forwardText(target.id, message),
+      onSuccess: () => showMessage(context, t('বার্তা ফরওয়ার্ড হয়েছে', messages.length == 1 ? 'Message forwarded' : 'Messages forwarded')),
+    );
   }
 
   Future<void> _actions(ChatMessage m) async {
@@ -401,7 +471,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final pinned = chat.pins[widget.conversationId]?.contains(m.id) ?? false;
     const emojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
     final myReaction = m.reactions.where((r) => r.userIds.contains(chat.me)).firstOrNull?.emoji;
-    setState(() => selectedMessageId = m.id);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -415,6 +484,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   borderRadius: BorderRadius.circular(99),
                   onTap: () {
                     Navigator.pop(sheet);
+                    _clearSelection();
                     chat.react(widget.conversationId, m.id, myReaction == e ? null : e).catchError((_) {});
                   },
                   child: Container(
@@ -427,28 +497,26 @@ class _ThreadScreenState extends State<ThreadScreen> {
           ),
           const Divider(),
           _item(sheet, LucideIcons.reply, t('উত্তর দিন', 'Reply'), () => setState(() {
+                selectedIds.clear();
                 replyTo = m;
                 editing = null;
               })),
           if ((m.text ?? '').isNotEmpty)
-            _item(sheet, LucideIcons.copy, t('কপি', 'Copy'), () {
-              Clipboard.setData(ClipboardData(text: m.text!));
-              showMessage(context, t('কপি হয়েছে', 'Copied'));
-            }),
+            _item(sheet, LucideIcons.copy, t('কপি', 'Copy'), () => _copy([m])),
           if (m.kind == 'text' && (m.text ?? '').isNotEmpty)
-            _item(sheet, LucideIcons.forward, t('ফরওয়ার্ড', 'Forward'), () => _forward(m)),
+            _item(sheet, LucideIcons.forward, t('ফরওয়ার্ড', 'Forward'), () => _forward([m])),
           if (editable) _item(sheet, LucideIcons.pencil, t('সম্পাদনা', 'Edit'), () => setState(() {
+                selectedIds.clear();
                 editing = m;
                 replyTo = null;
               })),
           if (mine) _item(sheet, LucideIcons.info, t('তথ্য', 'Info'), () => _info(m)),
           _item(sheet, m.starred ? LucideIcons.starOff : LucideIcons.star, m.starred ? t('তারকা সরান', 'Unstar') : t('তারকা দিন', 'Star'), () => chat.star(widget.conversationId, m.id, !m.starred)),
           _item(sheet, pinned ? LucideIcons.pinOff : LucideIcons.pin, pinned ? t('পিন সরান', 'Unpin') : t('পিন করুন', 'Pin'), () => chat.pin(widget.conversationId, m.id, !pinned)),
-          _item(sheet, LucideIcons.trash2, t('মুছুন', 'Delete'), () => _delete(m, mine), danger: true),
+          _item(sheet, LucideIcons.trash2, t('মুছুন', 'Delete'), () => _delete([m]), danger: true),
         ])),
       ),
     );
-    if (mounted) setState(() => selectedMessageId = null);
   }
 
   Widget _item(BuildContext sheet, IconData icon, String label, VoidCallback onTap, {bool danger = false}) {
@@ -463,14 +531,17 @@ class _ThreadScreenState extends State<ThreadScreen> {
     );
   }
 
-  Future<void> _delete(ChatMessage m, bool mine) async {
+  Future<void> _delete(List<ChatMessage> messages) async {
     final t = context.read<Prefs>().t;
     final c = chat.conversations[widget.conversationId];
-    final forEveryone = mine ? DateTime.now().difference(m.time).inHours < 48 : (c?.isGroup == true && c!.isAdmin);
+    final now = DateTime.now();
+    final forEveryone = messages.every((m) => m.senderId == chat.me
+        ? now.difference(m.time).inHours < 48
+        : c?.isGroup == true && c!.isAdmin);
     final scope = await showDialog<String>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(t('বার্তা মুছবেন?', 'Delete message?')),
+        title: Text(t('বার্তা মুছবেন?', messages.length == 1 ? 'Delete message?' : 'Delete ${messages.length} messages?')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog), child: Text(t('বাতিল', 'Cancel'))),
           TextButton(onPressed: () => Navigator.pop(dialog, 'me'), child: Text(t('আমার জন্য', 'For me'))),
@@ -478,7 +549,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
         ],
       ),
     );
-    if (scope != null) chat.deleteMessage(widget.conversationId, m.id, scope).catchError((_) {});
+    if (scope == null || !mounted) return;
+    await _runOnMessages(messages, (message) => chat.deleteMessage(widget.conversationId, message.id, scope));
   }
 }
 

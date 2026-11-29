@@ -32,12 +32,20 @@ const rise = { initial: { opacity: 0, y: 24 }, whileInView: { opacity: 1, y: 0 }
 export default function Landing() {
   const { t, locale } = useI18n();
   const { status } = useSession();
-  const signedIn = status === 'signed_in';
   const router = useRouter();
-  // Signed in: the landing page is for visitors; go straight to the chats.
   useEffect(() => {
-    if (signedIn) router.replace('/app');
-  }, [signedIn, router]);
+    if (status === 'signed_in') router.replace('/app');
+  }, [status, router]);
+
+  if (status !== 'signed_out') {
+    return (
+      <main role="status" className="ambient grid min-h-dvh place-items-center">
+        <span className="sr-only">{locale === 'bn' ? 'টকি খুলছে' : 'Opening Talkie'}</span>
+        <span aria-hidden="true" className="size-8 rounded-full border-[3px] border-brand/25 border-t-brand motion-safe:animate-spin" />
+      </main>
+    );
+  }
+
   const features = [
     { icon: MessageCircle, ...t.features.chat, tone: 'from-amber-400 to-orange-500' },
     { icon: Users, ...t.features.groups, tone: 'from-orange-400 to-rose-500' },
@@ -69,8 +77,8 @@ export default function Landing() {
             </div>
             <div className="flex items-center gap-1.5">
               <PreferenceControls />
-              <Link href={signedIn ? '/app' : '/signin'} className="hidden sm:block">
-                <Button size="sm">{signedIn ? t.nav.openApp : t.nav.getStarted}</Button>
+              <Link href="/signin" className="hidden sm:block">
+                <Button size="sm">{t.nav.getStarted}</Button>
               </Link>
             </div>
           </nav>
@@ -99,12 +107,12 @@ export default function Landing() {
               {t.hero.subtitle}
             </motion.p>
             <motion.div {...enter} transition={{ delay: 0.28 }} className="mt-9 flex flex-col gap-3 sm:flex-row">
-              <Link href={signedIn ? '/app' : '/signin'}>
+              <Link href="/signin">
                 <Button size="lg" block trailing={<ArrowRight className="size-5" aria-hidden />}>
-                  {signedIn ? t.nav.openApp : t.hero.primary}
+                  {t.hero.primary}
                 </Button>
               </Link>
-              <Link href={signedIn ? '/app' : '/signin'}>
+              <Link href="/signin">
                 <Button size="lg" variant="outline" block leading={<Video className="size-5" aria-hidden />}>
                   {t.hero.secondary}
                 </Button>
@@ -189,9 +197,9 @@ export default function Landing() {
           <div className="grid-fade pointer-events-none absolute inset-0 opacity-20" aria-hidden />
           <h2 className="relative text-3xl font-extrabold tracking-tight sm:text-4xl">{t.cta.title}</h2>
           <p className="relative mt-3 text-lg text-white/85">{t.cta.body}</p>
-          <Link href={signedIn ? '/app' : '/signin'} className="relative mt-8 inline-block">
+          <Link href="/signin" className="relative mt-8 inline-block">
             <Button size="lg" variant="secondary" className="!bg-white !text-[#3730a3] hover:!bg-white/90" trailing={<ArrowRight className="size-5" aria-hidden />}>
-              {signedIn ? t.nav.openApp : t.cta.button}
+              {t.cta.button}
             </Button>
           </Link>
         </motion.div>
