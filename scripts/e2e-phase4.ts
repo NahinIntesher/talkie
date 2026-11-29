@@ -24,7 +24,15 @@ export async function phase4({ call, check }: { call: Call; check: Check }, peop
 
   // ───── One-to-one call ─────
   const callKey = e2ee.newCallKey();
-  const { body: devices } = await call('chat', `/chat/conversations/${conversationId}/devices`, { token: ayesha.token });
+  const initialDial = await call('meet', '/meet/calls', { token: ayesha.token, body: {
+    conversationId, media: 'video', keys: e2ee.sealSecret(callKey, ayesha.keys, [{ deviceId: ayesha.deviceId, identityKey: ayesha.keys.publicKey }]),
+  } });
+  const devices = initialDial.body.error?.details;
+  check('the call endpoint returns recipient keys before starting a call',
+    initialDial.status === 409 && initialDial.body.error?.code === 'devices_changed' &&
+    devices?.devices?.some((device: { deviceId: string }) => device.deviceId === rafi.deviceId), initialDial.body);
+  const beforeDial = await call('meet', '/meet/calls/incoming', { token: rafi.token });
+  check('requesting recipient keys does not ring the recipient', beforeDial.status === 200 && beforeDial.body.calls.length === 0);
   const started = await call('meet', '/meet/calls', { token: ayesha.token, body: { conversationId, media: 'video', keys: e2ee.sealSecret(callKey, ayesha.keys, devices.devices) } });
   check('Ayesha starts a video call', started.status === 201 && started.body.call.state === 'ringing', started.body);
   const callId = started.body.call.id as string;

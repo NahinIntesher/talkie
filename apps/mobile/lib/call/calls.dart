@@ -238,15 +238,15 @@ class Calls extends ChangeNotifier {
     try {
       if (!await _permissions(video)) return 'Allow the microphone to call.';
       final callKey = Crypto.instance.newCallKey();
+      final self = Recipient(deviceId: chat.session.deviceId!, identityKey: keys.publicKey);
       Future<dynamic> startWith(List<Recipient> devices) => api.post('/meet/calls', {
           'conversationId': conversationId,
           'media': video ? 'video' : 'audio',
-          'keys': Crypto.instance.sealSecret(callKey, keys, [...devices, Recipient(deviceId: chat.session.deviceId!, identityKey: keys.publicKey)]).map((k) => k.toJson()).toList(),
+          'keys': Crypto.instance.sealSecret(callKey, keys, [...devices.where((device) => device.deviceId != self.deviceId), self]).map((k) => k.toJson()).toList(),
         });
       dynamic result;
-      final devices = await chat.devicesOf(conversationId);
       try {
-        result = await startWith(devices);
+        result = await startWith(const []);
       } on ApiError catch (error) {
         final updated = error.details?['devices'];
         if (error.code != 'devices_changed' || updated is! List) rethrow;
