@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Archive, ArrowLeft, BellOff, BellRing, ChevronDown, Eraser, MailOpen, MoreVertical, Phone, Pin, PinOff, Trash2, Users, Video } from 'lucide-react';
+import { Archive, ArrowLeft, BellOff, BellRing, Check, ChevronDown, Copy, Eraser, Forward, MailOpen, MoreVertical, Phone, Pin, PinOff, Reply, Trash2, Users, Video, X } from 'lucide-react';
+import { DELETE_FOR_EVERYONE_WINDOW_MS } from '@talkie/contracts';
 import { Avatar, Button, IconButton } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
@@ -17,6 +18,8 @@ import { Composer } from './composer';
 import Link from 'next/link';
 import { MessageBubble, type BubbleActions } from './message-bubble';
 import { previewText } from './text';
+
+const canSelect = (message: ChatMessage) => message.kind !== 'system' && !message.deletedAt && !message.local && !message.id.startsWith('local:');
 
 export function Thread({ conversationId, onBack, onInfo }: { conversationId: string; onBack: () => void; onInfo: () => void }) {
   const { locale } = useI18n();
@@ -32,7 +35,12 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const [showJump, setShowJump] = useState(false);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
-  const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
+  const [forwarding, setForwarding] = useState<ChatMessage[] | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkDelete, setBulkDelete] = useState(false);
+  const [processingSelection, setProcessingSelection] = useState(false);
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const suppressClick = useRef(false);
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
   const [deletingChat, setDeletingChat] = useState(false);
   const [info, setInfo] = useState<{ message: ChatMessage; readBy: string[]; deliveredTo: string[] } | null>(null);
@@ -54,6 +62,25 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   }, [conversationId, me, thread?.loaded]);
 
   const items = thread?.items ?? [];
+  const selected = items.filter((message) => selectedIds.includes(message.id) && canSelect(message));
+  const selecting = selected.length > 0;
+  const clearSelection = useCallback(() => setSelectedIds([]), []);
+  const toggleSelection = useCallback((message: ChatMessage) => {
+    setSelectedIds((ids) => ids.includes(message.id) ? ids.filter((id) => id !== message.id) : [...ids, message.id]);
+  }, []);
+  const cancelPress = useCallback(() => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  }, []);
+  useEffect(() => cancelPress, [cancelPress]);
+  useEffect(() => {
+    if (!selecting || bulkDelete || forwarding || processingSelection) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') clearSelection();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selecting, bulkDelete, forwarding, processingSelection, clearSelection]);
   const lastId = items.at(-1)?.id;
 
   // Stick to the bottom when new messages arrive while already at the bottom (or when I send).
@@ -140,9 +167,10 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
       retry: (message) => message.body?.text && void engine.sendText(conversationId, message.body.text, message.replyToId ?? undefined, message).catch(fail),
       jumpTo: (id) => void jumpTo(id),
       copy: (text) => void navigator.clipboard.writeText(text).then(() => toast(s.copied, 'success')),
-      forward: setForwarding,
+      forward: (message) => setForwarding([message]),
+      select: toggleSelection,
     }),
-    [conversationId, fail, jumpTo, toast, s.copied],
+    [conversationId, fail, jumpTo, toast, s.copied, toggleSelection],
   );
 
   if (!conversation) return (
@@ -181,6 +209,29 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
         : null;
 
   const muted = !!conversation.mutedUntil;
+  const now = Date.now();
+  const canDeleteAllForEveryone = selected.every((message) => message.senderId === me
+    ? now - new Date(message.createdAt).getTime() < DELETE_FOR_EVERYONE_WINDOW_MS
+    : conversation.kind === 'group' && isAdmin);
+  const runOnMessages = async (messages: ChatMessage[], run: (message: ChatMessage) => Promise<unknown>) => {
+    setProcessingSelection(true);
+    try {
+      for (const message of messages) {
+        await run(message);
+        setSelectedIds((ids) => ids.filter((id) => id !== message.id));
+      }
+      return true;
+    } catch (error) {
+      fail(error);
+      return false;
+    } finally {
+      setProcessingSelection(false);
+    }
+  };
+
+  const selectionLabel = locale === 'bn' ? `${selected.length.toLocaleString('bn-BD')} নির্বাচিত` : `${selected.length} selected`;
+  const clearSelectionLabel = locale === 'bn' ? 'নির্বাচন বাতিল করুন' : 'Clear selection';
+  const forwardLabel = locale === 'bn' ? 'ফরওয়ার্ড' : 'Forward';
 
   return (
     <section
@@ -208,7 +259,21 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
         </div>
       )}
       {/* Header */}
-      <header className="z-10 flex h-16 shrink-0 items-center gap-2 border-b border-border bg-surface/95 px-2 backdrop-blur sm:px-4">
+      {selecting ? (
+        <header className="z-10 flex h-16 shrink-0 items-center gap-2 border-b border-border bg-surface px-2 sm:px-4">
+          <IconButton label={clearSelectionLabel} onClick={clearSelection} disabled={processingSelection}><X className="size-5" /></IconButton>
+          <span className="flex-1 font-bold" role="status">{selectionLabel}</span>
+          {selected.length === 1 && <IconButton label={s.reply} disabled={processingSelection} onClick={() => { actions.reply(selected[0]!); clearSelection(); }}><Reply className="size-5" /></IconButton>}
+          {selected.every((message) => !!message.body?.text) && <IconButton label={s.copy} disabled={processingSelection} onClick={() => {
+            void navigator.clipboard.writeText(selected.map((message) => message.body!.text!).join('\n')).then(() => {
+              toast(s.copied, 'success');
+              clearSelection();
+            }).catch(fail);
+          }}><Copy className="size-5" /></IconButton>}
+          {selected.every((message) => message.kind === 'text' && !!message.body?.text) && <IconButton label={forwardLabel} disabled={processingSelection} onClick={() => setForwarding(selected)}><Forward className="size-5" /></IconButton>}
+          <IconButton label={s.delete} disabled={processingSelection} onClick={() => setBulkDelete(true)}><Trash2 className="size-5" /></IconButton>
+        </header>
+      ) : <header className="z-10 flex h-16 shrink-0 items-center gap-2 border-b border-border bg-surface/95 px-2 backdrop-blur sm:px-4">
         <IconButton label={s.cancel} onClick={onBack} className="md:hidden">
           <ArrowLeft className="size-5" />
         </IconButton>
@@ -275,7 +340,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
               : []),
           ]}
         />
-      </header>
+      </header>}
 
       {/* Pinned messages */}
       {pins.length > 0 && (
@@ -317,6 +382,8 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
           const next = items[index + 1];
           const day = dayLabel(message.createdAt, locale);
           const newDay = !previous || dayLabel(previous.createdAt, locale) !== day;
+          const selectable = canSelect(message);
+          const checked = selectable && selectedIds.includes(message.id);
           const sameRun = (a?: ChatMessage, b?: ChatMessage) =>
             !!a && !!b && a.senderId === b.senderId && a.kind !== 'system' && b.kind !== 'system' && Math.abs(new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) < 5 * 60_000;
           return (
@@ -333,17 +400,63 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
                   <span className="h-px flex-1 bg-brand/30" />
                 </div>
               )}
-              <MessageBubble
-                message={message}
-                conversationId={conversationId}
-                isGroup={conversation.kind === 'group'}
-                firstOfRun={newDay || !sameRun(previous, message)}
-                lastOfRun={!sameRun(message, next)}
-                pinned={(state.pins[conversationId] ?? []).includes(message.id)}
-                canModerate={isAdmin}
-                actions={actions}
-                highlighted={highlight === message.id}
-              />
+              <div
+                className={clsx('relative flow-root', selectable && 'pointer-coarse:select-none [-webkit-touch-callout:none]', checked && 'bg-brand/15')}
+                onPointerDown={(event) => {
+                  cancelPress();
+                  suppressClick.current = false;
+                  if (!selectable || selecting || event.pointerType === 'mouse' || !event.isPrimary) return;
+                  const { clientX: x, clientY: y } = event;
+                  press.current = { x, y, timer: setTimeout(() => {
+                    suppressClick.current = true;
+                    toggleSelection(message);
+                  }, 500) };
+                }}
+                onPointerMove={(event) => {
+                  const start = press.current;
+                  if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) cancelPress();
+                }}
+                onPointerUp={cancelPress}
+                onPointerCancel={cancelPress}
+                onPointerLeave={cancelPress}
+                onContextMenu={(event) => {
+                  if (selectable && (press.current || suppressClick.current)) event.preventDefault();
+                }}
+                onClickCapture={(event) => {
+                  if (!suppressClick.current || event.detail === 0) return;
+                  suppressClick.current = false;
+                  event.preventDefault();
+                  event.stopPropagation();
+                }}
+              >
+                <div inert={selecting}>
+                  <MessageBubble
+                    message={message}
+                    conversationId={conversationId}
+                    isGroup={conversation.kind === 'group'}
+                    firstOfRun={newDay || !sameRun(previous, message)}
+                    lastOfRun={!sameRun(message, next)}
+                    pinned={(state.pins[conversationId] ?? []).includes(message.id)}
+                    canModerate={isAdmin}
+                    actions={actions}
+                    highlighted={highlight === message.id}
+                  />
+                </div>
+                {selecting && selectable && (
+                  <button
+                    type="button"
+                    aria-pressed={checked}
+                    aria-label={previewText(state, message, message.body, s)}
+                    disabled={processingSelection}
+                    onClick={() => toggleSelection(message)}
+                    className={clsx('absolute inset-0 z-10 flex items-center px-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand', message.senderId === me ? 'justify-start' : 'justify-end')}
+                  >
+                    <span className={clsx('grid size-5 place-items-center rounded-full border', checked ? 'border-brand bg-brand text-on-brand' : 'border-subtle bg-surface')} aria-hidden>
+                      {checked && <Check className="size-3.5" />}
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
           );
         })}
@@ -383,6 +496,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
         )}
       </AnimatePresence>
 
+      <div hidden={selecting}>
       <Composer
         conversationId={conversationId}
         replyTo={replyTo}
@@ -417,19 +531,32 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
           if (text !== target.body?.text) void engine.editText(conversationId, target.id, text).catch(fail);
         }}
       />
+      </div>
 
       {/* Delete */}
-      <Dialog open={!!forwarding} onClose={() => setForwarding(null)} title={locale === 'bn' ? 'বার্তা ফরওয়ার্ড করুন' : 'Forward message'}>
+      <Dialog open={!!forwarding} onClose={() => setForwarding(null)} title={locale === 'bn' ? 'বার্তা ফরওয়ার্ড করুন' : forwarding?.length === 1 ? 'Forward message' : 'Forward messages'}>
         <div className="max-h-[55vh] space-y-1 overflow-y-auto px-5 pb-5">
           {Object.values(state.conversations).filter((item) => item.active).map((item) => (
             <Button key={item.id} block variant="secondary" onClick={() => {
-              if (!forwarding) return;
+              if (!forwarding || processingSelection) return;
               setForwarding(null);
-              void engine.forwardText(item.id, forwarding)
-                .then(() => toast(locale === 'bn' ? 'বার্তা ফরওয়ার্ড হয়েছে' : 'Message forwarded', 'success'))
-                .catch(fail);
+              void runOnMessages(forwarding, (message) => engine.forwardText(item.id, message))
+                .then((ok) => { if (ok) toast(locale === 'bn' ? 'বার্তা ফরওয়ার্ড হয়েছে' : forwarding.length === 1 ? 'Message forwarded' : 'Messages forwarded', 'success'); });
             }}>{conversationTitle(state, item)}</Button>
           ))}
+        </div>
+      </Dialog>
+      <Dialog open={bulkDelete && selecting} onClose={() => setBulkDelete(false)} title={selected.length === 1 ? s.deleteTitle : locale === 'bn' ? `${selected.length.toLocaleString('bn-BD')}টি বার্তা মুছবেন?` : `Delete ${selected.length} messages?`}>
+        <div className="flex flex-col gap-2 px-5 pb-5">
+          {canDeleteAllForEveryone && <Button variant="danger" block onClick={() => {
+            setBulkDelete(false);
+            void runOnMessages(selected, (message) => engine.deleteMessage(conversationId, message.id, 'everyone'));
+          }}>{s.deleteForEveryone}</Button>}
+          <Button variant="outline" block onClick={() => {
+            setBulkDelete(false);
+            void runOnMessages(selected, (message) => engine.deleteMessage(conversationId, message.id, 'me'));
+          }}>{s.deleteForMe}</Button>
+          <Button variant="ghost" block onClick={() => setBulkDelete(false)}>{s.cancel}</Button>
         </div>
       </Dialog>
       <Dialog open={!!deleting} onClose={() => setDeleting(null)} title={s.deleteTitle}>
