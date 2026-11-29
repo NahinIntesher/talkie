@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { ExternalE2EEKeyProvider, Room, RoomEvent, Track, type LocalTrackPublication } from 'livekit-client';
 import * as e2ee from '@talkie/e2ee';
 import type { CallInfo, DeviceKey, MediaGrant } from '@talkie/contracts';
-import { api, ApiError, retryTemporary } from '../api';
+import { api, ApiError } from '../api';
 import { realtime } from '../realtime';
 import { deviceKeys, senderKeys } from '../chat/keys';
 import { loadProfiles } from '../chat/engine';
@@ -173,15 +173,12 @@ export async function startCall(conversationId: string, media: 'audio' | 'video'
   let startedId: string | undefined;
   try {
     const callKey = e2ee.newCallKey();
-    const { devices } = await retryTemporary(() => api<{ devices: DeviceKey[] }>(
-      `/chat/conversations/${conversationId}/devices?fresh=1&media=1`, { signal: AbortSignal.timeout(12_000) },
-    ));
     const dial = (recipients: DeviceKey[]) => api<{ call: CallInfo; grant: MediaGrant | null }>('/meet/calls', {
       method: 'POST',
       signal: AbortSignal.timeout(18_000),
-      body: { conversationId, media, keys: e2ee.sealSecret(callKey, keys.pair, [...recipients, { deviceId: keys.deviceId, identityKey: keys.pair.publicKey, userId: '' }]) },
+      body: { conversationId, media, keys: e2ee.sealSecret(callKey, keys.pair, [...recipients.filter((device) => device.deviceId !== keys.deviceId), { deviceId: keys.deviceId, identityKey: keys.pair.publicKey, userId: '' }]) },
     });
-    const { call, grant } = await dial(devices).catch((error: unknown) => {
+    const { call, grant } = await dial([]).catch((error: unknown) => {
       if (error instanceof ApiError && error.code === 'devices_changed' && Array.isArray(error.details?.devices)) return dial(error.details.devices as DeviceKey[]);
       throw error;
     });

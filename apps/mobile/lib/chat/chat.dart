@@ -453,11 +453,6 @@ class Chat extends ChangeNotifier {
     }
   }
 
-  Future<List<Recipient>> devicesOf(String conversationId) async {
-    final result = await retryTemporary(() => api.get('/chat/conversations/$conversationId/devices?fresh=1&media=1'));
-    return (result['devices'] as List).cast<Json>().map(Recipient.fromJson).toList();
-  }
-
   void _upsert(String conversationId, ChatMessage message, {String? replaceId}) {
     final thread = threads.putIfAbsent(conversationId, Thread.new);
     thread.items = thread.items.where((m) => m.id != message.id && m.id != replaceId).toList()..add(message);
