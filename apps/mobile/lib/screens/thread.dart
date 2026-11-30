@@ -105,7 +105,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         actions: [
           if (selected.every((m) => (m.text ?? '').isNotEmpty))
             IconButton(tooltip: t('কপি', 'Copy'), icon: const Icon(LucideIcons.copy), onPressed: processingSelection ? null : () => _copy(selected)),
-          if (selected.every((m) => m.kind == 'text' && (m.text ?? '').isNotEmpty))
+          if (selected.every(Chat.canForward))
             IconButton(tooltip: t('ফরওয়ার্ড', 'Forward'), icon: const Icon(LucideIcons.forward), onPressed: processingSelection ? null : () => _forward(selected)),
           IconButton(tooltip: t('মুছুন', 'Delete'), icon: const Icon(LucideIcons.trash2), onPressed: processingSelection ? null : () => _delete(selected)),
           if (selected.length == 1)
@@ -439,7 +439,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
       )),
     );
     if (target == null || !mounted) return;
-    await _runOnMessages(messages, (message) => chat.forwardText(target.id, message),
+    await _runOnMessages(messages, (message) => chat.forward(target.id, message),
       onSuccess: () => showMessage(context, t('বার্তা ফরওয়ার্ড হয়েছে', messages.length == 1 ? 'Message forwarded' : 'Messages forwarded')),
     );
   }
@@ -503,7 +503,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
               })),
           if ((m.text ?? '').isNotEmpty)
             _item(sheet, LucideIcons.copy, t('কপি', 'Copy'), () => _copy([m])),
-          if (m.kind == 'text' && (m.text ?? '').isNotEmpty)
+          if (Chat.canForward(m))
             _item(sheet, LucideIcons.forward, t('ফরওয়ার্ড', 'Forward'), () => _forward([m])),
           if (editable) _item(sheet, LucideIcons.pencil, t('সম্পাদনা', 'Edit'), () => setState(() {
                 selectedIds.clear();

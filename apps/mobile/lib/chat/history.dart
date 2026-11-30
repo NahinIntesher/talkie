@@ -67,3 +67,58 @@ Future<({int added, int unreadable})> transferHistory(Chat chat, String code, {S
   if (purpose == null) await api.post('/chat/history/requests/complete', {...target, 'transferred': added > 0});
   return (added: added, unreadable: unreadable);
 }
+
+// ───────── Backup PIN ─────────
+
+class PinStatus {
+  const PinStatus({required this.isSet, required this.canManage, this.salt, this.attemptsLeft = 0});
+  final bool isSet;
+  final bool canManage;
+  final String? salt;
+  final int attemptsLeft;
+}
+
+Future<PinStatus> pinStatus() async {
+  final result = await retryTemporary(() => api.get('/chat/history/pin')) as Json;
+  final pin = result['pin'] as Json?;
+  return PinStatus(
+    isSet: pin != null,
+    canManage: result['canManage'] == true,
+    salt: pin?['salt'] as String?,
+    attemptsLeft: (pin?['attemptsLeft'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// The recovery key behind the PIN. Throws [ApiError] with code bad_request (details.attemptsLeft) on a wrong PIN.
+Future<String> unlockPin(String pin) async {
+  final status = await pinStatus();
+  if (!status.isSet || status.salt == null) throw ApiError(404, 'not_found', 'No backup PIN is set for this account.');
+  final crypto = Crypto.instance;
+  final keys = crypto.pinKeys(pin, status.salt!);
+  final result = await api.post('/chat/history/pin/unlock', {'authKey': keys.authKey}) as Json;
+  return crypto.unwrapRecovery(result['wrapped'] as String, keys.wrapSeed, result['serverKey'] as String);
+}
+
+/// Sets (or changes) the backup PIN, then backs up every chat this device can read.
+/// An account that already has a backup needs its key: from the old PIN or a saved recovery key.
+Future<({int added, int unreadable})> setupPin(Chat chat, String pin, {String? currentCode}) async {
+  final crypto = Crypto.instance;
+  final existing = (await retryTemporary(() => api.get('/chat/history/backup')))['backup'];
+  final code = currentCode ?? (existing == null ? crypto.newRecoveryCode() : null);
+  if (code == null) throw const FormatException('current key needed');
+  final pair = crypto.recoveryPair(code);
+  if (existing != null && existing['identityKey'] != pair.publicKey) throw const FormatException('Recovery key does not match');
+  final salt = crypto.newPinSalt();
+  final prepared = await api.post('/chat/history/pin/prepare', {'salt': salt}) as Json;
+  final keys = crypto.pinKeys(pin, salt);
+  await api.put('/chat/history/pin', {
+    'salt': salt,
+    'authKey': keys.authKey,
+    'wrapped': crypto.wrapRecovery(code, keys.wrapSeed, prepared['serverKey'] as String),
+    'identityKey': pair.publicKey,
+  });
+  return recoverHistory(chat, code, false);
+}
+
+/// Restores chats on this device with the backup PIN.
+Future<({int added, int unreadable})> restoreWithPin(Chat chat, String pin) async => recoverHistory(chat, await unlockPin(pin), false);

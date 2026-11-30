@@ -5,7 +5,7 @@ import { motion } from 'motion/react';
 import clsx from 'clsx';
 import { Camera, Globe, Laptop, Loader2, LogOut, Monitor, Moon, Palette, Shield, Smartphone, Sun, Trash2, User } from 'lucide-react';
 import { uploadPhoto } from '@/lib/chat/media';
-import { historyApprovalCode, historyTransferCode, transferHistory, recoverHistory } from '@/lib/chat/history';
+import { historyApprovalCode, historyTransferCode, transferHistory, recoverHistory, pinStatus, restoreWithPin, setupPin, unlockPin, RecoveryKeyNeeded, type PinStatus } from '@/lib/chat/history';
 import { ready, newRecoveryCode } from '@talkie/e2ee';
 import { refreshRestoredHistory } from '@/lib/chat/engine';
 import { about as aboutRule, displayName as displayNameRule, type DeviceInfo, type PrivacyAudience, type PrivacyKey } from '@talkie/contracts';
@@ -299,6 +299,103 @@ function DevicesSection() {
   );
 }
 
+function PinField({ label, value, onChange, autoFocus }: { label: string; value: string; onChange: (value: string) => void; autoFocus?: boolean }) {
+  return (
+    <TextField
+      label={label}
+      type="password"
+      inputMode="numeric"
+      autoComplete="off"
+      maxLength={6}
+      autoFocus={autoFocus}
+      value={value}
+      onChange={(event) => onChange(event.target.value.replace(/\D/g, '').slice(0, 6))}
+      className="text-center text-2xl tracking-[0.6em]"
+    />
+  );
+}
+
+/** Chat backup with a 6-digit PIN: set it on the first device, restore with it anywhere. */
+function BackupPin({ onChanged }: { onChanged: () => void }) {
+  const { t, locale } = useI18n();
+  const toast = useToast();
+  const text = (bn: string, en: string) => (locale === 'bn' ? bn : en);
+  const [status, setStatus] = useState<PinStatus | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [mode, setMode] = useState<'set' | 'change' | 'restore' | null>(null);
+  const [oldPin, setOldPin] = useState('');
+  const [pin, setPin] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [recoveryKey, setRecoveryKey] = useState('');
+  const [needKey, setNeedKey] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const load = () => pinStatus().then((next) => { setStatus(next); setFailed(false); }).catch(() => setFailed(true));
+  useEffect(() => { void load(); }, []);
+  const reset = () => { setMode(null); setOldPin(''); setPin(''); setConfirm(''); setRecoveryKey(''); setNeedKey(false); };
+  const errorText = (error: unknown) => {
+    if (error instanceof ApiError) {
+      const left = error.details?.attemptsLeft;
+      if (error.code === 'bad_request' && typeof left === 'number' && left > 0) return text(`PIN ভুল। আর ${left} বার চেষ্টা করা যাবে।`, `Wrong PIN. ${left} tries left.`);
+      if (error.message.includes('first signed-in device')) return text('যে ডিভাইসে প্রথম সাইন ইন করেছিলেন, সেখান থেকে PIN সেট করুন।', 'Set the PIN on the device you signed in with first.');
+      return error.message;
+    }
+    if (error instanceof Error && error.message.includes('does not match')) return text('রিকভারি কী মিলছে না।', 'That recovery key doesn’t match.');
+    return t.errors.generic;
+  };
+  const submit = async () => {
+    if (pin.length !== 6 || (mode !== 'restore' && pin !== confirm) || (mode === 'change' && oldPin.length !== 6)) {
+      toast(mode !== 'restore' && pin !== confirm ? text('দুটি PIN মিলছে না', 'The PINs don’t match') : text('৬ সংখ্যার PIN দিন', 'Enter 6 digits'), 'error');
+      return;
+    }
+    setBusy(true);
+    try {
+      if (mode === 'restore') {
+        const { restored } = await restoreWithPin(pin);
+        await refreshRestoredHistory();
+        toast(restored.added ? text(`${restored.added}টি বার্তা ফিরেছে`, `${restored.added} messages restored`) : text('চ্যাট ব্যাকআপ চালু আছে', 'Chat backup is on'));
+      } else {
+        const current = mode === 'change' ? await unlockPin(oldPin) : needKey ? recoveryKey.trim() : undefined;
+        await setupPin(pin, current);
+        toast(text('PIN সেট হয়েছে। চ্যাট ব্যাকআপ চালু আছে।', 'PIN saved. Chat backup is on.'));
+      }
+      reset();
+      onChanged();
+      await load();
+    } catch (error) {
+      if (error instanceof RecoveryKeyNeeded) setNeedKey(true);
+      else toast(errorText(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!status) {
+    return failed
+      ? <Button variant="ghost" onClick={() => void load()}>{text('আবার চেষ্টা করুন', 'Try again')}</Button>
+      : <Loader2 className="size-5 animate-spin text-muted" aria-hidden />;
+  }
+  if (!mode) {
+    return (
+      <div className="flex flex-wrap gap-2">
+        {!status.isSet && <Button onClick={() => status.canManage ? setMode('set') : toast(text('যে ডিভাইসে প্রথম সাইন ইন করেছিলেন, সেখান থেকে PIN সেট করুন।', 'Set the PIN on the device you signed in with first.'), 'error')}>{text('ব্যাকআপ PIN সেট করুন', 'Set a backup PIN')}</Button>}
+        {status.isSet && <Button onClick={() => setMode('restore')}>{text('PIN দিয়ে চ্যাট ফিরিয়ে আনুন', 'Restore chats with PIN')}</Button>}
+        {status.isSet && status.canManage && <Button variant="ghost" onClick={() => setMode('change')}>{text('PIN বদলান', 'Change PIN')}</Button>}
+      </div>
+    );
+  }
+  return (
+    <form className="max-w-xs space-y-3" onSubmit={(event) => { event.preventDefault(); if (!busy) void submit(); }}>
+      {mode === 'change' && <PinField label={text('বর্তমান PIN', 'Current PIN')} value={oldPin} onChange={setOldPin} autoFocus />}
+      <PinField label={mode === 'change' ? text('নতুন PIN', 'New PIN') : 'PIN'} value={pin} onChange={setPin} autoFocus={mode !== 'change'} />
+      {mode !== 'restore' && <PinField label={text('আবার PIN দিন', 'Confirm PIN')} value={confirm} onChange={setConfirm} />}
+      {needKey && <TextField label={text('আগের রিকভারি কী', 'Your recovery key')} value={recoveryKey} onChange={(event) => setRecoveryKey(event.target.value)} autoComplete="off" spellCheck={false} />}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy}>{busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : mode === 'restore' ? text('ফিরিয়ে আনুন', 'Restore') : text('সেভ', 'Save')}</Button>
+        <Button type="button" variant="ghost" disabled={busy} onClick={reset}>{text('বাতিল', 'Cancel')}</Button>
+      </div>
+    </form>
+  );
+}
+
 function HistorySection() {
   const { t, locale } = useI18n();
   const toast = useToast();
@@ -391,7 +488,7 @@ function HistorySection() {
   return (
     <Panel title={historyText('এনক্রিপ্ট করা চ্যাট ইতিহাস', 'Encrypted chat history')}>
       <div className="space-y-3">
-        <p className="text-sm text-muted">{historyText('পুরোনো ফোন ছাড়াই চ্যাট পেতে আপনার রিকভারি কী পাসওয়ার্ড ম্যানেজারে সংরক্ষণ করুন।', 'Save your recovery key in your password manager to restore chats without your old device.')}</p>
+        <BackupPin onChanged={() => void refreshBackup().catch(() => {})} />
         {backup && <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className={backupComplete ? 'text-success' : 'text-muted'}>{backupComplete ? historyText('চ্যাট ব্যাকআপ সম্পূর্ণ', 'Chat backup complete') : historyText('কিছু বার্তার ব্যাকআপ বাকি', 'Some messages still need backup')}</span>
           <Button size="sm" variant="ghost" disabled={transferring} onClick={async () => {
@@ -400,7 +497,9 @@ function HistorySection() {
             catch (error) { toast(error instanceof ApiError ? error.message : t.errors.generic, 'error'); }
           }}>{historyText('ব্যাকআপ সরান', 'Remove backup')}</Button>
         </div>}
-        {!mode ? <Button onClick={() => void begin()}>{backup
+        <details open={pending || incoming.length > 0 || !!mode || undefined}><summary className="cursor-pointer py-2 font-semibold">{historyText('অন্য উপায়ে ফিরিয়ে আনুন', 'Other ways to restore')}</summary>
+        <div className="space-y-3">
+        {!mode ? backup && <Button variant="ghost" onClick={() => void begin()}>{backup
           ? historyText('রিকভারি কী ব্যবহার করুন', 'Use recovery key')
           : historyText('রিকভারি কী তৈরি করুন', 'Set up a recovery key')}</Button> : <div className="space-y-3">
           {mode === 'create' ? <><code className="block break-all rounded-xl bg-surface-2 p-3 select-all">{key}</code>
@@ -414,8 +513,6 @@ function HistorySection() {
           <Button disabled={transferring || !key} onClick={() => void runBackup()}>{transferring ? historyText('চলছে…', 'Working…') : mode === 'create' ? historyText('কী সংরক্ষণ করেছি', 'I saved my key') : historyText('চ্যাট ফিরিয়ে আনুন', 'Restore chats')}</Button>
           <Button variant="ghost" disabled={transferring} onClick={() => { setMode(null); setKey(''); }}>{historyText('বাতিল', 'Cancel')}</Button>
         </div>}
-        <details open={pending || incoming.length > 0 || undefined}><summary className="cursor-pointer py-2 font-semibold">{historyText('রিকভারি কী নেই? অন্য ডিভাইস ব্যবহার করুন', 'No recovery key? Use another device')}</summary>
-        <p className="text-sm text-muted">{historyText('নতুন ডিভাইসে অনুরোধ পাঠিয়ে আপনার চেনা পুরোনো ডিভাইস থেকে অনুমোদন দিন।', 'Request history here, then approve it from a trusted older device.')}</p>
         {pending && ownKey && <p className="text-sm text-muted">{historyText('এই ডিভাইসের যাচাই কোড', 'This device’s verification code')} <code className="font-bold text-text">{historyApprovalCode(ownKey)}</code></p>}
         <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={pending || transferring} onClick={() => void requestHistory()}>{pending ? historyText('অনুমোদনের অপেক্ষায়', 'Awaiting approval') : historyText('চ্যাট ইতিহাস ফিরিয়ে আনুন', 'Restore chat history')}</Button>
@@ -440,6 +537,7 @@ function HistorySection() {
           <TextField label={historyText('অন্য ডিভাইসের কোড', 'Other device’s code')} value={transferCode} onChange={(event) => setTransferCode(event.target.value)} autoCapitalize="none" spellCheck={false} disabled={transferring} />
           <Button type="submit" disabled={transferring || !transferCode.trim()}>{transferring ? historyText('পাঠানো হচ্ছে…', 'Transferring…') : historyText('চ্যাট ইতিহাস পাঠান', 'Send chat history')}</Button>
         </form>
+        </div>
         </details>
       </div>
     </Panel>

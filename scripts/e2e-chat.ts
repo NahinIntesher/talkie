@@ -8,6 +8,7 @@ import * as e2ee from '@talkie/e2ee';
 import { phase3 } from './e2e-phase3.ts';
 import { phase4 } from './e2e-phase4.ts';
 import { phase6 } from './e2e-phase6.ts';
+import { phase7 } from './e2e-phase7.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const services = ['auth', 'users', 'notify', 'chat', 'realtime', 'media', 'meet', 'admin'] as const;
@@ -255,6 +256,7 @@ async function main() {
   await checkHistory(rafi, rafiEmail, mim, conversationId, messageId, reply.body.message.id, deviceKeys);
   await phase6({ call, check }, { boss, ayesha, rafi, mim });
   await checkNativeSession(ayesha);
+  await phase7({ call, check, mediaPort: ports.media, signUp }, { ayesha, mim }, groupId, groupId);
   for (const person of [ayesha, rafi, mim]) person.socket?.disconnect();
 }
 

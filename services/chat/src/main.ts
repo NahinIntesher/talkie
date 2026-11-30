@@ -17,6 +17,8 @@ const env = loadConfig({
   AUTH_URL: z.url().default('http://127.0.0.1:4101'),
   MEDIA_PUBLIC_URL: z.string().default('/api/media'),
   MEDIA_URL: z.url().default('http://127.0.0.1:4105'),
+  /** Secret mixed into chat-backup PIN verifiers (falls back to OTP_PEPPER). Changing it invalidates every PIN. */
+  HISTORY_PIN_PEPPER: z.string().min(32).optional(),
 });
 
 const db = connectDatabase(env, env.DB_NAME);

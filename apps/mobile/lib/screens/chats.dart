@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../chat/chat.dart';
 import '../chat/models.dart';
+import '../core/api.dart';
 import '../core/prefs.dart';
 import '../core/realtime.dart';
 import '../ui/format.dart';
@@ -140,7 +141,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           else if (chat.loadFailed && chat.conversations.isEmpty)
             SliverFillRemaining(hasScrollBody: false, child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
               Text(chat.conversationLoadError == 'hosting_verification'
-                  ? t('হোস্টিং যাচাইয়ে সংযোগ আটকে গেছে।', 'Hosting verification blocked this connection.')
+                  ? t('এই নেটওয়ার্ক থেকে এখন Talkie-তে পৌঁছানো যাচ্ছে না। একটু পরে চেষ্টা করুন বা মোবাইল ডেটা ব্যবহার করুন।', blockedMessage)
                   : t('চ্যাট লোড হয়নি', 'Chats could not load')),
               TextButton(onPressed: chat.loadConversations, child: Text(t('আবার চেষ্টা করুন', 'Try again'))),
             ])))

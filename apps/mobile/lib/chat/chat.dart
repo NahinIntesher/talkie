@@ -6,6 +6,7 @@ import '../core/api.dart';
 import '../core/crypto.dart';
 import '../core/realtime.dart';
 import '../core/session.dart';
+import 'chat_cache.dart';
 import 'models.dart';
 
 class Thread {
@@ -17,6 +18,9 @@ class Thread {
   Future<void>? pageRequest;
   Future<void>? catchUpRequest;
   bool catchUpAgain = false;
+
+  /// Shown from the on-device cache; the first network page replaces it if the two don't overlap.
+  bool fromCache = false;
 }
 
 /// The chat engine (a port of the web's lib/chat/engine.ts): loads conversations, decrypts and sends
@@ -50,6 +54,11 @@ class Chat extends ChangeNotifier {
   Future<void>? _loadingConversations;
   String? conversationLoadError;
 
+  /// Newest encrypted page per chat, kept on disk so chats open instantly next time.
+  final _cachedPages = <String, List<Json>>{};
+  Timer? _persistTimer;
+  String? _cacheOwner;
+
   String get me => session.userId;
   Crypto get _crypto => Crypto.instance;
 
@@ -63,11 +72,83 @@ class Chat extends ChangeNotifier {
     if (_started) return;
     _started = true;
     _bindRealtime();
+    await _restoreCache(showList: loadList);
     if (loadList) await loadConversations();
+  }
+
+  Future<void> _restoreCache({required bool showList}) async {
+    final owner = me;
+    _cacheOwner = owner;
+    final data = await ChatCache.read(owner);
+    if (data == null || _disposed || me != owner) return;
+    try {
+      for (final entry in (data['keys'] as Json? ?? const {}).entries) {
+        final item = entry.value as Json;
+        _publicKeys.putIfAbsent(entry.key, () => item['k'] as String);
+        if (item['o'] is String) _keyOwners.putIfAbsent(entry.key, () => item['o'] as String);
+      }
+      for (final raw in (data['profiles'] as List? ?? const [])) {
+        final profile = Profile(raw as Json);
+        profiles.putIfAbsent(profile.id, () => profile);
+      }
+      for (final entry in (data['pages'] as Json? ?? const {}).entries) {
+        _cachedPages.putIfAbsent(entry.key, () => (entry.value as List).cast<Json>());
+      }
+      final summaries = (data['conversations'] as List? ?? const []).cast<Json>();
+      if (showList && conversations.isEmpty && summaries.isNotEmpty) {
+        ready = true;
+        await _storeSummaries(summaries, replace: true);
+      }
+    } catch (_) {}
+  }
+
+  void _persistSoon() {
+    if (_cacheOwner == null || _cacheOwner != me) return;
+    _persistTimer?.cancel();
+    _persistTimer = Timer(const Duration(seconds: 2), () {
+      final owner = _cacheOwner;
+      if (owner == null || owner != me || _disposed) return;
+      unawaited(ChatCache.write(owner, {
+        'conversations': [for (final c in conversations.values) c.json],
+        'profiles': [for (final p in profiles.values) p.json],
+        'keys': {
+          for (final e in _publicKeys.entries) e.key: {'k': e.value, if (_keyOwners[e.key] != null) 'o': _keyOwners[e.key]},
+        },
+        'pages': _cachedPages,
+      }));
+    });
+  }
+
+  void _cachePage(String conversationId, List<Json> wire) {
+    if (wire.isEmpty) return;
+    final byId = {for (final m in _cachedPages[conversationId] ?? const <Json>[]) m['id'] as String: m};
+    for (final m in wire) {
+      byId[m['id'] as String] = m;
+    }
+    final ordered = byId.values.toList()..sort((a, b) => BigInt.parse(a['id'] as String).compareTo(BigInt.parse(b['id'] as String)));
+    _cachedPages[conversationId] = ordered.length > 50 ? ordered.sublist(ordered.length - 50) : ordered;
+    _persistSoon();
+  }
+
+  /// Shows the cached newest page of a chat (decrypted in memory) while the network page loads.
+  Future<bool> _showCachedThread(String conversationId) async {
+    final wire = _cachedPages[conversationId];
+    if (wire == null || wire.isEmpty) return false;
+    final decrypted = await _decrypt(wire.map((m) => Json.from(m)).toList());
+    final thread = threads.putIfAbsent(conversationId, Thread.new);
+    if (_disposed || thread.loaded) return thread.loaded;
+    thread.items = [...decrypted, ...thread.items.where((m) => m.local != null)];
+    thread.hasMore = true;
+    thread.loaded = true;
+    thread.fromCache = true;
+    loadProfiles(decrypted.map((m) => m.senderId));
+    _changed();
+    return true;
   }
 
   void stop() {
     _started = false;
+    _persistTimer?.cancel();
     for (final t in _timers) {
       t.cancel();
     }
@@ -171,6 +252,7 @@ class Chat extends ChangeNotifier {
             profiles[p.id] = p;
           }
           _changed();
+          _persistSoon();
         } on ApiError catch (error) {
           if (error.status != 404) continue;
           for (final id in batch) {
@@ -246,6 +328,8 @@ class Chat extends ChangeNotifier {
         loadFailed = false;
         conversationLoadError = null;
         await _storeSummaries((result['conversations'] as List).cast<Json>(), replace: true);
+        _cachedPages.removeWhere((id, _) => !conversations.containsKey(id));
+        _persistSoon();
       } catch (error) {
         loadFailed = true;
         conversationLoadError = error is ApiError ? error.code : null;
@@ -282,7 +366,10 @@ class Chat extends ChangeNotifier {
     if (conversationId == null) return;
     final summary = reload(conversationId);
     final thread = threads[conversationId];
-    if (thread?.loaded != true) {
+    if (thread?.loaded != true && conversations.containsKey(conversationId) && await _showCachedThread(conversationId)) {
+      unawaited(summary);
+      unawaited(loadOlder(conversationId, initial: true).catchError((_) {}));
+    } else if (thread?.loaded != true) {
       await Future.wait([summary, loadOlder(conversationId, initial: true)]);
     } else {
       unawaited(_loadNewer(conversationId));
@@ -314,9 +401,21 @@ class Chat extends ChangeNotifier {
   Future<String?> _loadPage(String conversationId, Thread thread, String query, {required bool older}) async {
     try {
       final page = await retryTemporary(() => api.get('/chat/conversations/$conversationId/messages?$query')) as Json;
-      final decrypted = await _decrypt((page['messages'] as List).cast<Json>());
+      final wire = (page['messages'] as List).cast<Json>();
+      final before = query.contains('before=');
+      if (!before) _cachePage(conversationId, wire.map((m) => Json.from(m)).toList());
+      final decrypted = await _decrypt(wire);
       if (_disposed || !identical(threads[conversationId], thread)) return null;
       loadProfiles(decrypted.map((m) => m.senderId));
+      if (thread.fromCache && older && !before) {
+        thread.fromCache = false;
+        final cachedNewest = thread.items.where((m) => m.local == null).lastOrNull;
+        final overlaps = cachedNewest == null || decrypted.isEmpty || page['hasMore'] != true ||
+            !newer(decrypted.first.id, cachedNewest.id);
+        // More than a page arrived while away: start from the network page instead of leaving a gap.
+        if (!overlaps) thread.items = thread.items.where((m) => m.local != null).toList();
+        thread.loaded = false;
+      }
       final messages = {for (final m in thread.items.where((m) => m.local == null)) m.id: m};
       for (final message in decrypted) {
         final known = messages[message.id];
@@ -327,7 +426,6 @@ class Chat extends ChangeNotifier {
       final ordered = messages.values.toList()..sort((a, b) => BigInt.parse(a.id).compareTo(BigInt.parse(b.id)));
       thread.items = [...ordered, ...thread.items.where((m) => m.local != null)];
       final hasMore = page['hasMore'] == true;
-      final before = query.contains('before=');
       if (older && (!thread.loaded || before || decrypted.firstOrNull?.id == ordered.firstOrNull?.id)) {
         thread.hasMore = hasMore;
       }
@@ -523,8 +621,35 @@ class Chat extends ChangeNotifier {
   Future<void> sendText(String conversationId, String text, {String? replyToId, ChatMessage? retry, String? requestId}) =>
       _send(conversationId, 'text', {'v': 1, 'text': text}, replyToId: replyToId, retry: retry, requestId: requestId);
 
-  Future<void> forwardText(String conversationId, ChatMessage message) =>
-      _send(conversationId, 'text', {'v': 1, 'text': message.text!}, forwardedCount: (message.forwardedCount + 1).clamp(1, 100));
+  Future<void> forwardText(String conversationId, ChatMessage message) => forward(conversationId, message);
+
+  static const forwardableKinds = {'text', 'image', 'video', 'document', 'audio', 'voice', 'sticker', 'location', 'contact'};
+
+  /// Whether [message] can be forwarded (opened here, not a poll, call or system event).
+  static bool canForward(ChatMessage message) =>
+      !message.deleted && message.local == null && message.unreadable == null && message.body != null && forwardableKinds.contains(message.kind);
+
+  /// Forwards text or media. Files are copied on the server (still encrypted) so the forward
+  /// keeps working if the original is deleted; the file keys travel inside the new encrypted message.
+  Future<void> forward(String conversationId, ChatMessage message) {
+    final body = Json.from(message.body!)..remove('replyTo');
+    final attachments = message.attachments;
+    final count = (message.forwardedCount + 1).clamp(1, 100);
+    if (attachments.isEmpty) return _send(conversationId, message.kind, body, forwardedCount: count);
+    return _send(conversationId, message.kind, body, forwardedCount: count, prepare: (_) async {
+      final copies = <Json>[];
+      for (final attachment in attachments) {
+        final original = attachment['mediaId'] as String?;
+        if (original == null) {
+          copies.add(attachment);
+          continue;
+        }
+        final copied = await retryTemporary(() => api.post('/media/files/$original/forward'));
+        copies.add({...attachment, 'mediaId': copied['mediaId'] as String});
+      }
+      return (body: <String, dynamic>{'attachments': copies}, mediaIds: [for (final a in copies) if (a['mediaId'] is String) a['mediaId'] as String]);
+    });
+  }
 
   /// Sends a message whose attachment is uploaded first (see media.dart).
   Future<void> sendWithUpload(String conversationId, String kind, Json body, Future<({Json? body, List<String> mediaIds})> Function(String localId) prepare, {String? replyToId}) =>
@@ -651,6 +776,8 @@ class Chat extends ChangeNotifier {
   void _forget(String conversationId) {
     conversations.remove(conversationId);
     threads.remove(conversationId);
+    _cachedPages.remove(conversationId);
+    _persistSoon();
     if (activeId == conversationId) activeId = null;
     _changed();
   }
@@ -659,6 +786,8 @@ class Chat extends ChangeNotifier {
   Future<void> clearChat(String conversationId) async {
     await api.post('/chat/conversations/$conversationId/clear');
     threads.remove(conversationId);
+    _cachedPages.remove(conversationId);
+    _persistSoon();
     conversations[conversationId]?.last = null;
     _changed();
     await loadOlder(conversationId, initial: true);
@@ -891,13 +1020,13 @@ class Chat extends ChangeNotifier {
     }));
 
     _timers.add(Timer.periodic(const Duration(seconds: 15), (_) {
-      if (appVisible && realtime.state.value != Connection.connected) _syncAfterReconnect();
+      if (appVisible && !api.coolingDown && realtime.state.value != Connection.connected) _syncAfterReconnect();
     }));
 
     // A socket may stay connected while a notification is missed. Catch up the open chat without waiting for another send.
     _timers.add(Timer.periodic(const Duration(seconds: 30), (_) {
       final conversationId = activeId;
-      if (appVisible && conversationId != null && realtime.state.value == Connection.connected) {
+      if (appVisible && !api.coolingDown && conversationId != null && realtime.state.value == Connection.connected) {
         _loadNewer(conversationId);
       }
     }));

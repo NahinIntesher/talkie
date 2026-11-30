@@ -37,6 +37,11 @@ class Meeting extends ChangeNotifier {
   bool camOn = true;
   bool handRaised = false;
   bool frontCamera = true;
+  bool speakerOn = true;
+
+  /// Chat messages from others that arrived while the chat panel was closed.
+  int unreadChat = 0;
+  bool chatOpen = false;
   String? notice;
   String? error;
   bool _disposed = false;
@@ -202,8 +207,18 @@ class Meeting extends ChangeNotifier {
   }
 
   Future<void> refreshChat() async {
-    messages = ((await api.get(_path('/chat')))['messages'] as List).cast<Json>();
+    final next = ((await api.get(_path('/chat')))['messages'] as List).cast<Json>();
+    final known = messages.map((m) => m['id']).toSet();
+    final fresh = messages.isEmpty && known.isEmpty ? 0 : next.where((m) => !known.contains(m['id']) && m['userId'] != chat.me).length;
+    messages = next;
+    if (!chatOpen) unreadChat += fresh;
     chat.loadProfiles(messages.map((m) => m['userId'] as String));
+    _changed();
+  }
+
+  void openChat(bool open) {
+    chatOpen = open;
+    if (open) unreadChat = 0;
     _changed();
   }
 
@@ -292,6 +307,27 @@ class Meeting extends ChangeNotifier {
   Future<void> sendChat(String body) async {
     await api.post(_path('/chat'), {'body': body});
     await refreshChat();
+  }
+
+  /// Host tools for one person: mute, stop-video, remove or lower-hand.
+  Future<void> manage(String participantId, String action) async {
+    await api.post(_path('/participants/$participantId/$action'));
+    await refreshParticipants();
+  }
+
+  Future<void> admitAll() async {
+    await api.post(_path('/admit-all'));
+    await refreshParticipants();
+  }
+
+  Future<void> muteAll() => api.post(_path('/mute-all'));
+
+  Future<void> toggleSpeaker() async {
+    speakerOn = !speakerOn;
+    try {
+      await AudioManager.instance.setSpeakerOutputPreferred(speakerOn);
+    } catch (_) {}
+    _changed();
   }
 
   Future<void> admit(String participantId, bool yes) async {

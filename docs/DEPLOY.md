@@ -53,12 +53,22 @@ The second run of `deploy.sh` does the rest:
 2. Builds the images.
 3. Applies the database migrations.
 4. Starts everything.
-5. Waits for `https://talkie.kodofact.com` to answer.
+5. Waits for service readiness, then checks Talkie's JSON API and Socket.IO over HTTPS. The checks distinguish a Talkie response from a browser verification page. You can rerun them with `bash infra/scripts/check-ingress.sh https://talkie.kodofact.com`.
 
 Then:
 1. Open the site and sign up with the email you put in `OWNER_EMAILS`. You become the owner.
 2. The **Admin** item appears in the app's side bar.
 3. In LiveKit Cloud → Settings → Webhooks, add `https://talkie.kodofact.com/api/meet/livekit/webhook`. Talkie uses it to know when calls and meetings end.
+
+### Test a new server before moving from cPanel
+
+Point a staging hostname to the VPS. On the first run set `TALKIE_DOMAIN` to that hostname so the generated `.env`, TLS certificate, and Nginx agree. Use a test database and test accounts on staging. Verify sign-in, send and receive, and place a call from two devices, including one on the affected network.
+
+```bash
+TALKIE_DOMAIN=staging.example.com bash infra/scripts/deploy.sh
+```
+
+For the production move, keep the current public hostname so existing APKs keep their URL. Keep the cPanel deployment online during staging. Arrange a valid TLS certificate for the production hostname before switching its DNS. Schedule a short write freeze for the final database and upload copy. Restore the cPanel shared database into a schema such as `talkie_prod`, set `DB_SHARED_NAME=talkie_prod` on the VPS, and retain the migration tables. Preserve the JWT key pair, OTP pepper, and SMTP, LiveKit, and Firebase configuration. Copy the existing media files or keep the same object-storage bucket. Verify the restored data and live flows before retiring the cPanel copy.
 
 ## 3b. Using a hosted (cPanel) database instead of the bundled MySQL
 

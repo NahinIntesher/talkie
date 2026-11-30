@@ -7,6 +7,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../chat/chat_cache.dart';
 import 'api.dart';
 import 'chat_bubbles.dart';
 import 'crypto.dart';
@@ -191,6 +192,7 @@ class Session extends ChangeNotifier {
       await _storage.delete(key: _deviceKey);
     }
     await setChatBubbles(oldDevice, false).catchError((Object _) {});
+    await ChatCache.clearAll();
     status = SessionStatus.signedOut;
     if (notify) notifyListeners();
   }

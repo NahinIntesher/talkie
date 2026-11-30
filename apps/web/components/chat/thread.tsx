@@ -270,7 +270,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
               clearSelection();
             }).catch(fail);
           }}><Copy className="size-5" /></IconButton>}
-          {selected.every((message) => message.kind === 'text' && !!message.body?.text) && <IconButton label={forwardLabel} disabled={processingSelection} onClick={() => setForwarding(selected)}><Forward className="size-5" /></IconButton>}
+          {selected.every(engine.canForward) && <IconButton label={forwardLabel} disabled={processingSelection} onClick={() => setForwarding(selected)}><Forward className="size-5" /></IconButton>}
           <IconButton label={s.delete} disabled={processingSelection} onClick={() => setBulkDelete(true)}><Trash2 className="size-5" /></IconButton>
         </header>
       ) : <header className="z-10 flex h-16 shrink-0 items-center gap-2 border-b border-border bg-surface/95 px-2 backdrop-blur sm:px-4">
@@ -540,7 +540,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
             <Button key={item.id} block variant="secondary" onClick={() => {
               if (!forwarding || processingSelection) return;
               setForwarding(null);
-              void runOnMessages(forwarding, (message) => engine.forwardText(item.id, message))
+              void runOnMessages(forwarding, (message) => engine.forwardMessage(item.id, message))
                 .then((ok) => { if (ok) toast(locale === 'bn' ? 'বার্তা ফরওয়ার্ড হয়েছে' : forwarding.length === 1 ? 'Message forwarded' : 'Messages forwarded', 'success'); });
             }}>{conversationTitle(state, item)}</Button>
           ))}

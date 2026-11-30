@@ -10,6 +10,7 @@ export interface ChatEnv {
   AUTH_URL: string;
   MEDIA_PUBLIC_URL: string;
   MEDIA_URL: string;
+  HISTORY_PIN_PEPPER?: string;
 }
 
 export interface Context {
