@@ -49,6 +49,49 @@ class Crypto {
     } finally { seed.dispose(); }
   }
 
+  // ───────── Backup PIN (same as packages/e2ee) ─────────
+
+  String newPinSalt() => b64(random(16));
+
+  Uint8List _hash(String label, Uint8List key, {Uint8List? message}) {
+    final secure = SecureKey.fromList(sodium, key);
+    try {
+      return sodium.crypto.genericHash(message: message ?? Uint8List.fromList(utf8.encode(label)), outLen: 32, key: secure);
+    } finally {
+      secure.dispose();
+    }
+  }
+
+  /// authKey proves the PIN to the server; wrapSeed (never sent) wraps the recovery key.
+  ({String authKey, Uint8List wrapSeed}) pinKeys(String pin, String salt) {
+    final saltBytes = unb64(salt);
+    return (authKey: b64(_hash('talkie-pin-auth-v1:$pin', saltBytes)), wrapSeed: _hash('talkie-pin-wrap-v1:$pin', saltBytes));
+  }
+
+  String wrapRecovery(String code, Uint8List wrapSeed, String serverKey) {
+    final aead = sodium.crypto.aeadXChaCha20Poly1305IETF;
+    final key = SecureKey.fromList(sodium, _hash('', unb64(serverKey), message: wrapSeed));
+    try {
+      final nonce = random(aead.nonceBytes);
+      final sealed = aead.encrypt(message: Uint8List.fromList(utf8.encode(code)), nonce: nonce, key: key);
+      return b64([...nonce, ...sealed]);
+    } finally {
+      key.dispose();
+    }
+  }
+
+  String unwrapRecovery(String wrapped, Uint8List wrapSeed, String serverKey) {
+    final aead = sodium.crypto.aeadXChaCha20Poly1305IETF;
+    final bytes = unb64(wrapped);
+    final key = SecureKey.fromList(sodium, _hash('', unb64(serverKey), message: wrapSeed));
+    try {
+      final plain = aead.decrypt(cipherText: bytes.sublist(aead.nonceBytes), nonce: bytes.sublist(0, aead.nonceBytes), key: key);
+      return utf8.decode(plain);
+    } finally {
+      key.dispose();
+    }
+  }
+
   // ───────── Messages ─────────
 
   /// Encrypts [body] once and seals its key for every recipient device.

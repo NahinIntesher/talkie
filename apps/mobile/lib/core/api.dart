@@ -26,6 +26,17 @@ class Api {
   String? accessToken;
   Future<bool> Function()? refresh;
 
+  /// The hosting firewall refuses requests from some networks for a while. Background polling waits
+  /// (with a growing pause) instead of adding more refused requests that keep the network blocked.
+  DateTime? _blockedUntil;
+  int _blockedStreak = 0;
+  bool get coolingDown => _blockedUntil != null && DateTime.now().isBefore(_blockedUntil!);
+
+  void _blocked() {
+    _blockedStreak = (_blockedStreak + 1).clamp(1, 6);
+    _blockedUntil = DateTime.now().add(Duration(seconds: 10 * (1 << (_blockedStreak - 1))));
+  }
+
   Map<String, String> get _headers => {
         'x-talkie-client': 'mobile',
         'x-talkie-device': 'Android',
@@ -61,8 +72,11 @@ class Api {
     final isHtml = response.headers['content-type']?.contains('text/html') ?? false;
     if ((response.statusCode == 403 && RegExp(r'^\s*\{\s*"message"\s*:\s*"Access denied by Imunify360 bot-protection\.').hasMatch(text)) ||
         (isHtml && text.contains('Please wait while your request is being verified'))) {
-      throw ApiError(response.statusCode, 'hosting_verification', 'Hosting verification blocked this request. Please try again later.');
+      _blocked();
+      throw ApiError(response.statusCode, 'hosting_verification', blockedMessage);
     }
+    _blockedStreak = 0;
+    _blockedUntil = null;
     if (response.statusCode == 401 && !retried && !path.startsWith('/auth/otp') && !path.startsWith('/auth/refresh') && refresh != null) {
       if (await refresh!()) return _send(method, path, body, true);
     }
@@ -100,6 +114,8 @@ class Api {
 }
 
 final api = Api.instance;
+
+const blockedMessage = 'Talkie can’t be reached from this network right now. Try again in a moment, or switch to mobile data.';
 
 /// For reads and writes that carry an idempotency key.
 Future<T> retryTemporary<T>(Future<T> Function() request) async {

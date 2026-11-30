@@ -58,6 +58,36 @@ export function recoveryPair(code: string): DeviceKeyPair {
   return { publicKey: b64(pair.publicKey), secretKey: b64(pair.privateKey) };
 }
 
+// ───────── Backup PIN (same as apps/mobile/lib/core/crypto.dart) ─────────
+
+export const newPinSalt = () => b64(sodium.randombytes_buf(16));
+
+/** authKey proves the PIN to the server; wrapSeed (never sent) wraps the recovery key. */
+export function pinKeys(pin: string, salt: string): { authKey: string; wrapSeed: Uint8Array } {
+  const key = unb64(salt);
+  return {
+    authKey: b64(sodium.crypto_generichash(32, encoder.encode(`talkie-pin-auth-v1:${pin}`), key)),
+    wrapSeed: sodium.crypto_generichash(32, encoder.encode(`talkie-pin-wrap-v1:${pin}`), key),
+  };
+}
+
+export function wrapRecovery(code: string, wrapSeed: Uint8Array, serverKey: string): string {
+  const key = sodium.crypto_generichash(32, wrapSeed, unb64(serverKey));
+  const nonce = sodium.randombytes_buf(sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
+  const sealed = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(encoder.encode(code), null, null, nonce, key);
+  const out = new Uint8Array(nonce.length + sealed.length);
+  out.set(nonce);
+  out.set(sealed, nonce.length);
+  return b64(out);
+}
+
+export function unwrapRecovery(wrapped: string, wrapSeed: Uint8Array, serverKey: string): string {
+  const key = sodium.crypto_generichash(32, wrapSeed, unb64(serverKey));
+  const bytes = unb64(wrapped);
+  const n = sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES;
+  return decoder.decode(sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, bytes.slice(n), null, bytes.slice(0, n), key));
+}
+
 /** Encrypts `body` once and seals its key for every recipient device. */
 export function seal(body: MessageBody, sender: DeviceKeyPair, recipients: Recipient[]): Sealed {
   const key = sodium.crypto_aead_xchacha20poly1305_ietf_keygen();

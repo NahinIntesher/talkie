@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { createPublicKey, diffieHellman, generateKeyPairSync } from 'node:crypto';
+import { createHmac, createPublicKey, diffieHellman, generateKeyPairSync, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { caller, type AuthContext } from '@talkie/auth-kit';
 import { fail } from '@talkie/core';
@@ -30,7 +30,7 @@ const ELIGIBLE = `FROM message_keys source
     AND (cm.left_at IS NULL OR m.created_at <= cm.left_at)
     AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.user_id = cm.user_id AND h.message_id = m.id)`;
 
-export function registerHistoryRoutes(app: FastifyInstance, { db, devices, guards, ids, relay }: Context) {
+export function registerHistoryRoutes(app: FastifyInstance, { db, devices, guards, ids, relay, env }: Context) {
   const auth = { preHandler: guards.requireAuth };
   const backupFor = (userId: string) => db.one<z.infer<typeof target>>('SELECT recipient_id AS deviceId, identity_key AS identityKey FROM history_backups WHERE user_id = ?', [userId]);
   const validationKey = generateKeyPairSync('x25519').privateKey;
@@ -56,6 +56,10 @@ export function registerHistoryRoutes(app: FastifyInstance, { db, devices, guard
     const me = caller(request);
     const { identityKey } = z.object({ identityKey: publicKey }).parse(request.body);
     await requireTrustedDevice(me);
+    return { backup: await registerBackup(me, identityKey) };
+  });
+
+  const registerBackup = async (me: AuthContext, identityKey: string) => {
     try {
       const bytes = Buffer.from(identityKey, 'base64url');
       if (bytes.toString('base64url') !== identityKey) throw new Error();
@@ -66,7 +70,75 @@ export function registerHistoryRoutes(app: FastifyInstance, { db, devices, guard
       [me.userId, (BigInt(ids.next()) | (1n << 63n)).toString(), identityKey]);
     const backup = await backupFor(me.userId);
     if (backup?.identityKey !== identityKey) fail('conflict', 'This account already has a recovery key. Use the key you saved.');
+    return backup!;
+  };
+
+  // ───────── Backup PIN ─────────
+  // The client derives two keys from the PIN and a per-account salt: one proves the PIN (the server keeps only a
+  // peppered HMAC of it), the other — mixed with a server key released after a correct PIN — wraps the recovery key.
+  // A copy of the database alone is not enough to guess the PIN offline, and ten wrong tries erase the escrow.
+  // OTP_PEPPER is already a long-lived secret that must not change; INTERNAL_TOKEN only as a last resort (dev).
+  const pepper = env.HISTORY_PIN_PEPPER ?? `pin:${process.env.OTP_PEPPER || env.INTERNAL_TOKEN}`;
+  const MAX_PIN_ATTEMPTS = 10;
+  const b64key = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+  const verifierOf = (authKey: string) => createHmac('sha256', pepper).update(`verifier:${authKey}`).digest();
+  const serverKeyFor = (userId: string, salt: string) => createHmac('sha256', pepper).update(`wrap:${userId}:${salt}`).digest('base64url');
+  const pinFor = (userId: string) =>
+    db.one<{ salt: string; verifier: Buffer; wrapped: string; attempts: number }>('SELECT salt, verifier, wrapped, attempts FROM history_pins WHERE user_id = ?', [userId]);
+
+  app.get('/chat/history/pin', auth, async (request) => {
+    const me = caller(request);
+    const pin = await pinFor(me.userId);
+    const owned = await devices.forUsers([me.userId], true);
+    const oldest = owned.reduce<string | undefined>((id, d) => !id || BigInt(d.deviceId) < BigInt(id) ? d.deviceId : id, undefined);
+    return {
+      pin: pin ? { salt: pin.salt, attemptsLeft: MAX_PIN_ATTEMPTS - pin.attempts } : null,
+      canManage: oldest === me.deviceId,
+    };
+  });
+
+  /** The server half of the wrapping key for a new PIN (only the account's first device may set the PIN). */
+  app.post('/chat/history/pin/prepare', auth, async (request) => {
+    const me = caller(request);
+    const { salt } = z.object({ salt: z.string().regex(/^[A-Za-z0-9_-]{22}$/) }).parse(request.body);
+    await requireTrustedDevice(me);
+    if ((await pinFor(me.userId))?.salt === salt) fail('conflict', 'Choose a new PIN.');
+    return { serverKey: serverKeyFor(me.userId, salt) };
+  });
+
+  app.put('/chat/history/pin', auth, async (request) => {
+    const me = caller(request);
+    const input = z.object({
+      salt: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
+      authKey: b64key,
+      wrapped: z.string().regex(/^[A-Za-z0-9_-]{80,200}$/),
+      identityKey: publicKey,
+    }).parse(request.body);
+    await requireTrustedDevice(me);
+    const backup = await registerBackup(me, input.identityKey);
+    await db.run(
+      `INSERT INTO history_pins (user_id, salt, verifier, wrapped, attempts) VALUES (?, ?, ?, ?, 0)
+       ON DUPLICATE KEY UPDATE salt = VALUES(salt), verifier = VALUES(verifier), wrapped = VALUES(wrapped), attempts = 0`,
+      [me.userId, input.salt, verifierOf(input.authKey), input.wrapped],
+    );
     return { backup };
+  });
+
+  /** Checks the PIN; on success returns the wrapped recovery key and the server half of its wrapping key. */
+  app.post('/chat/history/pin/unlock', { ...auth, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
+    const me = caller(request);
+    const { authKey } = z.object({ authKey: b64key }).parse(request.body);
+    const pin = await pinFor(me.userId);
+    if (!pin) return fail('not_found', 'No backup PIN is set for this account.');
+    if (pin.attempts >= MAX_PIN_ATTEMPTS) return fail('forbidden', 'Too many wrong PINs. Restore from an older device instead.');
+    if (!timingSafeEqual(Buffer.from(pin.verifier), verifierOf(authKey))) {
+      const left = MAX_PIN_ATTEMPTS - pin.attempts - 1;
+      if (left <= 0) await db.run('DELETE FROM history_pins WHERE user_id = ?', [me.userId]);
+      else await db.run('UPDATE history_pins SET attempts = attempts + 1 WHERE user_id = ?', [me.userId]);
+      return fail('bad_request', left <= 0 ? 'Too many wrong PINs. Restore from an older device instead.' : 'Wrong PIN.', { attemptsLeft: Math.max(0, left) });
+    }
+    if (pin.attempts) await db.run('UPDATE history_pins SET attempts = 0 WHERE user_id = ?', [me.userId]);
+    return { wrapped: pin.wrapped, serverKey: serverKeyFor(me.userId, pin.salt) };
   });
   app.delete('/chat/history/backup/:id', auth, async request => {
     const me = caller(request);
@@ -74,7 +146,10 @@ export function registerHistoryRoutes(app: FastifyInstance, { db, devices, guard
     await requireTrustedDevice(me);
     await db.tx(async tx => {
       const removed = await tx.run('DELETE FROM history_backups WHERE user_id = ? AND recipient_id = ?', [me.userId, params.id]);
-      if (removed.affectedRows) await tx.run('DELETE FROM message_keys WHERE device_id = ?', [params.id]);
+      if (removed.affectedRows) {
+        await tx.run('DELETE FROM message_keys WHERE device_id = ?', [params.id]);
+        await tx.run('DELETE FROM history_pins WHERE user_id = ?', [me.userId]);
+      }
     });
     return { ok: true };
   });

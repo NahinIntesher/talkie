@@ -202,6 +202,37 @@ app.get('/media/files/:id', { preHandler: guards.requireAuth, config: { rateLimi
   return reply.send(await storage.read(row.storage_key));
 });
 
+/**
+ * Forwarding: copies an encrypted message or status file into a new file owned by the caller, so a forwarded
+ * message keeps working after the original is deleted. The bytes stay end-to-end encrypted; the key travels in
+ * the forwarded message. Like a download, any signed-in person may copy a file whose id they hold.
+ */
+app.post('/media/files/:id/forward', { preHandler: guards.requireAuth, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
+  const me = caller(request);
+  const { id } = z.object({ id: contract.id }).parse(request.params);
+  const row = await load(id);
+  if (row.status !== 'ready' || !['message', 'status'].includes(row.purpose)) fail('not_found', 'File not found.');
+  const size = Number(row.byte_size);
+  const usage = await db.one<{ bytes_used: string | null }>(
+    "SELECT SUM(byte_size) AS bytes_used FROM media_objects WHERE owner_id = ? AND status = 'ready' AND purpose IN ('message','status')",
+    [me.userId],
+  );
+  if (Number(usage?.bytes_used ?? 0) + size > env.USER_QUOTA_BYTES) fail('forbidden', 'Your Talkie storage is full. Delete large chats to free space.');
+  const copyId = ids.next();
+  const key = joinKey('message', me.userId.slice(-4), `${copyId}-${randomBytes(9).toString('base64url')}`);
+  await storage.copy(row.storage_key, key);
+  await db.tx(async (tx) => {
+    await tx.run(
+      "INSERT INTO media_objects (id, owner_id, purpose, storage_key, content_type, byte_size, encrypted, status, completed_at) VALUES (?, ?, 'message', ?, ?, ?, 1, 'ready', CURRENT_TIMESTAMP(3))",
+      [copyId, me.userId, key, row.content_type, size],
+    );
+    await writeOutbox(tx, { id: ids.next(), type: 'media.ready', key: me.userId, payload: { mediaId: copyId, ownerId: me.userId, purpose: 'message', byteSize: size } });
+  });
+  relay.kick();
+  reply.status(201);
+  return { mediaId: copyId };
+});
+
 /** Profile and group photos, for <img> tags (no auth header possible). Paths contain the unguessable media id. */
 app.get('/media/avatars/:id', { config: { rateLimit: { max: 3000, timeWindow: '1 minute' } } }, async (request, reply) => {
   const { id } = z.object({ id: contract.id }).parse(request.params);

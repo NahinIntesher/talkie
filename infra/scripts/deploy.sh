@@ -7,8 +7,17 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
-DOMAIN="${DOMAIN:-talkie.kodofact.com}"
 COMPOSE=(docker compose --env-file .env -f infra/docker-compose.yml)
+get() { awk -v key="$1" 'index($0, key "=") == 1 { value = substr($0, length(key) + 2) } END { print value }' .env; }
+
+domain_from_file=
+if [[ -f .env ]]; then domain_from_file="$(get TALKIE_DOMAIN)"; fi
+TALKIE_DOMAIN="${TALKIE_DOMAIN:-${DOMAIN:-${domain_from_file:-talkie.kodofact.com}}}"
+if [[ ! "$TALKIE_DOMAIN" =~ ^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$ || "$TALKIE_DOMAIN" != *.* || "$TALKIE_DOMAIN" == *..* ]]; then
+  echo "TALKIE_DOMAIN must be a hostname, for example talkie.kodofact.com." >&2
+  exit 1
+fi
+export TALKIE_DOMAIN
 
 say() { printf '\n\033[1;35m==> %s\033[0m\n' "$*"; }
 random() { openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 43; }
@@ -30,13 +39,13 @@ chmod 644 secrets/*.pem secrets/*.txt
 # ───────── Environment ─────────
 if [[ ! -f .env ]]; then
   cp infra/env.production.example .env
-  sed -i "s|^INTERNAL_TOKEN=.*|INTERNAL_TOKEN=$(random)|; s|^OTP_PEPPER=.*|OTP_PEPPER=$(random)|" .env
+  sed -i "s|^INTERNAL_TOKEN=.*|INTERNAL_TOKEN=$(random)|; s|^OTP_PEPPER=.*|OTP_PEPPER=$(random)|; s|^TALKIE_DOMAIN=.*|TALKIE_DOMAIN=$TALKIE_DOMAIN|; s|^PUBLIC_ORIGIN=.*|PUBLIC_ORIGIN=https://$TALKIE_DOMAIN|" .env
   chmod 600 .env
   say "Created .env, fill in OWNER_EMAILS, SMTP_* and LIVEKIT_*, then run this script again."
   exit 0
 fi
-get() { grep -E "^$1=" .env | tail -n1 | cut -d= -f2-; }
 [[ "$(get NODE_ENV)" == "production" ]] || { echo ".env must have NODE_ENV=production" >&2; exit 1; }
+[[ "$(get PUBLIC_ORIGIN)" == "https://$TALKIE_DOMAIN" ]] || { echo ".env: set PUBLIC_ORIGIN to https://$TALKIE_DOMAIN" >&2; exit 1; }
 [[ -n "$(get SMTP_HOST)" ]] || { echo ".env: SMTP_HOST is required (sign-in codes are sent by email)" >&2; exit 1; }
 [[ -n "$(get OWNER_EMAILS)" ]] || echo "    warning: OWNER_EMAILS is empty, nobody will be able to open the admin panel"
 [[ -n "$(get LIVEKIT_URL)" ]] || echo "    warning: LIVEKIT_URL is empty, calls and meetings are turned off"
@@ -57,11 +66,12 @@ else
 fi
 
 # ───────── TLS certificate (first deploy only) ─────────
-if [[ ! -d "/etc/letsencrypt/live/${DOMAIN}" ]]; then
+# Check inside the container because the deploying user may not be able to read Certbot's host directory.
+if ! "${COMPOSE[@]}" run --rm -T --no-deps --entrypoint sh certbot -c 'test -s "$1"' sh "/etc/letsencrypt/live/${TALKIE_DOMAIN}/fullchain.pem"; then
   : "${LETSENCRYPT_EMAIL:?Set LETSENCRYPT_EMAIL=you@example.com for the first certificate}"
-  say "TLS certificate for ${DOMAIN} (port 80 must reach this server)"
+  say "TLS certificate for ${TALKIE_DOMAIN} (port 80 must reach this server)"
   "${COMPOSE[@]}" stop nginx 2>/dev/null || true
-  "${COMPOSE[@]}" run --rm -p 80:80 certbot certonly --standalone -d "${DOMAIN}" \
+  "${COMPOSE[@]}" run --rm -p 80:80 certbot certonly --standalone -d "${TALKIE_DOMAIN}" \
     --email "${LETSENCRYPT_EMAIL}" --agree-tos --no-eff-email --non-interactive
 fi
 
@@ -76,18 +86,18 @@ say "Applying database migrations"
 "${COMPOSE[@]}" run --rm migrate
 
 say "Starting Talkie"
-"${COMPOSE[@]}" up -d --remove-orphans
+"${COMPOSE[@]}" up -d --wait --wait-timeout 120 --remove-orphans
 "${COMPOSE[@]}" exec -T nginx nginx -s reload 2>/dev/null || true
 docker image prune -f >/dev/null
 
-say "Checking https://${DOMAIN}"
+say "Checking https://${TALKIE_DOMAIN}"
 for attempt in $(seq 1 30); do
-  if curl -fsS -o /dev/null "https://${DOMAIN}/"; then
+  if bash infra/scripts/check-ingress.sh "https://${TALKIE_DOMAIN}"; then
     "${COMPOSE[@]}" ps --format 'table {{.Service}}\t{{.Status}}'
-    say "Talkie is live at https://${DOMAIN}"
+    say "Talkie ingress is ready at https://${TALKIE_DOMAIN}"
     exit 0
   fi
   sleep 3
 done
-echo "The site did not answer yet. Look at: docker compose -f infra/docker-compose.yml logs --tail=100" >&2
+echo "Talkie ingress is not ready. Look at: docker compose -f infra/docker-compose.yml logs --tail=100" >&2
 exit 1

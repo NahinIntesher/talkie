@@ -18,6 +18,7 @@ import '../core/session.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'backup_pin.dart';
 import 'bubble_settings.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -563,23 +564,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
         IconButton(tooltip: t('রিফ্রেশ করুন', 'Refresh'), onPressed: load, icon: const Icon(LucideIcons.refreshCw)),
       ]),
       body: ListView(padding: widget.historyFirst ? const EdgeInsets.all(12) : EdgeInsets.zero, children: [
-              if (widget.historyFirst)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: Text(t('সংরক্ষিত কী বা পুরোনো ডিভাইস দিয়ে বার্তা ফিরিয়ে আনুন।',
-                    'Restore messages with your saved key or approval from an older device.')),
-                ),
-              ListTile(leading: const Icon(LucideIcons.shieldCheck), title: Text(backupComplete == null
-                  ? t('রিকভারি কী তৈরি করুন', 'Set up a recovery key')
-                  : t('রিকভারি কী ব্যবহার করুন', 'Use recovery key')),
-                subtitle: Text(backupStatusFailed
-                    ? t('ব্যাকআপের অবস্থা দেখা যায়নি। আবার চেষ্টা করুন।', 'Backup status could not load. Try again.')
-                    : switch (backupComplete) {
-                  true => t('চ্যাট ব্যাকআপ সম্পূর্ণ', 'Chat backup complete'),
-                  false => t('কিছু বার্তার ব্যাকআপ বাকি', 'Some messages still need backup'),
-                  null => t('পুরোনো ফোন ছাড়াও চ্যাট পেতে রিকভারি কী সংরক্ষণ করুন।', 'Save a recovery key to restore chats without your old phone.'),
-                }),
-                trailing: const Icon(Icons.chevron_right), onTap: transferring ? null : _backup),
+              BackupPinSection(onChanged: _loadBackup),
               if (!widget.historyFirst) ...[
               Padding(padding: const EdgeInsets.all(16), child: Text(t('একসঙ্গে সর্বোচ্চ তিনটি ডিভাইস সক্রিয় থাকবে।', 'Up to three devices can stay signed in.'))),
               for (final d in devices ?? const <Json>[])
@@ -605,18 +590,6 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 ),
               ],
               if (transferring) const LinearProgressIndicator(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 24, 20, 4),
-                child: Text(t('রিকভারি কী নেই? পুরোনো ডিভাইস ব্যবহার করুন', 'No recovery key? Use your old device'), style: Theme.of(context).textTheme.titleMedium),
-              ),
-              ListTile(
-                leading: const Icon(LucideIcons.history),
-                title: Text(t('পুরোনো ডিভাইসে অনুরোধ পাঠান', 'Request from an older device')),
-                subtitle: Text(historyPending ? t('চেনা পুরোনো ডিভাইসে এই অনুরোধ অনুমোদন দিন।', 'Approve this request on a trusted older device.') : t('পুরোনো ডিভাইসে অনুমোদনের অনুরোধ পাঠান।', 'Request approval from an older device.')),
-                onTap: transferring || historyPending ? null : _requestHistory,
-              ),
-              if (historyPending && ownKey != null)
-                Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: SelectableText('${t('এই ডিভাইসের যাচাই কোড', 'This device’s verification code')} ${historyApprovalCode(ownKey)}')),
               for (final request in historyRequests)
                 if ((devices ?? const <Json>[]).where((d) => d['id'] == request['deviceId']).firstOrNull case final device?)
                   ListTile(
@@ -625,6 +598,19 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     subtitle: Text(device['name'] as String),
                     onTap: transferring ? null : () => _approveHistory(request, device['name'] as String),
                   ),
+              ExpansionTile(
+                leading: const Icon(LucideIcons.ellipsis),
+                title: Text(t('অন্য উপায়ে ফিরিয়ে আনুন', 'Other ways to restore')),
+                children: [
+              ListTile(leading: const Icon(LucideIcons.keyRound), title: Text(t('রিকভারি কী ব্যবহার করুন', 'Use a recovery key')),
+                onTap: transferring || backupComplete == null ? null : _backup),
+              ListTile(
+                leading: const Icon(LucideIcons.smartphone),
+                title: Text(t('পুরোনো ডিভাইসে অনুরোধ পাঠান', 'Request from an older device')),
+                onTap: transferring || historyPending ? null : _requestHistory,
+              ),
+              if (historyPending && ownKey != null)
+                Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: SelectableText('${t('এই ডিভাইসের যাচাই কোড', 'This device’s verification code')} ${historyApprovalCode(ownKey)}')),
               ExpansionTile(title: Text(t('ম্যানুয়াল ট্রান্সফার', 'Manual transfer')), children: [ListTile(
                 leading: const Icon(LucideIcons.copy),
                 title: Text(t('এই ডিভাইসের কোড কপি করুন', 'Copy this device’s code')),
@@ -641,6 +627,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 enabled: !transferring,
                 onTap: transferring ? null : _transfer,
               )]),
+                ],
+              ),
             ]),
     );
   }

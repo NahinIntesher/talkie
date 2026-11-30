@@ -97,12 +97,11 @@ class Statuses extends ChangeNotifier {
     final results = await Future.wait([api.get('/users/me'), api.get('/users/me/contacts')]);
     final setting = (results[0]['privacy'] as Map?)?['status'];
     if (setting == 'nobody') return [];
+    // Talkie has no phone address book: "My contacts" means saved contacts plus everyone I chat with one-to-one.
     final people = <String>{for (final c in results[1]['contacts'] as List) c['id'] as String};
-    if (setting == 'everyone') {
-      if (!chat.ready || chat.loadFailed) await chat.loadConversations();
-      for (final c in chat.conversations.values) {
-        if (c.peerId != null) people.add(c.peerId!);
-      }
+    if (!chat.ready || chat.loadFailed) await chat.loadConversations();
+    for (final c in chat.conversations.values) {
+      if (c.peerId != null) people.add(c.peerId!);
     }
     return people.toList();
   }

@@ -8,6 +8,7 @@
 .env.*
 secrets
 data
+build
 tools
 coverage
 apps/mobile

@@ -4,43 +4,23 @@ import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.media.AudioAttributes
-import android.media.Ringtone
-import android.media.RingtoneManager
 import android.os.Build
 import android.util.Rational
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONObject
 
 class MainActivity : FlutterActivity() {
     private var pipEnabled = false
     private var openId: String? = null
-    private var ringtone: Ringtone? = null
-    private var ringtoneChannel: MethodChannel? = null
+    private var openAction = "open"
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
-        ringtoneChannel = MethodChannel(engine.dartExecutor.binaryMessenger, "talkie/ringtone")
-        ringtoneChannel?.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "start" -> {
-                    stopRingtone()
-                    runCatching {
-                        ringtone = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
-                        ringtone?.audioAttributes = AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
-                        if (Build.VERSION.SDK_INT >= 28) ringtone?.isLooping = true
-                        ringtone?.play()
-                    }
-                    result.success(null)
-                }
-                "stop" -> { stopRingtone(); result.success(null) }
-                else -> result.notImplemented()
-            }
-        }
-        openId = intent.getStringExtra("ongoingId")
+        readCallIntent(intent, false)
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, "talkie/ongoing")
         channel?.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -54,7 +34,8 @@ class MainActivity : FlutterActivity() {
                         is Number -> service.putExtra(key as String, value.toLong())
                     }
                     try {
-                        ContextCompat.startForegroundService(this, service)
+                        val current = OngoingCallService.current
+                        if (current == null) ContextCompat.startForegroundService(this, service) else current.update(service)
                         result.success(null)
                     } catch (e: RuntimeException) {
                         result.error("foreground_service", e.message, null)
@@ -62,19 +43,50 @@ class MainActivity : FlutterActivity() {
                 }
                 "stop" -> {
                     setPip(false)
+                    setCallWindow(false)
                     stopService(Intent(this, OngoingCallService::class.java))
                     result.success(null)
                 }
                 "background" -> { if (!enterPip()) moveTaskToBack(true); result.success(null) }
-                "takeOpen" -> { result.success(openId); openId = null }
+                "callWindow" -> { setCallWindow(call.arguments == true); result.success(null) }
+                "takeOpen" -> {
+                    result.success(openId?.let { mapOf("id" to it, "action" to openAction) })
+                    openId = null
+                }
                 else -> result.notImplemented()
             }
         }
     }
 
-    private fun stopRingtone() {
-        ringtone?.stop()
-        ringtone = null
+    private fun setCallWindow(show: Boolean) {
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(show)
+            setTurnScreenOn(show)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (show) window.addFlags(flags) else window.clearFlags(flags)
+        }
+    }
+
+    private fun readCallIntent(intent: Intent, emit: Boolean) {
+        val serviceId = intent.getStringExtra("ongoingId")?.takeIf {
+            OngoingCallService.current?.ownsOpenIntent(it, intent.getStringExtra("callToken")) == true
+        }
+        val payload = if (intent.action == "SELECT_NOTIFICATION") intent.getStringExtra("payload") else null
+        val pushId = payload?.let {
+            runCatching {
+                val item = JSONObject(it)
+                item.optString("callId").takeIf { id -> item.optString("type") == "call" && id.matches(Regex("[0-9]{1,20}")) }
+            }.getOrNull()
+        }
+        val id = serviceId ?: pushId?.let { "incoming:$it" } ?: return
+        openId = id
+        openAction = if (serviceId != null && intent.getStringExtra("callAction") == "answer") "answer" else "open"
+        if (emit && channel != null) {
+            channel?.invokeMethod(openAction, id)
+            openId = null
+        }
     }
 
     private fun canPip() = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -106,16 +118,10 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra("ongoingId")?.let { id ->
-            openId = id
-            channel?.invokeMethod("open", id)
-        }
+        readCallIntent(intent, true)
     }
 
     override fun cleanUpFlutterEngine(engine: FlutterEngine) {
-        stopRingtone()
-        ringtoneChannel?.setMethodCallHandler(null)
-        ringtoneChannel = null
         channel?.setMethodCallHandler(null)
         channel = null
         stopService(Intent(this, OngoingCallService::class.java))

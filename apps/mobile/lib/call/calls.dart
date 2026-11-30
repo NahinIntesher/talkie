@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -14,6 +13,20 @@ import '../core/push.dart';
 
 enum CallPhase { outgoing, connecting, active, reconnecting, ended }
 
+const callRingWindow = Duration(seconds: 45);
+
+Duration remainingCallRingTime(Json call) {
+  final created = DateTime.tryParse(call['createdAt'] as String? ?? '');
+  final elapsed = created == null ? Duration.zero : DateTime.now().difference(created);
+  return elapsed.isNegative ? callRingWindow : callRingWindow - elapsed;
+}
+
+/// When the ringing (or ringback) for [call] stops, in epoch milliseconds; 0 when unknown.
+int callRingDeadline(Json call) {
+  final created = DateTime.tryParse(call['createdAt'] as String? ?? '');
+  return created == null ? 0 : created.add(callRingWindow).millisecondsSinceEpoch;
+}
+
 /// One-to-one and group calls (a port of the web's lib/call/engine.ts). Media goes through LiveKit with
 /// end-to-end encryption: the call key is made on the caller's device and sealed for every invited device.
 class Calls extends ChangeNotifier {
@@ -23,8 +36,12 @@ class Calls extends ChangeNotifier {
     chat.on('call:ended', (d) => _ended(d['callId'] as String, d['outcome'] as String? ?? 'ended'));
     unawaited(checkIncoming());
     _incomingPoll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (api.coolingDown) return;
       if (incoming != null || (chat.appVisible && realtime.state.value != Connection.connected)) {
         unawaited(checkIncoming());
+      }
+      if (info?['id'] case final String id when phase == CallPhase.outgoing && realtime.state.value != Connection.connected) {
+        unawaited(_update(id));
       }
     });
     realtime.state.addListener(_connectionChanged);
@@ -43,7 +60,6 @@ class Calls extends ChangeNotifier {
   bool frontCamera = true;
   String? endReason;
   DateTime? startedAt;
-  static const _ringtone = MethodChannel('talkie/ringtone');
   Timer? _ringTimeout;
   Timer? _incomingPoll;
   bool _starting = false;
@@ -64,7 +80,7 @@ class Calls extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _stopRing();
+    _ringTimeout?.cancel();
     _incomingPoll?.cancel();
     realtime.state.removeListener(_connectionChanged);
     _listener?.dispose();
@@ -74,7 +90,9 @@ class Calls extends ChangeNotifier {
   }
 
   void _connectionChanged() {
-    if (realtime.state.value == Connection.connected) unawaited(checkIncoming());
+    if (realtime.state.value != Connection.connected) return;
+    unawaited(checkIncoming());
+    if (info?['id'] case final String id when phase == CallPhase.outgoing) unawaited(_update(id));
   }
 
   Future<void> checkIncoming() async {
@@ -83,12 +101,10 @@ class Calls extends ChangeNotifier {
     try {
       final r = await api.get('/meet/calls/incoming');
       if (_disposed || phase != null || _starting || _answering) return;
-      final calls = (r['calls'] as List).cast<Json>();
+      final calls = (r['calls'] as List).cast<Json>().where((call) => remainingCallRingTime(call) > Duration.zero).toList();
       if (calls.isNotEmpty && incoming?['id'] != calls.first['id']) _ring(calls.first);
       if (calls.isEmpty && incoming != null) {
-        incoming = null;
-        _stopRing();
-        _changed();
+        _clearIncoming();
       }
       if (calls.isEmpty) {
         final saved = (await api.get('/meet/calls/current'))['call'] as Json?;
@@ -104,17 +120,18 @@ class Calls extends ChangeNotifier {
     }
   }
 
-  void _startRing() {
-    if (!chat.appVisible) return;
+  void _watchRingDeadline(Json call, VoidCallback onTimeout) {
     _ringTimeout?.cancel();
-    unawaited(_ringtone.invokeMethod<void>('start').catchError((_) {}));
-    _ringTimeout = Timer(const Duration(seconds: 45), _stopRing);
+    _ringTimeout = Timer(remainingCallRingTime(call), onTimeout);
   }
 
-  void _stopRing() {
+  void _clearIncoming() {
+    final id = incoming?['id'] as String?;
+    if (id == null) return;
+    incoming = null;
     _ringTimeout?.cancel();
-    _ringTimeout = null;
-    unawaited(_ringtone.invokeMethod<void>('stop').catchError((_) {}));
+    unawaited(push.dismissIncomingCall(id).catchError((_) {}));
+    _changed();
   }
 
   Future<String> _keyFor(Json call) async {
@@ -146,7 +163,7 @@ class Calls extends ChangeNotifier {
     );
     _listener = r.createListener()
       ..on<ParticipantConnectedEvent>((_) {
-        _stopRing();
+        _ringTimeout?.cancel();
         if (phase != CallPhase.active) {
           phase = CallPhase.active;
           startedAt ??= DateTime.now();
@@ -202,14 +219,13 @@ class Calls extends ChangeNotifier {
       } catch (_) {}
       _changed();
     }());
-    if (r.remoteParticipants.isNotEmpty) _stopRing();
     return r;
   }
 
   String _friendly(Object error) {
     debugPrint('Talkie call failed: ${error is ApiError ? '${error.status} ${error.code}' : error.runtimeType}');
     if (error is ApiError && error.code == 'hosting_verification') {
-      return 'The server blocked this connection before the call could start. Try again on another network.';
+      return blockedMessage;
     }
     if (error is ApiError && error.status == 0) return 'Connection unavailable. Try calling again.';
     return error is ApiError ? error.message : 'The call could not connect.';
@@ -230,6 +246,7 @@ class Calls extends ChangeNotifier {
   Future<String?> start(String conversationId, bool video) async {
     if (inMeeting()) return 'Leave your meeting before starting a call.';
     if (phase != null) { showCall(false); return null; }
+    if (incoming != null) { showCall(false); return null; }
     if (_starting || _answering) return null;
     if (recoverable != null) return resume();
     final keys = chat.session.keys;
@@ -260,7 +277,7 @@ class Calls extends ChangeNotifier {
       micOn = true;
       camOn = video;
       speakerOn = video;
-      phase = CallPhase.outgoing;
+      phase = call['state'] == 'active' ? CallPhase.connecting : CallPhase.outgoing;
       endReason = null;
       startedAt = null;
       _changed();
@@ -269,6 +286,7 @@ class Calls extends ChangeNotifier {
         return null;
       }
       final joinedExisting = call['state'] == 'active';
+      if (!joinedExisting) _watchOutgoingDeadline(call);
       final connected = await _connect(grant, joinedExisting ? await _keyFor(call) : callKey, video);
       if (!await _keepConnected(connected, call['id'] as String)) return null;
       if (joinedExisting || connected.remoteParticipants.isNotEmpty) {
@@ -278,7 +296,8 @@ class Calls extends ChangeNotifier {
       _changed();
       return null;
     } catch (error) {
-      _stopRing();
+      _ringTimeout?.cancel();
+      if (_disposed || phase == CallPhase.ended) return null;
       final joined = info?['id'] as String?;
       info = null;
       phase = null;
@@ -331,6 +350,7 @@ class Calls extends ChangeNotifier {
       final connected = await _connect(r['grant'] as Json, key, false);
       if (await _keepConnected(connected, call['id'] as String)) {
         phase = startedAt != null || connected.remoteParticipants.isNotEmpty ? CallPhase.active : CallPhase.outgoing;
+        if (phase == CallPhase.outgoing) _watchOutgoingDeadline(call);
         _changed();
       }
       return null;
@@ -355,11 +375,23 @@ class Calls extends ChangeNotifier {
   }
 
   void _ring(Json call) {
+    if (remainingCallRingTime(call) <= Duration.zero) return;
+    if (incoming != null) _clearIncoming();
     chat.loadProfiles([call['initiatorId'] as String]);
     incoming = call;
-    if (chat.appVisible) unawaited(push.dismissIncomingCall(call['id'] as String).catchError((_) {}));
-    _startRing();
+    minimized = false;
+    _watchRingDeadline(call, _clearIncoming);
     _changed();
+  }
+
+  void _watchOutgoingDeadline(Json call) {
+    _watchRingDeadline(call, () {
+      unawaited(() async {
+        final id = call['id'] as String;
+        await _update(id);
+        if (!_disposed && phase == CallPhase.outgoing && info?['id'] == id) _finish('no_answer');
+      }());
+    });
   }
 
   Future<String?> accept(bool video) async {
@@ -367,9 +399,7 @@ class Calls extends ChangeNotifier {
     final call = incoming;
     if (call == null || _answering || _starting || phase != null) return null;
     _answering = true;
-    _stopRing();
-    incoming = null;
-    _changed();
+    _clearIncoming();
     try {
       if (!await _permissions(video)) {
         await decline(call);
@@ -415,9 +445,7 @@ class Calls extends ChangeNotifier {
 
   Future<void> decline([Json? call]) async {
     final target = call ?? incoming;
-    _stopRing();
-    incoming = null;
-    _changed();
+    if (incoming?['id'] == target?['id']) _clearIncoming();
     if (target != null) await api.post('/meet/calls/${target['id']}/decline').catchError((_) => null);
   }
 
@@ -470,7 +498,7 @@ class Calls extends ChangeNotifier {
   }
 
   void _finish(String reason) {
-    _stopRing();
+    _ringTimeout?.cancel();
     _listener?.dispose();
     _listener = null;
     final r = room;
@@ -507,6 +535,15 @@ class Calls extends ChangeNotifier {
       final r = await api.get('/meet/calls/$callId');
       if (_disposed || info?['id'] != callId || phase == CallPhase.ended) return;
       info = r['call'] as Json;
+      if (phase == CallPhase.outgoing && info!['state'] != 'ringing') {
+        _ringTimeout?.cancel();
+        if (info!['state'] == 'active') {
+          phase = CallPhase.connecting;
+        } else {
+          _finish(info!['state'] as String);
+          return;
+        }
+      }
       chat.loadProfiles(((info!['participants'] as List).cast<Json>()).map((p) => p['userId'] as String));
       _changed();
     } catch (_) {}
@@ -516,9 +553,7 @@ class Calls extends ChangeNotifier {
     unawaited(push.dismissIncomingCall(callId).catchError((_) {}));
     if (recoverable?['id'] == callId) { recoverable = null; _changed(); }
     if (incoming?['id'] == callId) {
-      _stopRing();
-      incoming = null;
-      _changed();
+      _clearIncoming();
     }
     if (info?['id'] == callId && phase != CallPhase.ended) _finish(outcome);
   }

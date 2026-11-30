@@ -416,11 +416,39 @@ export async function sendText(conversationId: string, text: string, replyToId?:
   await sendMessage(conversationId, 'text', { v: 1, text }, { replyToId, local });
 }
 
-export async function forwardText(conversationId: string, message: ChatMessage) {
-  const text = message.body?.text;
-  if (!text) return;
-  await sendMessage(conversationId, 'text', { v: 1, text }, { forwardedCount: Math.min(255, message.forwardedCount + 1) });
+const FORWARDABLE = new Set(['text', 'image', 'video', 'document', 'audio', 'voice', 'sticker', 'location', 'contact']);
+
+/** Whether a message can be forwarded (opened here, not a poll, call or system event). */
+export function canForward(message: ChatMessage): boolean {
+  return !message.deletedAt && !message.local && !!message.body && FORWARDABLE.has(message.kind);
 }
+
+/**
+ * Forwards text or media. Files are copied on the server (still encrypted) so the forward keeps working if the
+ * original is deleted; the file keys travel inside the new encrypted message.
+ */
+export async function forwardMessage(conversationId: string, message: ChatMessage) {
+  if (!canForward(message)) return;
+  const { replyTo: _reply, ...body } = message.body as e2ee.MessageBody & { replyTo?: unknown };
+  const attachments = (Array.isArray(body.attachments) ? body.attachments : []) as Array<{ mediaId: string } & Record<string, unknown>>;
+  const forwardedCount = Math.min(255, message.forwardedCount + 1);
+  const kind = message.kind as Exclude<MessageKind, 'system' | 'call'>;
+  if (!attachments.length) return sendMessage(conversationId, kind, body, { forwardedCount });
+  await sendMessage(conversationId, kind, body, {
+    forwardedCount,
+    prepare: async () => {
+      const copies = [];
+      for (const attachment of attachments) {
+        const { mediaId } = await retryTemporary(() => api<{ mediaId: string }>(`/media/files/${attachment.mediaId}/forward`, { method: 'POST', body: {} }));
+        copies.push({ ...attachment, mediaId });
+      }
+      return { body: { attachments: copies }, mediaIds: copies.map((copy) => copy.mediaId) };
+    },
+  });
+}
+
+/** @deprecated Use forwardMessage. */
+export const forwardText = forwardMessage;
 
 /** Photos, videos, documents and voice notes: encrypted on this device, uploaded, then sent. */
 export async function sendFile(

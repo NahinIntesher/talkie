@@ -80,7 +80,7 @@ export async function api<T>(path: string, options: RequestOptions = {}, retried
   const isHtml = response.headers.get('content-type')?.includes('text/html');
   if ((response.status === 403 && /^\s*\{\s*"message"\s*:\s*"Access denied by Imunify360 bot-protection\./.test(text)) ||
       (isHtml && text.includes('Please wait while your request is being verified'))) {
-    throw new ApiError(response.status, 'hosting_verification', 'Hosting verification blocked this request. Please try again later.');
+    throw new ApiError(response.status, 'hosting_verification', 'Talkie can’t be reached from this network right now. Try again in a moment, or switch to mobile data.');
   }
   let data: unknown;
   try {

@@ -78,11 +78,10 @@ async function audience(): Promise<string[]> {
     api<{ contacts: Array<{ id: string }> }>('/users/me/contacts'),
   ]);
   if (privacy.status === 'nobody') return [];
+  // Talkie has no phone address book: "My contacts" means saved contacts plus everyone I chat with one-to-one.
   const people = new Set(contacts.map((c) => c.id));
-  if (privacy.status === 'everyone') {
-    if (!useChat.getState().ready) await loadConversations();
-    for (const conversation of Object.values(useChat.getState().conversations)) if (conversation.peerId) people.add(conversation.peerId);
-  }
+  if (!useChat.getState().ready) await loadConversations();
+  for (const conversation of Object.values(useChat.getState().conversations)) if (conversation.peerId) people.add(conversation.peerId);
   return [...people];
 }
 

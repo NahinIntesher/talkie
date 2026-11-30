@@ -16,6 +16,7 @@ import '../status/status_screen.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'backup_pin.dart';
 import 'chats.dart';
 import 'settings.dart';
 import 'thread.dart';
@@ -53,6 +54,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _openFromPush();
       unawaited(_openFromBubble());
       push.register(openChat: () => chat.activeId);
+      Timer(const Duration(seconds: 3), () {
+        if (mounted) unawaited(offerChatBackup(context));
+      });
     });
     callHook = (context, conversation, video) async {
       final error = await context.read<Calls>().start(conversation.id, video);

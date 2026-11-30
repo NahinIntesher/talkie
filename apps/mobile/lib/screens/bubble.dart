@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../call/calls.dart';
 import '../chat/chat.dart';
 import '../chat/models.dart';
 import '../core/prefs.dart';
@@ -36,12 +37,7 @@ class _MessageBubbleState extends State<MessageBubble> {
     final m = widget.message;
     final t = prefs.t;
     final mine = m.senderId == chat.me;
-    if (!m.deleted && m.kind == 'call') {
-      return Padding(
-        padding: EdgeInsets.only(left: mine ? 0 : 32),
-        child: _CallHistoryCard(message: m, mine: mine, onLongPress: widget.onLongPress),
-      );
-    }
+    final callEntry = !m.deleted && m.kind == 'call';
     final media = m.kind == 'image' || m.kind == 'video';
     final fg = mine ? p.bubbleOutText : p.text;
     final meta = mine ? p.bubbleOutText.withValues(alpha: 0.75) : p.subtle;
@@ -88,7 +84,7 @@ class _MessageBubbleState extends State<MessageBubble> {
     final reply = m.replyToId != null && !m.deleted ? _ReplyQuote(conversationId: m.conversationId, messageId: m.replyToId!, mine: mine) : null;
     final progress = chat.uploads[m.id];
 
-    final bubble = Container(
+    final bubble = callEntry ? _CallHistoryCard(message: m, mine: mine) : Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
       padding: media && (m.text ?? '').isEmpty ? const EdgeInsets.all(4) : EdgeInsets.fromLTRB(media ? 4 : 13, media ? 4 : 8, media ? 4 : 13, 7),
       decoration: BoxDecoration(
@@ -109,7 +105,7 @@ class _MessageBubbleState extends State<MessageBubble> {
         content,
         if (m.unreadable == 'not_for_this_device')
           TextButton(
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen())),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen(historyFirst: true))),
             child: Text(t('চ্যাট ইতিহাস ফিরিয়ে আনুন', 'Restore chat history')),
           ),
         if (progress != null) Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: p.bubbleOutText, backgroundColor: p.bubbleOutText.withValues(alpha: 0.16))),
@@ -119,7 +115,7 @@ class _MessageBubbleState extends State<MessageBubble> {
 
     return GestureDetector(
       onLongPress: widget.onLongPress,
-      onHorizontalDragUpdate: m.deleted || m.local != null ? null : (d) => setState(() => drag = (drag + d.delta.dx).clamp(0, 80)),
+      onHorizontalDragUpdate: m.deleted || m.local != null || callEntry ? null : (d) => setState(() => drag = (drag + d.delta.dx).clamp(0, 80)),
       onHorizontalDragEnd: (_) {
         if (drag > 56) widget.onReply();
         setState(() => drag = 0);
@@ -168,12 +164,12 @@ class _MessageBubbleState extends State<MessageBubble> {
   }
 }
 
+/// A call in the chat, laid out like a message (same side, same avatar column). Tap to call back.
 class _CallHistoryCard extends StatelessWidget {
-  const _CallHistoryCard({required this.message, required this.mine, required this.onLongPress});
+  const _CallHistoryCard({required this.message, required this.mine});
 
   final ChatMessage message;
   final bool mine;
-  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -185,26 +181,50 @@ class _CallHistoryCard extends StatelessWidget {
     final outcome = call?['outcome'];
     final missed = const {'missed', 'busy', 'cancelled', 'declined'}.contains(outcome);
     final seconds = (call?['durationSeconds'] as num?)?.toInt() ?? 0;
-    final length = digits('${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}', prefs);
-    final status = missed
-        ? (mine ? t('ধরা হয়নি', 'No answer') : t('মিসড কল', 'Missed call'))
-        : (mine ? t('আউটগোয়িং', 'Outgoing') : t('ইনকামিং', 'Incoming'));
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Align(
-        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-        child: GestureDetector(
-          onLongPress: onLongPress,
-          child: Container(
-            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(color: p.surface, border: Border.all(color: p.border), borderRadius: BorderRadius.circular(16)),
+    final length = digits(seconds >= 3600
+        ? '${seconds ~/ 3600}:${(seconds % 3600 ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}'
+        : '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}', prefs);
+    final title = missed
+        ? (mine
+            ? (video ? t('ভিডিও কল · ধরা হয়নি', 'Video call · No answer') : t('ভয়েস কল · ধরা হয়নি', 'Voice call · No answer'))
+            : (video ? t('মিসড ভিডিও কল', 'Missed video call') : t('মিসড ভয়েস কল', 'Missed voice call')))
+        : (video ? t('ভিডিও কল', 'Video call') : t('ভয়েস কল', 'Voice call'));
+    final fg = mine ? p.bubbleOutText : p.text;
+    final meta = mine ? p.bubbleOutText.withValues(alpha: 0.75) : p.subtle;
+    final accent = missed ? p.danger : (mine ? p.bubbleOutText : p.brand);
+    return Material(
+      color: Colors.transparent,
+      child: Ink(
+        decoration: BoxDecoration(
+          color: mine ? null : p.surface,
+          gradient: mine ? LinearGradient(colors: [p.bubbleOut, Color.lerp(p.bubbleOut, Colors.black, 0.06)!], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 6, offset: const Offset(0, 2))],
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: () async {
+            final error = await context.read<Calls>().start(message.conversationId, video);
+            if (error != null && context.mounted) showMessage(context, error, error: true);
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 9, 14, 8),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              CircleAvatar(backgroundColor: missed ? p.danger.withValues(alpha: 0.12) : p.brandSoft, child: Icon(video ? LucideIcons.video : LucideIcons.phone, size: 18, color: missed ? p.danger : p.brand)),
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: accent.withValues(alpha: mine ? 0.18 : 0.12)),
+                child: Icon(
+                  missed ? (video ? LucideIcons.videoOff : LucideIcons.phoneMissed) : (video ? LucideIcons.video : (mine ? LucideIcons.phoneOutgoing : LucideIcons.phoneIncoming)),
+                  size: 18,
+                  color: accent,
+                ),
+              ),
               const SizedBox(width: 10),
               Flexible(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(video ? t('ভিডিও কল', 'Video call') : t('অডিও কল', 'Voice call'), style: const TextStyle(fontWeight: FontWeight.w800)),
-                Text('$status${seconds > 0 ? ' · $length' : ''} · ${clock(message.time, prefs)}', style: TextStyle(fontSize: 12, color: p.muted)),
+                Text(title, style: TextStyle(fontWeight: FontWeight.w800, color: fg)),
+                const SizedBox(height: 2),
+                Text('${clock(message.time, prefs)}${seconds > 0 ? ' · $length' : ''}', style: TextStyle(fontSize: 12, color: meta, fontWeight: FontWeight.w600)),
               ])),
             ]),
           ),

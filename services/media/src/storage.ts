@@ -1,10 +1,11 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
+  CopyObjectCommand,
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
@@ -23,6 +24,8 @@ export interface Storage {
   /** A byte range (inclusive) or the whole object. */
   read(key: string, range?: { start: number; end: number }): Promise<Readable>;
   remove(key: string): Promise<void>;
+  /** A server-side copy of a finished object (forwarding keeps each message's file independent). */
+  copy(from: string, to: string): Promise<void>;
 }
 
 /** Local disk: for development and single-server installs. Keep the folder on persistent storage and in backups. */
@@ -62,6 +65,10 @@ export function diskStorage(root: string): Storage {
     async remove(key) {
       await rm(path(key), { force: true });
     },
+    async copy(from, to) {
+      await mkdir(dirname(path(to)), { recursive: true });
+      await copyFile(path(from), path(to));
+    },
   };
 }
 
@@ -98,6 +105,9 @@ export function s3Storage(options: { endpoint?: string; region: string; bucket: 
     },
     async remove(key) {
       await client.send(new DeleteObjectCommand({ Bucket, Key: key }));
+    },
+    async copy(from, to) {
+      await client.send(new CopyObjectCommand({ Bucket, Key: to, CopySource: `${Bucket}/${encodeURI(from)}` }));
     },
   };
 }
