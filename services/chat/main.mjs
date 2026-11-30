@@ -2080,7 +2080,7 @@ function registerMessageRoutes(app, ctx2) {
 }
 
 // services/chat/src/history.ts
-import { createPublicKey, diffieHellman, generateKeyPairSync } from "node:crypto";
+import { createHmac as createHmac2, createPublicKey, diffieHellman, generateKeyPairSync, timingSafeEqual as timingSafeEqual3 } from "node:crypto";
 import { z as z6 } from "zod";
 var BATCH_SIZE = 100;
 var target = z6.object({ deviceId: id, identityKey: publicKey });
@@ -2102,7 +2102,7 @@ var ELIGIBLE = `FROM message_keys source
     AND m.id >= cm.cleared_before_message_id AND m.created_at >= cm.joined_at
     AND (cm.left_at IS NULL OR m.created_at <= cm.left_at)
     AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.user_id = cm.user_id AND h.message_id = m.id)`;
-function registerHistoryRoutes(app, { db: db2, devices, guards: guards2, ids: ids2, relay: relay2 }) {
+function registerHistoryRoutes(app, { db: db2, devices, guards: guards2, ids: ids2, relay: relay2, env: env2 }) {
   const auth = { preHandler: guards2.requireAuth };
   const backupFor = (userId) => db2.one("SELECT recipient_id AS deviceId, identity_key AS identityKey FROM history_backups WHERE user_id = ?", [userId]);
   const validationKey = generateKeyPairSync("x25519").privateKey;
@@ -2127,6 +2127,9 @@ function registerHistoryRoutes(app, { db: db2, devices, guards: guards2, ids: id
     const me = caller(request);
     const { identityKey } = z6.object({ identityKey: publicKey }).parse(request.body);
     await requireTrustedDevice(me);
+    return { backup: await registerBackup(me, identityKey) };
+  });
+  const registerBackup = async (me, identityKey) => {
     try {
       const bytes = Buffer.from(identityKey, "base64url");
       if (bytes.toString("base64url") !== identityKey) throw new Error();
@@ -2141,7 +2144,62 @@ function registerHistoryRoutes(app, { db: db2, devices, guards: guards2, ids: id
     );
     const backup = await backupFor(me.userId);
     if (backup?.identityKey !== identityKey) fail("conflict", "This account already has a recovery key. Use the key you saved.");
+    return backup;
+  };
+  const pepper = env2.HISTORY_PIN_PEPPER ?? `pin:${process.env.OTP_PEPPER || env2.INTERNAL_TOKEN}`;
+  const MAX_PIN_ATTEMPTS = 10;
+  const b64key = z6.string().regex(/^[A-Za-z0-9_-]{43}$/);
+  const verifierOf = (authKey) => createHmac2("sha256", pepper).update(`verifier:${authKey}`).digest();
+  const serverKeyFor = (userId, salt) => createHmac2("sha256", pepper).update(`wrap:${userId}:${salt}`).digest("base64url");
+  const pinFor = (userId) => db2.one("SELECT salt, verifier, wrapped, attempts FROM history_pins WHERE user_id = ?", [userId]);
+  app.get("/chat/history/pin", auth, async (request) => {
+    const me = caller(request);
+    const pin = await pinFor(me.userId);
+    const owned = await devices.forUsers([me.userId], true);
+    const oldest = owned.reduce((id2, d) => !id2 || BigInt(d.deviceId) < BigInt(id2) ? d.deviceId : id2, void 0);
+    return {
+      pin: pin ? { salt: pin.salt, attemptsLeft: MAX_PIN_ATTEMPTS - pin.attempts } : null,
+      canManage: oldest === me.deviceId
+    };
+  });
+  app.post("/chat/history/pin/prepare", auth, async (request) => {
+    const me = caller(request);
+    const { salt } = z6.object({ salt: z6.string().regex(/^[A-Za-z0-9_-]{22}$/) }).parse(request.body);
+    await requireTrustedDevice(me);
+    if ((await pinFor(me.userId))?.salt === salt) fail("conflict", "Choose a new PIN.");
+    return { serverKey: serverKeyFor(me.userId, salt) };
+  });
+  app.put("/chat/history/pin", auth, async (request) => {
+    const me = caller(request);
+    const input = z6.object({
+      salt: z6.string().regex(/^[A-Za-z0-9_-]{22}$/),
+      authKey: b64key,
+      wrapped: z6.string().regex(/^[A-Za-z0-9_-]{80,200}$/),
+      identityKey: publicKey
+    }).parse(request.body);
+    await requireTrustedDevice(me);
+    const backup = await registerBackup(me, input.identityKey);
+    await db2.run(
+      `INSERT INTO history_pins (user_id, salt, verifier, wrapped, attempts) VALUES (?, ?, ?, ?, 0)
+       ON DUPLICATE KEY UPDATE salt = VALUES(salt), verifier = VALUES(verifier), wrapped = VALUES(wrapped), attempts = 0`,
+      [me.userId, input.salt, verifierOf(input.authKey), input.wrapped]
+    );
     return { backup };
+  });
+  app.post("/chat/history/pin/unlock", { ...auth, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request) => {
+    const me = caller(request);
+    const { authKey } = z6.object({ authKey: b64key }).parse(request.body);
+    const pin = await pinFor(me.userId);
+    if (!pin) return fail("not_found", "No backup PIN is set for this account.");
+    if (pin.attempts >= MAX_PIN_ATTEMPTS) return fail("forbidden", "Too many wrong PINs. Restore from an older device instead.");
+    if (!timingSafeEqual3(Buffer.from(pin.verifier), verifierOf(authKey))) {
+      const left = MAX_PIN_ATTEMPTS - pin.attempts - 1;
+      if (left <= 0) await db2.run("DELETE FROM history_pins WHERE user_id = ?", [me.userId]);
+      else await db2.run("UPDATE history_pins SET attempts = attempts + 1 WHERE user_id = ?", [me.userId]);
+      return fail("bad_request", left <= 0 ? "Too many wrong PINs. Restore from an older device instead." : "Wrong PIN.", { attemptsLeft: Math.max(0, left) });
+    }
+    if (pin.attempts) await db2.run("UPDATE history_pins SET attempts = 0 WHERE user_id = ?", [me.userId]);
+    return { wrapped: pin.wrapped, serverKey: serverKeyFor(me.userId, pin.salt) };
   });
   app.delete("/chat/history/backup/:id", auth, async (request) => {
     const me = caller(request);
@@ -2149,7 +2207,10 @@ function registerHistoryRoutes(app, { db: db2, devices, guards: guards2, ids: id
     await requireTrustedDevice(me);
     await db2.tx(async (tx) => {
       const removed = await tx.run("DELETE FROM history_backups WHERE user_id = ? AND recipient_id = ?", [me.userId, params.id]);
-      if (removed.affectedRows) await tx.run("DELETE FROM message_keys WHERE device_id = ?", [params.id]);
+      if (removed.affectedRows) {
+        await tx.run("DELETE FROM message_keys WHERE device_id = ?", [params.id]);
+        await tx.run("DELETE FROM history_pins WHERE user_id = ?", [me.userId]);
+      }
     });
     return { ok: true };
   });
@@ -2332,7 +2393,9 @@ var env = loadConfig({
   USERS_URL: z8.url().default("http://127.0.0.1:4102"),
   AUTH_URL: z8.url().default("http://127.0.0.1:4101"),
   MEDIA_PUBLIC_URL: z8.string().default("/api/media"),
-  MEDIA_URL: z8.url().default("http://127.0.0.1:4105")
+  MEDIA_URL: z8.url().default("http://127.0.0.1:4105"),
+  /** Secret mixed into chat-backup PIN verifiers (falls back to OTP_PEPPER). Changing it invalidates every PIN. */
+  HISTORY_PIN_PEPPER: z8.string().min(32).optional()
 });
 var db = connectDatabase(env, env.DB_NAME);
 var service = await createService({ name: "chat", env, ready: () => db.ping(), rateLimitPerMinute: 600, bodyLimit: 4 * 1024 * 1024 });

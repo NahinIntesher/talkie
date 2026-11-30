@@ -930,11 +930,12 @@ var breakoutPlan = z2.object({
 
 // services/media/src/storage.ts
 import { createReadStream } from "node:fs";
-import { mkdir, open, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve as resolve2 } from "node:path";
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
+  CopyObjectCommand,
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
@@ -977,6 +978,10 @@ function diskStorage(root) {
     },
     async remove(key) {
       await rm(path(key), { force: true });
+    },
+    async copy(from, to) {
+      await mkdir(dirname(path(to)), { recursive: true });
+      await copyFile(path(from), path(to));
     }
   };
 }
@@ -1013,6 +1018,9 @@ function s3Storage(options) {
     },
     async remove(key) {
       await client.send(new DeleteObjectCommand({ Bucket, Key: key }));
+    },
+    async copy(from, to) {
+      await client.send(new CopyObjectCommand({ Bucket, Key: to, CopySource: `${Bucket}/${encodeURI(from)}` }));
     }
   };
 }
@@ -1164,6 +1172,31 @@ app.get("/media/files/:id", { preHandler: guards.requireAuth, config: { rateLimi
   }
   reply.header("content-length", size);
   return reply.send(await storage.read(row.storage_key));
+});
+app.post("/media/files/:id/forward", { preHandler: guards.requireAuth, config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (request, reply) => {
+  const me = caller(request);
+  const { id: id2 } = z3.object({ id }).parse(request.params);
+  const row = await load(id2);
+  if (row.status !== "ready" || !["message", "status"].includes(row.purpose)) fail("not_found", "File not found.");
+  const size = Number(row.byte_size);
+  const usage = await db.one(
+    "SELECT SUM(byte_size) AS bytes_used FROM media_objects WHERE owner_id = ? AND status = 'ready' AND purpose IN ('message','status')",
+    [me.userId]
+  );
+  if (Number(usage?.bytes_used ?? 0) + size > env.USER_QUOTA_BYTES) fail("forbidden", "Your Talkie storage is full. Delete large chats to free space.");
+  const copyId = ids.next();
+  const key = joinKey("message", me.userId.slice(-4), `${copyId}-${randomBytes2(9).toString("base64url")}`);
+  await storage.copy(row.storage_key, key);
+  await db.tx(async (tx) => {
+    await tx.run(
+      "INSERT INTO media_objects (id, owner_id, purpose, storage_key, content_type, byte_size, encrypted, status, completed_at) VALUES (?, ?, 'message', ?, ?, ?, 1, 'ready', CURRENT_TIMESTAMP(3))",
+      [copyId, me.userId, key, row.content_type, size]
+    );
+    await writeOutbox(tx, { id: ids.next(), type: "media.ready", key: me.userId, payload: { mediaId: copyId, ownerId: me.userId, purpose: "message", byteSize: size } });
+  });
+  relay.kick();
+  reply.status(201);
+  return { mediaId: copyId };
 });
 app.get("/media/avatars/:id", { config: { rateLimit: { max: 3e3, timeWindow: "1 minute" } } }, async (request, reply) => {
   const { id: id2 } = z3.object({ id }).parse(request.params);
