@@ -5,12 +5,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioManager
-import android.media.Ringtone
+import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.net.Uri
@@ -18,34 +19,48 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.ServiceCompat
 import java.util.UUID
 
+/**
+ * The one owner of a call's notification and sound, for the whole life of the call.
+ *
+ * An incoming call is started here straight from the push (before Flutter runs), and later updates from the app
+ * for the same call change nothing that is already right: the ringtone is started once and plays on through
+ * opening the app, locking and unlocking, or the app being swiped away, like WhatsApp's ringing.
+ */
 class OngoingCallService : Service() {
     private var sessionId: String? = null
     private val intentToken = UUID.randomUUID().toString()
     private var activeTypes = 0
+    private var shown: String? = null
     private var sound: String? = null
+    private var silenced: String? = null
     private var ringUntil = 0L
-    private var ringtone: Ringtone? = null
+    private var player: MediaPlayer? = null
+    private var vibrating = false
     private var ringback: ToneGenerator? = null
-    private val audio = Handler(Looper.getMainLooper())
-    private val repeatSound = object : Runnable {
+    private val handler = Handler(Looper.getMainLooper())
+    private val ringbackLoop = object : Runnable {
         override fun run() {
             val remaining = ringUntil - System.currentTimeMillis()
-            if (remaining <= 0) {
-                stopSound()
-                return
-            }
-            runCatching {
-                if (sound == "incoming" && ringtone?.isPlaying == false) ringtone?.play()
-                if (sound == "outgoing") ringback?.startTone(ToneGenerator.TONE_SUP_RINGTONE, minOf(remaining, 1_800L).toInt())
-            }
-            audio.postDelayed(this, minOf(remaining, if (sound == "outgoing") 5_000L else 500L))
+            if (remaining <= 0 || sound != "outgoing") return
+            runCatching { ringback?.startTone(ToneGenerator.TONE_SUP_RINGTONE, minOf(remaining, 1_800L).toInt()) }
+            handler.postDelayed(this, minOf(remaining, 5_000L))
         }
     }
+    private val ringTimeout = Runnable {
+        stopSound()
+        // Nobody answered: an unanswered incoming call leaves nothing behind (the missed-call notice comes by push).
+        if (sessionId?.startsWith("incoming:") == true) finish()
+    }
+
+    val incomingId: String? get() = sessionId?.takeIf { it.startsWith("incoming:") }
 
     override fun onCreate() {
         super.onCreate()
@@ -55,63 +70,92 @@ class OngoingCallService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val id = intent?.getStringExtra("id") ?: return START_NOT_STICKY
-        if (intent.action == "end" || intent.action == "mute" || intent.action == "decline") {
-            if (id == sessionId) {
-                val channel = MainActivity.channel
-                if (channel != null) channel.invokeMethod(intent.action!!, id) else stopSelf()
-            }
+        val id = intent?.getStringExtra("id")
+        if (id == null) {
+            if (sessionId == null) stopSelf()
             return START_NOT_STICKY
         }
-        update(intent)
+        when (intent.action) {
+            "end", "mute" -> {
+                if (id == sessionId) MainActivity.channel?.invokeMethod(intent.action!!, id) ?: run { if (intent.action == "end") finish() }
+            }
+            "decline" -> if (id == sessionId) {
+                // Quiet at once; the app tells the server now, or on its next start if it is not running.
+                silenced = id
+                stopSound()
+                val channel = MainActivity.channel
+                if (channel != null) channel.invokeMethod("decline", id) else {
+                    rememberDeclined(this, id.removePrefix("incoming:"))
+                    finish()
+                }
+            }
+            // The caller hung up or someone answered elsewhere (from the push handler).
+            "cancel" -> if (id == sessionId) finish()
+            else -> update(intent)
+        }
         return START_NOT_STICKY
     }
 
     fun update(intent: Intent) {
         val id = intent.getStringExtra("id") ?: return
-        if (id != sessionId) stopSound()
+        val incoming = intent.getBooleanExtra("incoming", false)
+        if (id != sessionId) {
+            stopSound()
+            shown = null
+        }
         sessionId = id
         val manager = getSystemService(NotificationManager::class.java)
-        val channelId = "ongoing_calls"
-        val incoming = intent.getBooleanExtra("incoming", false)
+        val channelId = if (incoming) "incoming_call_screen" else "ongoing_calls"
         if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(NotificationChannel(channelId, intent.getStringExtra("channel"), NotificationManager.IMPORTANCE_HIGH).apply {
+            val name = intent.getStringExtra("channel") ?: "Calls"
+            manager.createNotificationChannel(NotificationChannel(channelId, name, NotificationManager.IMPORTANCE_HIGH).apply {
+                // The service plays the ringtone itself, so the notification stays silent.
                 setSound(null, null)
                 enableVibration(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             })
         }
+        val title = intent.getStringExtra("title") ?: "Talkie"
+        val status = intent.getStringExtra("status")
+        val video = intent.getBooleanExtra("video", false)
+        val since = intent.getLongExtra("since", 0)
+        val mediaActive = intent.getBooleanExtra("mediaActive", false)
+        val muteLabel = intent.getStringExtra("muteLabel")
+        val signature = listOf(id, title, status, video, since, mediaActive, muteLabel, intent.getBooleanExtra("camera", false)).joinToString("|")
+
         val immutable = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        fun open(action: String): PendingIntent {
+        fun open(action: String, code: Int): PendingIntent {
             val activity = Intent(this, MainActivity::class.java)
                 .setData(Uri.Builder().scheme("talkie").authority("ongoing").appendPath(id).appendPath(action).build())
                 .putExtra("ongoingId", id).putExtra("callAction", action).putExtra("callToken", intentToken)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            return PendingIntent.getActivity(this, 713, activity, immutable)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            return PendingIntent.getActivity(this, code, activity, immutable)
         }
         fun action(name: String): PendingIntent {
             val command = Intent(this, OngoingCallService::class.java).setAction(name)
                 .setData(Uri.Builder().scheme("talkie").authority("ongoing").appendPath(id).appendPath(name).build()).putExtra("id", id)
             return PendingIntent.getService(this, 0, command, immutable)
         }
-        val person = Person.Builder().setName(intent.getStringExtra("title") ?: "Talkie").build()
-        val since = intent.getLongExtra("since", 0)
-        val video = intent.getBooleanExtra("video", false)
-        val style = if (incoming) NotificationCompat.CallStyle.forIncomingCall(person, action("decline"), open("answer"))
+        val person = Person.Builder().setName(title).setImportant(true).build()
+        val style = if (incoming) NotificationCompat.CallStyle.forIncomingCall(person, action("decline"), open("answer", 714))
             else NotificationCompat.CallStyle.forOngoingCall(person, action("end"))
         val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_stat_talkie)
             .setStyle(style.setIsVideo(video))
-            .setContentTitle(person.name).setContentText(intent.getStringExtra("status"))
-            .setContentIntent(open("open"))
+            .setContentTitle(title).setContentText(status)
+            .setContentIntent(open("open", 713))
             .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
-            .setCategory(NotificationCompat.CATEGORY_CALL).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(if (incoming) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
             .setWhen(since).setUsesChronometer(since > 0).setShowWhen(since > 0)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (intent.getBooleanExtra("mediaActive", false)) builder.addAction(0, intent.getStringExtra("muteLabel"), action("mute"))
+        // Over the lock screen and while the phone is idle, Android opens the call screen itself.
+        if (incoming) builder.setFullScreenIntent(open("open", 715), true)
+        if (mediaActive && muteLabel != null) builder.addAction(0, muteLabel, action("mute"))
         val notification = builder.build()
         var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-        if (Build.VERSION.SDK_INT >= 30 && intent.getBooleanExtra("mediaActive", false)) {
+        if (Build.VERSION.SDK_INT >= 30 && mediaActive) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
                 types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             if (intent.getBooleanExtra("camera", false) && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -119,23 +163,45 @@ class OngoingCallService : Service() {
         }
         try {
             if (types != activeTypes) {
-                ServiceCompat.startForeground(this, 411, notification, types)
+                ServiceCompat.startForeground(this, NOTICE, notification, types)
                 activeTypes = types
-            } else manager.notify(411, notification)
-            if (incoming) cancelPushRingtone(manager, id.removePrefix("incoming:"))
-            updateSound(intent.getStringExtra("tone"), intent.getLongExtra("ringUntil", 0), intent.getBooleanExtra("audible", true))
+                shown = signature
+            } else if (signature != shown) {
+                manager.notify(NOTICE, notification)
+                shown = signature
+            }
         } catch (_: SecurityException) {
             // An activity can leave the foreground while a permission dialog is closing.
-            if (activeTypes == 0) stopSelf() else {
-                manager.notify(411, notification)
-                updateSound(intent.getStringExtra("tone"), intent.getLongExtra("ringUntil", 0), intent.getBooleanExtra("audible", true))
-            }
+            if (activeTypes == 0) { stopSelf(); return }
+            manager.notify(NOTICE, notification)
+            shown = signature
+        } catch (_: RuntimeException) {
+            // Not allowed to run in the foreground from here.
+            if (activeTypes == 0) { stopSelf(); return }
         }
+        if (incoming) cancelPushNotice(manager, id.removePrefix("incoming:"))
+        updateSound(intent.getStringExtra("tone"), intent.getLongExtra("ringUntil", 0), intent.getBooleanExtra("audible", true))
+    }
+
+    /** Answer was tapped: quiet at once, while the app connects the call. */
+    fun silence() {
+        silenced = sessionId
+        stopSound()
     }
 
     fun ownsOpenIntent(id: String, token: String?): Boolean = id == sessionId && token == intentToken
 
-    private fun cancelPushRingtone(manager: NotificationManager, id: String) {
+    /** Stops whatever is showing and ends the service. */
+    fun finish() {
+        stopSound()
+        sessionId = null
+        shown = null
+        activeTypes = 0
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun cancelPushNotice(manager: NotificationManager, id: String) {
         val noticeId = id.fold(19) { hash, char -> (31 * hash + char.code) and 0x7fffffff }
         manager.cancel(id, noticeId)
     }
@@ -145,34 +211,76 @@ class OngoingCallService : Service() {
             stopSound()
             return
         }
+        handler.removeCallbacks(ringTimeout)
+        handler.postDelayed(ringTimeout, until - System.currentTimeMillis())
         ringUntil = until
+        if (next == "incoming" && silenced == sessionId) return
+        // Already playing this sound: leave it alone, never restart it.
         if (next == sound) return
         stopSound()
         sound = next
-        runCatching {
-            if (next == "outgoing") {
-                ringback = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 65)
-            } else {
-                val manager = getSystemService(AudioManager::class.java)
-                val filter = getSystemService(NotificationManager::class.java).currentInterruptionFilter
-                if (manager.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
-                    filter != NotificationManager.INTERRUPTION_FILTER_NONE && filter != NotificationManager.INTERRUPTION_FILTER_ALARMS) {
-                    ringtone = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
-                    ringtone?.audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
-                    if (Build.VERSION.SDK_INT >= 28) ringtone?.isLooping = true
-                }
-            }
+        if (next == "outgoing") {
+            runCatching { ringback = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 65) }
+            ringbackLoop.run()
+            return
         }
-        repeatSound.run()
+        val audio = getSystemService(AudioManager::class.java)
+        val filter = getSystemService(NotificationManager::class.java).currentInterruptionFilter
+        val quiet = filter == NotificationManager.INTERRUPTION_FILTER_NONE || filter == NotificationManager.INTERRUPTION_FILTER_ALARMS
+        if (quiet) return
+        if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+            runCatching {
+                val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_RINGTONE)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                player = MediaPlayer().apply {
+                    setAudioAttributes(AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    setDataSource(this@OngoingCallService, uri)
+                    isLooping = true
+                    prepare()
+                    start()
+                }
+            }.onFailure { player?.release(); player = null }
+        }
+        if (audio.ringerMode != AudioManager.RINGER_MODE_SILENT) vibrate()
+    }
+
+    private fun vibrator(): Vibrator? = if (Build.VERSION.SDK_INT >= 31)
+        getSystemService(VibratorManager::class.java)?.defaultVibrator
+    else @Suppress("DEPRECATION") getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+
+    private fun vibrate() {
+        val vibrator = vibrator() ?: return
+        if (!vibrator.hasVibrator()) return
+        val pattern = longArrayOf(0, 800, 1_000)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 26) {
+                val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(VibrationEffect.createWaveform(pattern, 1), attributes)
+            } else @Suppress("DEPRECATION") vibrator.vibrate(pattern, 1)
+            vibrating = true
+        }
     }
 
     private fun stopSound() {
-        audio.removeCallbacks(repeatSound)
-        ringtone?.stop()
-        ringtone = null
+        handler.removeCallbacks(ringbackLoop)
+        handler.removeCallbacks(ringTimeout)
+        runCatching { player?.stop() }
+        player?.release()
+        player = null
+        if (vibrating) runCatching { vibrator()?.cancel() }
+        vibrating = false
         ringback?.release()
         ringback = null
         sound = null
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Swiping Talkie away ends a call in progress (its media lives in the app), but an incoming call keeps ringing.
+        if (incomingId == null) finish()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -182,7 +290,21 @@ class OngoingCallService : Service() {
     }
 
     companion object {
+        private const val NOTICE = 411
+        private const val PREFS = "talkie_calls"
+
         var current: OngoingCallService? = null
             private set
+
+        fun rememberDeclined(context: Context, callId: String) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("declined", callId).apply()
+        }
+
+        fun takeDeclined(context: Context): String? {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val id = prefs.getString("declined", null)
+            if (id != null) prefs.edit().remove("declined").apply()
+            return id
+        }
     }
 }

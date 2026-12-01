@@ -51,24 +51,25 @@ class Palette {
     wallpaper: Color(0xFFECEEF6),
   );
 
+  /// Soft charcoal greys, like WhatsApp's dark mode: easy on the eyes without being pitch black.
   static const dark = Palette(
-    bg: Color(0xFF080A14),
-    surface: Color(0xFF10131F),
-    surface2: Color(0xFF161A29),
-    surface3: Color(0xFF1E2335),
-    border: Color(0xFF232840),
-    text: Color(0xFFEEF0F8),
-    muted: Color(0xFFA9B0CC),
-    subtle: Color(0xFF7F87A6),
+    bg: Color(0xFF17191C),
+    surface: Color(0xFF1F2125),
+    surface2: Color(0xFF282B30),
+    surface3: Color(0xFF32353B),
+    border: Color(0xFF34373D),
+    text: Color(0xFFE9EDEF),
+    muted: Color(0xFFB4B9C0),
+    subtle: Color(0xFF8E949C),
     brand: Color(0xFFFBBF24),
     brand2: Color(0xFFF59E0B),
     accent: Color(0xFFFB923C),
-    brandSoft: Color(0xFF2B2110),
+    brandSoft: Color(0xFF3A2E14),
     success: Color(0xFF34D27B),
-    danger: Color(0xFFFF5C7A),
-    bubbleOut: Color(0xFFB45309),
+    danger: Color(0xFFFF6B83),
+    bubbleOut: Color(0xFF8A5712),
     bubbleOutText: Color(0xFFFFFFFF),
-    wallpaper: Color(0xFF0B0E19),
+    wallpaper: Color(0xFF121416),
   );
 
   LinearGradient get gradient => const LinearGradient(colors: fill, stops: [0, 0.55, 1.1], begin: Alignment.topLeft, end: Alignment.bottomRight);

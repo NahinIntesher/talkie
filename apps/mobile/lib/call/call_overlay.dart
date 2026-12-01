@@ -37,8 +37,6 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
   String? pendingOpen;
   String pendingAction = 'open';
 
-  /// The incoming call the person sent back with Back: it keeps ringing as a banner and in the notification.
-  String? collapsedIncoming;
   bool get android =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   @override
@@ -46,6 +44,10 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (android) {
+      // Declined from the notification while Talkie was not running: tell the server now.
+      unawaited(CallOverlay.native.invokeMethod<String>('takeDeclined').then((id) {
+        if (id != null && mounted) unawaited(context.read<Calls>().decline({'id': id}));
+      }).catchError((Object _) {}));
       unawaited(
         CallOverlay.native.invokeMethod<Object?>('takeOpen').then((open) {
           if (!mounted || open is! Map) return;
@@ -71,16 +73,12 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
         if (target is String && target.startsWith('incoming:')) {
           final id = target.substring('incoming:'.length);
           if (event.method == 'decline') {
-            if (calls.incoming?['id'] == id) await calls.decline();
+            await calls.decline(calls.incoming?['id'] == id ? null : {'id': id});
             return;
           }
           if (calls.incoming?['id'] != id) await calls.checkIncoming();
           if (!mounted || calls.incoming?['id'] != id) return;
-          if (event.method == 'answer') {
-            await _answer(calls);
-          } else {
-            setState(() => collapsedIncoming = null);
-          }
+          if (event.method == 'answer') await _answer(calls);
           return;
         }
         if (event.arguments == 'call:${calls.info?['id']}' &&
@@ -137,11 +135,9 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
       final answer = pendingAction == 'answer';
       pendingOpen = null;
       pendingAction = 'open';
-      if (collapsedIncoming != null) setState(() => collapsedIncoming = null);
       if (answer) unawaited(_answer(calls));
     }
-    if (calls.incoming == null && collapsedIncoming != null) collapsedIncoming = null;
-    // Full-screen incoming call as its own route, so Back turns it into the banner and it keeps ringing.
+    // The incoming call always takes the whole screen (as on WhatsApp); Back only sends Talkie to the background.
     if (ringFull && ringRoute == null) {
       final page = PageRouteBuilder<void>(
         opaque: true,
@@ -149,12 +145,9 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
         transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
       );
       ringRoute = page;
-      final id = calls.incoming?['id'] as String?;
       unawaited(
         nav.push(page).then((_) {
-          if (!mounted || ringRoute != page) return;
-          ringRoute = null;
-          if (context.read<Calls>().incoming?['id'] == id) setState(() => collapsedIncoming = id);
+          if (mounted && ringRoute == page) ringRoute = null;
         }),
       );
     } else if (!ringFull && ringRoute != null) {
@@ -230,7 +223,7 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
     final since = active ? calls.startedAt : m?.startedAt;
     final ringing = calls.incoming;
     final showRing = ringing != null && calls.phase == null && !pip && !meeting;
-    final ringFull = showRing && chat.activeId == null && collapsedIncoming != ringing['id'];
+    final ringFull = showRing;
     final data = active || meeting
         ? <String, dynamic>{
             'id': active ? 'call:${call!['id']}' : 'meet:${m!.code}',
@@ -344,8 +337,6 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
             Expanded(child: small ? MediaQuery.removePadding(context: context, removeTop: true, child: widget.child) : widget.child),
           ],
         ),
-        if (showRing && !ringFull)
-          const Positioned(left: 0, right: 0, top: 0, child: _IncomingCard()),
         if (pip)
           Positioned.fill(
             child: _Picture(room: active ? calls.room : m?.room, name: name),
@@ -363,7 +354,7 @@ class _IncomingScreen extends StatelessWidget {
     final calls = context.watch<Calls>();
     final chat = context.watch<Chat>();
     final call = calls.incoming;
-    if (call == null) return const ColoredBox(color: Color(0xFF141829));
+    if (call == null) return const ColoredBox(color: Color(0xFF1F2125));
     final video = call['media'] == 'video';
     final p = context.palette;
     final t = context.watch<Prefs>().t;
@@ -380,14 +371,20 @@ class _IncomingScreen extends StatelessWidget {
         Text(label, style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
       ],
     );
-    return Material(
-      color: const Color(0xFF0B0E1A),
+    void minimise() => unawaited(CallOverlay.native.invokeMethod<void>('background').catchError((Object _) {}));
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) minimise();
+      },
+      child: Material(
+      color: const Color(0xFF111315),
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: RadialGradient(
             center: const Alignment(0, -0.45),
             radius: 1.15,
-            colors: [p.brand.withValues(alpha: 0.42), const Color(0xFF0B0E1A)],
+            colors: [p.brand.withValues(alpha: 0.42), const Color(0xFF111315)],
           ),
         ),
         child: SafeArea(child: Column(children: [
@@ -397,7 +394,7 @@ class _IncomingScreen extends StatelessWidget {
               tooltip: t('ছোট করুন', 'Minimise'),
               color: Colors.white,
               icon: const Icon(Icons.keyboard_arrow_down),
-              onPressed: () => Navigator.maybePop(context),
+              onPressed: minimise,
             ),
           ),
           const SizedBox(height: 12),
@@ -429,6 +426,7 @@ class _IncomingScreen extends StatelessWidget {
           ),
         ])),
       ),
+    ),
     );
   }
 }
@@ -445,7 +443,7 @@ class _Picture extends StatelessWidget {
         .firstOrNull
         ?.track;
     return Material(
-      color: const Color(0xff131828),
+      color: const Color(0xFF1A1C1F),
       child: track != null
           ? VideoTrackRenderer(track, fit: VideoViewFit.contain)
           : Center(child: Avatar(name: name, size: 44)),
@@ -470,116 +468,6 @@ String? _peerAvatar(Chat chat, Json call) {
   final conversation = chat.conversations[call['conversationId']];
   if (conversation != null) return chat.avatarOf(conversation);
   return chat.profiles[call['initiatorId']]?.avatarUrl;
-}
-
-class _IncomingCard extends StatelessWidget {
-  const _IncomingCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final calls = context.watch<Calls>();
-    final chat = context.watch<Chat>();
-    final t = context.watch<Prefs>().t;
-    final p = context.palette;
-    final call = calls.incoming;
-    if (call == null) return const SizedBox.shrink();
-    final video = call['media'] == 'video';
-    final name = chat.nameOf(call['initiatorId'] as String);
-    return SafeArea(
-      child:
-          Material(
-            color: Colors.transparent,
-            child: Container(
-              margin: const EdgeInsets.all(12),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF141829),
-                borderRadius: BorderRadius.circular(26),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.35),
-                    blurRadius: 30,
-                    offset: const Offset(0, 12),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Avatar(
-                    name: name,
-                    url: chat.profiles[call['initiatorId']]?.avatarUrl,
-                    size: 52,
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _peerName(chat, call),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 17,
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            Icon(
-                              video ? LucideIcons.video : LucideIcons.phone,
-                              size: 14,
-                              color: Colors.white60,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              video
-                                  ? t('ভিডিও কল', 'Video call')
-                                  : t('ভয়েস কল', 'Voice call'),
-                              style: const TextStyle(
-                                color: Colors.white60,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  _RoundButton(
-                    icon: LucideIcons.phoneOff,
-                    color: p.danger,
-                    onTap: () => calls.decline(),
-                  ),
-                  const SizedBox(width: 10),
-                  _RoundButton(
-                        icon: video ? LucideIcons.video : LucideIcons.phone,
-                        color: p.success,
-                        onTap: () async {
-                          final error = await calls.accept(video);
-                          if (error != null && context.mounted) {
-                            showMessage(context, error, error: true);
-                          }
-                        },
-                      )
-                      .animate(onPlay: (c) => c.repeat(reverse: true))
-                      .scale(
-                        begin: const Offset(1, 1),
-                        end: const Offset(1.1, 1.1),
-                        duration: 700.ms,
-                      ),
-                ],
-              ),
-            ),
-          ).animate().slideY(
-            begin: -1,
-            end: 0,
-            duration: 350.ms,
-            curve: Curves.easeOutCubic,
-          ),
-    );
-  }
 }
 
 class _RoundButton extends StatelessWidget {
@@ -707,7 +595,7 @@ class _CallScreenState extends State<_CallScreen> {
     };
 
     return Material(
-      color: const Color(0xFF0B0E1A),
+      color: const Color(0xFF111315),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -719,7 +607,7 @@ class _CallScreenState extends State<_CallScreen> {
                   radius: 1.1,
                   colors: [
                     p.brand.withValues(alpha: 0.45),
-                    const Color(0xFF0B0E1A),
+                    const Color(0xFF111315),
                   ],
                 ),
               ),

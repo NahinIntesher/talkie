@@ -184,6 +184,30 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                     }
                     result.success(null);
                 }
+                case "ringCall" -> {
+                    // From the push handler: the app's call service shows the call and rings, once, for its whole life.
+                    Map<String, Object> args = call.arguments();
+                    Intent service = new Intent().setClassName(context, context.getPackageName() + ".OngoingCallService");
+                    if (args != null) for (Map.Entry<String, Object> entry : args.entrySet()) {
+                        Object value = entry.getValue();
+                        if (value instanceof String text) service.putExtra(entry.getKey(), text);
+                        else if (value instanceof Boolean flag) service.putExtra(entry.getKey(), flag.booleanValue());
+                        else if (value instanceof Number number) service.putExtra(entry.getKey(), number.longValue());
+                    }
+                    try {
+                        if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service); else context.startService(service);
+                        result.success(true);
+                    } catch (RuntimeException notAllowed) {
+                        result.success(false);
+                    }
+                }
+                case "endCall" -> {
+                    String id = call.argument("id");
+                    Intent service = new Intent().setClassName(context, context.getPackageName() + ".OngoingCallService")
+                            .setAction("cancel").putExtra("id", id);
+                    try { context.startService(service); } catch (RuntimeException ignored) { }
+                    result.success(null);
+                }
                 case "launchCall" -> {
                     // From the push handler: bring up the full-screen call at once, as WhatsApp does, when the
                     // person allowed Talkie to show calls over other apps. Otherwise the notification remains.

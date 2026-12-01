@@ -56,32 +56,32 @@
 }
 
 [data-theme='dark'] {
-  --bg: #080a14;
-  --bg-glow-1: rgba(245, 158, 11, 0.16);
-  --bg-glow-2: rgba(234, 88, 12, 0.1);
-  --surface: #10131f;
-  --surface-2: #161a29;
-  --surface-3: #1e2335;
-  --elevated: rgba(19, 23, 37, 0.78);
-  --border: #232840;
-  --border-strong: #323956;
-  --text: #eef0f8;
-  --text-muted: #a9b0cc;
-  --text-subtle: #7f87a6;
+  --bg: #17191c;
+  --bg-glow-1: rgba(245, 158, 11, 0.07);
+  --bg-glow-2: rgba(234, 88, 12, 0.04);
+  --surface: #1f2125;
+  --surface-2: #282b30;
+  --surface-3: #32353b;
+  --elevated: rgba(31, 33, 37, 0.82);
+  --border: #34373d;
+  --border-strong: #44484f;
+  --text: #e9edef;
+  --text-muted: #b4b9c0;
+  --text-subtle: #8e949c;
   --brand: #fbbf24;
   --brand-strong: #fcd34d;
   --brand-2: #f59e0b;
   --accent: #fb923c;
-  --brand-soft: #2b2110;
+  --brand-soft: #3a2e14;
   --on-brand: #1f1300;
   --success: #34d27b;
   --success-soft: #0f2a1c;
-  --danger: #ff5c7a;
+  --danger: #ff6b83;
   --danger-soft: #2f1219;
   --warning: #f5b544;
   --ring: rgba(251, 191, 36, 0.45);
   --ring-field: rgba(251, 191, 36, 0.5);
-  --bubble-out: #b45309;
+  --bubble-out: #8a5712;
   --bubble-out-text: #ffffff;
   --bubble-out-meta: rgba(255, 255, 255, 0.75);
   /* Shades of the own-bubble text colour, for marks inside your own messages (play button, waveform, poll bars). */
@@ -90,7 +90,7 @@
   --bubble-ink-25: color-mix(in srgb, var(--bubble-out-text) 25%, transparent);
   --bubble-ink-40: color-mix(in srgb, var(--bubble-out-text) 40%, transparent);
   --bubble-ink-70: color-mix(in srgb, var(--bubble-out-text) 70%, transparent);
-  --wallpaper: #0b0e19;
+  --wallpaper: #121416;
   --wallpaper-dot: rgba(251, 191, 36, 0.06);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 10px 30px -10px rgba(0, 0, 0, 0.6);
