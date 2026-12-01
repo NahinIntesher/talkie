@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../call/calls.dart';
 import '../call/call_overlay.dart';
+import '../call/call_permissions.dart';
 import '../call/calls_screen.dart';
 import '../chat/chat.dart';
 import '../core/prefs.dart';
@@ -54,8 +55,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _openFromPush();
       unawaited(_openFromBubble());
       push.register(openChat: () => chat.activeId);
-      Timer(const Duration(seconds: 3), () {
-        if (mounted) unawaited(offerChatBackup(context));
+      Timer(const Duration(seconds: 3), () async {
+        if (!mounted) return;
+        await offerFullScreenCalls(context);
+        if (mounted) await offerChatBackup(context);
       });
     });
     callHook = (context, conversation, video) async {

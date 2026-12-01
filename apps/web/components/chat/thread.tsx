@@ -429,7 +429,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
                   event.stopPropagation();
                 }}
               >
-                <div inert={selecting}>
+                <div inert={selecting} className={clsx('transition-[padding] duration-200', selecting && 'pl-10')}>
                   <MessageBubble
                     message={message}
                     conversationId={conversationId}
@@ -449,9 +449,9 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
                     aria-label={previewText(state, message, message.body, s)}
                     disabled={processingSelection}
                     onClick={() => toggleSelection(message)}
-                    className={clsx('absolute inset-0 z-10 flex items-center px-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand', message.senderId === me ? 'justify-start' : 'justify-end')}
+                    className={clsx('absolute inset-0 z-10 flex items-center justify-start px-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand')}
                   >
-                    <span className={clsx('grid size-5 place-items-center rounded-full border', checked ? 'border-brand bg-brand text-on-brand' : 'border-subtle bg-surface')} aria-hidden>
+                    <span className={clsx('grid size-[22px] place-items-center rounded-full border-2 transition-colors', checked ? 'border-brand bg-brand text-on-brand' : 'border-subtle bg-surface')} aria-hidden>
                       {checked && <Check className="size-3.5" />}
                     </span>
                   </button>
