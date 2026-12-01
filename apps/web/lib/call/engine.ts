@@ -42,30 +42,59 @@ const get = useCall.getState;
 let audio: AudioContext | null = null;
 let toneTimer: ReturnType<typeof setInterval> | null = null;
 
-/** Soft two-note ringtone for incoming calls, a quieter ringback while calling out. */
+/** Browsers only let sound start from a click: open (or wake) the audio output right when the person presses Call. */
+function primeAudio() {
+  try {
+    audio ??= new AudioContext();
+    if (audio.state === 'suspended') void audio.resume();
+  } catch {}
+}
+
+/**
+ * Incoming: a soft two-note ring. Outgoing: the classic phone ringback ("tuuu ... tuuu"), two blended tones for
+ * 1.5 seconds every 4 seconds, so the caller knows the other phone is ringing.
+ */
 function playTone(kind: 'ring' | 'ringback') {
   stopTone();
   try {
-    audio ??= new AudioContext();
+    primeAudio();
+    const ctx = audio!;
     const beep = () => {
-      const ctx = audio!;
-      const notes = kind === 'ring' ? [659, 880] : [440];
-      notes.forEach((frequency, index) => {
+      if (ctx.state === 'suspended') void ctx.resume();
+      const now = ctx.currentTime + 0.02;
+      if (kind === 'ringback') {
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(0.09, now + 0.06);
+        gain.gain.setValueAtTime(0.09, now + 1.4);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.5);
+        gain.connect(ctx.destination);
+        for (const frequency of [440, 480]) {
+          const osc = ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.value = frequency;
+          osc.connect(gain);
+          osc.start(now);
+          osc.stop(now + 1.55);
+        }
+        return;
+      }
+      [659, 880].forEach((frequency, index) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
         osc.frequency.value = frequency;
-        const start = ctx.currentTime + index * 0.18;
+        const start = now + index * 0.18;
         gain.gain.setValueAtTime(0.0001, start);
-        gain.gain.exponentialRampToValueAtTime(kind === 'ring' ? 0.12 : 0.05, start + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, start + (kind === 'ring' ? 0.32 : 1.1));
+        gain.gain.exponentialRampToValueAtTime(0.12, start + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
         osc.connect(gain).connect(ctx.destination);
         osc.start(start);
-        osc.stop(start + 1.2);
+        osc.stop(start + 0.4);
       });
     };
     beep();
-    toneTimer = setInterval(beep, kind === 'ring' ? 1600 : 3000);
+    toneTimer = setInterval(beep, kind === 'ring' ? 1600 : 4000);
   } catch {}
 }
 
@@ -167,6 +196,8 @@ export async function startCall(conversationId: string, media: 'audio' | 'video'
   if (get().session) { patch({ minimized: false }); return null; }
   if (startingCall) return null;
   if (get().recoverable) return resumeCall();
+  // Still inside the click: unlock sound now, so the ringback can play once the call is placed.
+  primeAudio();
   const keys = deviceKeys();
   if (!keys) return 'Your encryption keys are not ready yet.';
   startingCall = true;

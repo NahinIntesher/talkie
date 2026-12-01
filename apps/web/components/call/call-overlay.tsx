@@ -218,32 +218,34 @@ function ActiveCall() {
       initial={{ opacity: 0, scale: 0.98 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.98 }}
-      className="fixed inset-0 z-[110] flex flex-col bg-[#0a0b14] text-white"
+      className="fixed inset-0 z-[110] flex flex-col bg-[#070d11] text-white"
       role="dialog"
       aria-label={title}
     >
       {/* Header */}
-      <div className="absolute inset-x-0 top-0 z-20 flex items-start justify-between bg-gradient-to-b from-black/70 to-transparent p-4 pb-10">
-        <div>
-          <p className="text-xl font-bold">{title}</p>
-          <p className="text-sm text-white/75 tabular-nums">{status}</p>
-          <p className="mt-1 flex items-center gap-1 text-xs text-white/50">
-            <Lock className="size-3" aria-hidden />
-            {t.encrypted}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          {remotes.some(participant => participant.isCameraEnabled) && typeof document !== 'undefined' && document.pictureInPictureEnabled && (
+      <div className="absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/70 to-transparent px-4 pt-4 pb-12">
+        <div className="mx-auto flex max-w-5xl items-center gap-3">
+          <button onClick={() => setMinimized(true)} aria-label={t.minimize} title={t.minimize} className="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/10 backdrop-blur hover:bg-white/20">
+            <Minimize2 className="size-5" />
+          </button>
+          <div className="min-w-0 flex-1 text-center">
+            <p className="truncate text-xl font-bold">{title}</p>
+            <p className="text-sm font-semibold text-white/70 tabular-nums">{status}</p>
+          </div>
+          {remotes.some(participant => participant.isCameraEnabled) && typeof document !== 'undefined' && document.pictureInPictureEnabled ? (
             <button aria-label={locale === 'bn' ? 'ভাসমান ভিডিও' : 'Picture-in-picture'} title={locale === 'bn' ? 'ভাসমান ভিডিও' : 'Picture-in-picture'}
               onClick={() => {
                 const video = Array.from(stage.current?.querySelectorAll('video') ?? []).find(element => element.srcObject && !element.muted && element.readyState > 0);
                 if (video) void video.requestPictureInPicture().catch(() => {});
-              }} className="inline-flex size-11 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"><PictureInPicture2 className="size-5" /></button>
+              }} className="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/10 backdrop-blur hover:bg-white/20"><PictureInPicture2 className="size-5" /></button>
+          ) : (
+            <span className="size-11 shrink-0" aria-hidden />
           )}
-          <button onClick={() => setMinimized(true)} aria-label={t.minimize} className="inline-flex size-11 items-center justify-center rounded-full bg-white/10 hover:bg-white/20">
-            <Minimize2 className="size-5" />
-          </button>
         </div>
+        <p className="mx-auto mt-2 flex w-fit items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.07] px-3 py-1 text-xs font-semibold text-white/70">
+          <Lock className="size-3" aria-hidden />
+          {t.encrypted}
+        </p>
       </div>
 
       {/* Stage */}
@@ -263,9 +265,12 @@ function ActiveCall() {
               <VideoTile participant={remotes[0]} name={nameFor(remotes[0])} avatarUrl={avatarFor(remotes[0])} className="absolute inset-0 !rounded-none" />
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <div className="pointer-events-none absolute size-[32rem] rounded-full bg-amber-500/15 blur-3xl" />
-                <motion.div animate={phase === 'outgoing' ? { scale: [1, 1.04, 1] } : {}} transition={{ repeat: Infinity, duration: 1.6 }}>
-                  <Avatar name={title} src={conversation?.group?.avatarUrl ?? chat.profiles[others[0]?.userId ?? '']?.avatarUrl} size={144} className="shadow-2xl ring-8 ring-white/5" />
+                <div className="pointer-events-none absolute size-[34rem] max-w-full rounded-full bg-amber-500/15 blur-3xl" />
+                <div className="pointer-events-none absolute right-[10%] bottom-[8%] size-[24rem] max-w-full rounded-full bg-indigo-500/15 blur-3xl" />
+                <motion.div animate={phase === 'outgoing' ? { scale: [1, 1.04, 1] } : {}} transition={{ repeat: Infinity, duration: 1.6 }} className="rounded-full border-2 border-amber-400/20 p-4">
+                  <div className="rounded-full border-2 border-amber-400/30 p-2.5">
+                    <Avatar name={title} src={conversation?.group?.avatarUrl ?? chat.profiles[others[0]?.userId ?? '']?.avatarUrl} size={144} className="shadow-2xl" />
+                  </div>
                 </motion.div>
               </div>
             )}
@@ -281,26 +286,26 @@ function ActiveCall() {
       </div>
 
       {/* Controls */}
-      <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center bg-gradient-to-t from-black/70 to-transparent p-6 pt-12">
-        <div className="flex items-center gap-3 rounded-full bg-white/10 p-2 backdrop-blur-xl">
-          <Control label={session.micOn ? t.mute : t.unmute} active={!session.micOn} onClick={() => void toggleMic()}>
-            {session.micOn ? <Mic className="size-5" /> : <MicOff className="size-5" />}
-          </Control>
-          <Control label={session.camOn ? t.cameraOff : t.cameraOn} active={!session.camOn} onClick={() => void toggleCamera()}>
+      <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center bg-gradient-to-t from-black/70 to-transparent px-3 pt-12 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="flex max-w-full items-start gap-1 overflow-x-auto rounded-[1.75rem] border border-white/10 bg-[#0f1a20]/85 px-2 pt-3.5 pb-3 backdrop-blur-xl sm:gap-2 sm:px-3">
+          <AudioOutputButton room={session.room} caption={locale === 'bn' ? 'অডিও' : 'Audio'} className="inline-flex size-12 items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20" />
+          <Control label={session.camOn ? t.cameraOff : t.cameraOn} caption={locale === 'bn' ? 'ভিডিও' : 'Video'} active={session.camOn} onClick={() => void toggleCamera()}>
             {session.camOn ? <Video className="size-5" /> : <VideoOff className="size-5" />}
           </Control>
+          <Control label={session.micOn ? t.mute : t.unmute} caption={session.micOn ? t.mute : t.unmute} active={!session.micOn} onClick={() => void toggleMic()}>
+            {session.micOn ? <Mic className="size-5" /> : <MicOff className="size-5" />}
+          </Control>
           {session.camOn && (
-            <Control label={t.flip} onClick={() => void switchCamera()} className="sm:hidden">
+            <Control label={t.flip} caption={t.flip} onClick={() => void switchCamera()} className="sm:hidden">
               <RefreshCcw className="size-5" />
             </Control>
           )}
-          <AudioOutputButton room={session.room} className="inline-flex size-12 items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20" />
-          <Control label={session.screenOn ? t.stopShare : t.share} highlight={session.screenOn} onClick={() => void toggleScreen()} className="hidden sm:inline-flex">
+          <Control label={session.screenOn ? t.stopShare : t.share} caption={locale === 'bn' ? 'শেয়ার' : 'Share'} highlight={session.screenOn} onClick={() => void toggleScreen()} className="hidden sm:inline-flex">
             <MonitorUp className="size-5" />
           </Control>
-          <button onClick={() => void hangUp()} aria-label={t.end} title={t.end} className="inline-flex h-12 w-16 items-center justify-center rounded-full bg-red-500 transition hover:bg-red-600">
+          <Control label={t.end} caption={locale === 'bn' ? 'শেষ' : 'End'} danger onClick={() => void hangUp()}>
             <PhoneOff className="size-5" />
-          </button>
+          </Control>
         </div>
       </div>
     </motion.div>
@@ -310,17 +315,23 @@ function ActiveCall() {
 const gridFor = (count: number) =>
   count <= 1 ? 'grid-cols-1' : count === 2 ? 'grid-cols-1 sm:grid-cols-2' : count <= 4 ? 'grid-cols-2' : count <= 9 ? 'grid-cols-2 md:grid-cols-3' : 'grid-cols-3 md:grid-cols-4';
 
-function Control({ label, onClick, active, highlight, className, children }: { label: string; onClick: () => void; active?: boolean; highlight?: boolean; className?: string; children: React.ReactNode }) {
+function Control({ label, caption, onClick, active, highlight, danger, className, children }: { label: string; caption?: string; onClick: () => void; active?: boolean; highlight?: boolean; danger?: boolean; className?: string; children: React.ReactNode }) {
   return (
-    <button
-      onClick={onClick}
-      aria-label={label}
-      title={label}
-      aria-pressed={active || highlight}
-      className={clsx('inline-flex size-12 items-center justify-center rounded-full transition', active ? 'bg-white text-[#0a0b14]' : highlight ? 'bg-sky-500 text-white' : 'bg-white/10 hover:bg-white/20', className)}
-    >
-      {children}
-    </button>
+    <div className={clsx('flex w-16 shrink-0 flex-col items-center gap-1.5', className?.includes('hidden') && 'hidden sm:flex')}>
+      <button
+        onClick={onClick}
+        aria-label={label}
+        title={label}
+        aria-pressed={danger ? undefined : active || highlight}
+        className={clsx(
+          'inline-flex size-12 items-center justify-center rounded-full transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300',
+          danger ? 'bg-red-500 text-white hover:bg-red-600' : active ? 'bg-[#eef3f6] text-[#0b141a]' : highlight ? 'bg-sky-500 text-white' : 'bg-white/10 hover:bg-white/20',
+        )}
+      >
+        {children}
+      </button>
+      {caption && <span className="max-w-full truncate text-[0.7rem] font-semibold text-white/65">{caption}</span>}
+    </div>
   );
 }
 
@@ -328,7 +339,7 @@ function Control({ label, onClick, active, highlight, className, children }: { l
 function SelfView({ participant }: { participant: Participant }) {
   const box = useRef<HTMLDivElement>(null);
   return (
-    <motion.div ref={box} drag dragMomentum={false} className="absolute right-4 bottom-32 z-10 w-32 cursor-grab overflow-hidden rounded-2xl shadow-2xl ring-2 ring-white/20 active:cursor-grabbing sm:w-48">
+    <motion.div ref={box} drag dragMomentum={false} className="absolute right-4 bottom-40 z-10 w-32 cursor-grab overflow-hidden rounded-2xl shadow-2xl ring-2 ring-white/20 active:cursor-grabbing sm:w-48">
       <VideoTile participant={participant} name="" mirror className="aspect-[3/4] sm:aspect-video" compact />
     </motion.div>
   );
@@ -340,7 +351,7 @@ function MiniCall({ title, status }: { title: string; status: string }) {
   const session = useLastSession();
   const remote = session.room ? [...session.room.remoteParticipants.values()][0] : undefined;
   return (
-    <motion.div drag dragMomentum={false} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="fixed right-4 bottom-24 z-[110] w-64 cursor-grab overflow-hidden rounded-3xl bg-[#0e1022] text-white shadow-2xl active:cursor-grabbing md:bottom-6">
+    <motion.div drag dragMomentum={false} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="fixed right-4 bottom-24 z-[110] w-64 cursor-grab overflow-hidden rounded-3xl border border-white/10 bg-[#111b21] text-white shadow-2xl active:cursor-grabbing md:bottom-6">
       {remote && remote.isCameraEnabled ? <VideoTile participant={remote} name={title} className="aspect-video !rounded-none" compact /> : null}
       <div className="flex items-center gap-2 p-3">
         <div className="min-w-0 flex-1">

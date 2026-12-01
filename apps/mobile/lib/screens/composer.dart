@@ -185,7 +185,7 @@ class _ComposerState extends State<Composer> {
       isScrollControlled: true,
       builder: (sheet) => StatefulBuilder(
         builder: (sheet, setSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(sheet).bottom + 20),
+          padding: EdgeInsets.fromLTRB(20, 0, 20, bottomClearance(sheet) + 20),
           child: SingleChildScrollView(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(t('পোল', 'Poll'), style: Theme.of(sheet).textTheme.titleLarge),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// The same palette as the web app (apps/web/app/globals.css). Brand colour: Talkie gold.
@@ -95,7 +96,7 @@ ThemeData buildTheme(Brightness brightness, {required bool bangla}) {
       titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
       bodyMedium: text.bodyMedium?.copyWith(fontSize: 15, fontWeight: FontWeight.w500),
     ),
-    appBarTheme: AppBarTheme(backgroundColor: p.surface, foregroundColor: p.text, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+    appBarTheme: AppBarTheme(systemOverlayStyle: _bars(brightness), backgroundColor: p.surface, foregroundColor: p.text, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
     dividerTheme: DividerThemeData(color: p.border, thickness: 1, space: 1),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -111,5 +112,18 @@ ThemeData buildTheme(Brightness brightness, {required bool bangla}) {
     bottomSheetTheme: BottomSheetThemeData(backgroundColor: p.surface, showDragHandle: true, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28)))),
     dialogTheme: DialogThemeData(backgroundColor: p.surface, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26))),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {TargetPlatform.android: PredictiveBackPageTransitionsBuilder()}),
+  );
+}
+
+SystemUiOverlayStyle _bars(Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+    statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarDividerColor: Colors.transparent,
+    systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+    systemNavigationBarContrastEnforced: true,
   );
 }

@@ -17,6 +17,7 @@ import '../meet/meeting.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import '../screens/thread.dart';
 import 'audio_output.dart';
 import 'calls.dart';
 
@@ -39,6 +40,7 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
   Map<String, dynamic>? notice;
   bool? callWindow;
   bool pip = false;
+  bool onScreen = true;
   String? pendingOpen;
   String pendingAction = 'open';
 
@@ -108,7 +110,11 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted) {
+    if (!mounted) return;
+    // "inactive" (the shade pulled down, a dialog) still counts as on screen.
+    final visible = state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+    if (visible != onScreen) setState(() => onScreen = visible);
+    if (state == AppLifecycleState.resumed) {
       setState(() => notice = null);
       unawaited(context.read<Calls>().checkIncoming());
     }
@@ -272,6 +278,8 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
             'since': 0,
             'video': ringing['media'] == 'video',
             'incoming': true,
+            // Talkie is on screen showing the call: no notification banner on top of it.
+            'quiet': onScreen,
             'tone': 'incoming',
             'ringUntil': callRingDeadline(ringing),
             if (_peerAvatar(chat, ringing) != null) 'avatarUrl': Config.asset(_peerAvatar(chat, ringing)!),
@@ -666,21 +674,61 @@ class _CallScreenState extends State<_CallScreen> {
               ),
     };
 
+    final name = _peerName(chat, call);
+    final noVideo = remoteVideo.isEmpty;
+    final external = isExternalOutput(calls.outputId);
+    final audioLabel = external
+        ? (calls.outputId == 'bluetooth' ? 'Bluetooth' : t('হেডফোন', 'Headphones'))
+        : calls.speakerOn
+            ? t('স্পিকার', 'Speaker')
+            : t('ফোন', 'Phone');
+
+    Widget control(IconData icon, String label, VoidCallback onTap, {bool on = false, Color? fill}) => Expanded(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            _RoundButton(
+              icon: icon,
+              size: 54,
+              color: fill ?? (on ? const Color(0xFFEEF3F6) : Colors.white.withValues(alpha: 0.12)),
+              iconColor: fill != null ? Colors.white : (on ? const Color(0xFF0B141A) : Colors.white),
+              onTap: onTap,
+            ),
+            const SizedBox(height: 7),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Color(0xFFB2C2CB), fontSize: 11.5, fontWeight: FontWeight.w700)),
+          ]),
+        );
+
+    Widget glass(Widget child, {VoidCallback? onTap, String? tooltip}) => Tooltip(
+          message: tooltip ?? '',
+          child: Material(
+            color: Colors.white.withValues(alpha: 0.10),
+            shape: CircleBorder(side: BorderSide(color: Colors.white.withValues(alpha: 0.12))),
+            child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 42, height: 42, child: Center(child: child))),
+          ),
+        );
+
     return Material(
-      color: const Color(0xFF0B141A),
+      color: const Color(0xFF070D11),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (remoteVideo.isEmpty)
+          if (noVideo)
+            // Soft light in the brand's colour behind the photo, like a lit room.
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: RadialGradient(
-                  center: const Alignment(0, -0.4),
-                  radius: 1.1,
-                  colors: [
-                    p.brand.withValues(alpha: 0.45),
-                    const Color(0xFF0B141A),
-                  ],
+                  center: const Alignment(0, -0.35),
+                  radius: 0.95,
+                  colors: [p.brand.withValues(alpha: 0.30), const Color(0xFF0B141A).withValues(alpha: 0.0)],
+                ),
+              ),
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment(0.6, 0.9),
+                    radius: 0.9,
+                    colors: [Color(0x336366F1), Color(0x00070D11)],
+                  ),
                 ),
               ),
             )
@@ -691,120 +739,109 @@ class _CallScreenState extends State<_CallScreen> {
               crossAxisCount: 2,
               childAspectRatio: 0.75,
               padding: EdgeInsets.zero,
-              children: [
-                for (final v in remoteVideo)
-                  VideoTrackRenderer(v, fit: VideoViewFit.cover),
-              ],
+              children: [for (final v in remoteVideo) VideoTrackRenderer(v, fit: VideoViewFit.cover)],
+            ),
+          if (!noVideo)
+            // Keeps the name and the controls readable over video.
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0, 0.22, 0.7, 1],
+                  colors: [Color(0xAA000000), Color(0x00000000), Color(0x00000000), Color(0xCC000000)],
+                ),
+              ),
             ),
           SafeArea(
             child: Column(
               children: [
-                const SizedBox(height: 24),
-                if (remoteVideo.isEmpty) ...[
-                  Avatar(
-                        name: _peerName(chat, call),
-                        url: _peerAvatar(chat, call),
-                        size: 116,
-                      )
-                      .animate(
-                        onPlay: (c) => calls.phase == CallPhase.outgoing
-                            ? c.repeat(reverse: true)
-                            : null,
-                      )
-                      .scale(
-                        begin: const Offset(1, 1),
-                        end: const Offset(1.06, 1.06),
-                        duration: 900.ms,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Row(children: [
+                    glass(const Icon(Icons.keyboard_arrow_down, color: Colors.white), tooltip: t('ছোট করুন', 'Minimise'), onTap: () => Navigator.pop(context)),
+                    Expanded(
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.09),
+                            borderRadius: BorderRadius.circular(99),
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            const Icon(LucideIcons.lock, size: 12, color: Color(0xFFCFE0E8)),
+                            const SizedBox(width: 6),
+                            Text(t('এন্ড-টু-এন্ড এনক্রিপ্টেড', 'End-to-end encrypted'),
+                                style: const TextStyle(color: Color(0xFFCFE0E8), fontSize: 11.5, fontWeight: FontWeight.w700)),
+                          ]),
+                        ),
                       ),
-                  const SizedBox(height: 20),
-                ],
-                Text(
-                  _peerName(chat, call),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                    shadows: [Shadow(blurRadius: 12)],
+                    ),
+                    glass(
+                      const Icon(LucideIcons.messageCircle, color: Colors.white, size: 19),
+                      tooltip: t('চ্যাট', 'Chat'),
+                      onTap: () {
+                        final navigator = Navigator.of(context);
+                        final conversationId = call['conversationId'] as String?;
+                        navigator.pop();
+                        if (conversationId != null) navigator.push(MaterialPageRoute(builder: (_) => ThreadScreen(conversationId: conversationId)));
+                      },
+                    ),
+                  ]),
+                ),
+                SizedBox(height: noVideo ? 36 : 20),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w800, letterSpacing: -0.3, shadows: [Shadow(blurRadius: 14, color: Colors.black54)]),
                   ),
                 ),
                 const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(
-                      LucideIcons.lock,
-                      size: 13,
-                      color: Colors.white60,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      status,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                        shadows: [Shadow(blurRadius: 10)],
-                      ),
-                    ),
-                  ],
+                Text(
+                  status,
+                  style: const TextStyle(color: Color(0xFFB8C8D1), fontWeight: FontWeight.w700, fontSize: 14, fontFeatures: [FontFeature.tabularFigures()], shadows: [Shadow(blurRadius: 10, color: Colors.black54)]),
                 ),
-                const Spacer(),
+                if (noVideo)
+                  Expanded(
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: p.brand.withValues(alpha: 0.18), width: 2)),
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: p.brand.withValues(alpha: 0.30), width: 2)),
+                          child: Avatar(name: name, url: _peerAvatar(chat, call), size: 136),
+                        ),
+                      )
+                          .animate(onPlay: (c) => calls.phase == CallPhase.outgoing ? c.repeat(reverse: true) : null)
+                          .scale(begin: const Offset(1, 1), end: const Offset(1.05, 1.05), duration: 900.ms, curve: Curves.easeInOut),
+                    ),
+                  )
+                else
+                  const Spacer(),
+                // One glass dock: every control the same size, End call among them.
                 Container(
-                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 14,
-                  ),
+                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+                  padding: const EdgeInsets.fromLTRB(6, 16, 6, 14),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(32),
+                    color: const Color(0xFF0F1A20).withValues(alpha: 0.82),
+                    borderRadius: BorderRadius.circular(30),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _RoundButton(
-                        icon: outputIcon(calls.outputId, speakerOn: calls.speakerOn),
-                        color: calls.speakerOn || isExternalOutput(calls.outputId) ? Colors.white : Colors.white12,
-                        iconColor: calls.speakerOn || isExternalOutput(calls.outputId) ? Colors.black : Colors.white,
-                        onTap: () => _audioOutput(calls),
-                      ),
-                      _RoundButton(
-                        icon: calls.camOn
-                            ? LucideIcons.video
-                            : LucideIcons.videoOff,
-                        color: calls.camOn ? Colors.white : Colors.white12,
-                        iconColor: calls.camOn ? Colors.black : Colors.white,
-                        onTap: calls.toggleCamera,
-                      ),
-                      _RoundButton(
-                        icon: calls.micOn
-                            ? LucideIcons.mic
-                            : LucideIcons.micOff,
-                        color: calls.micOn ? Colors.white12 : Colors.white,
-                        iconColor: calls.micOn ? Colors.white : Colors.black,
-                        onTap: calls.toggleMic,
-                      ),
-                      _RoundButton(
-                        icon: LucideIcons.phoneOff,
-                        color: p.danger,
-                        size: 60,
-                        onTap: () => calls.hangUp(),
-                      ),
-                    ],
-                  ),
+                  child: Row(children: [
+                    control(outputIcon(calls.outputId, speakerOn: calls.speakerOn), audioLabel, () => _audioOutput(calls), on: calls.speakerOn || external),
+                    control(calls.camOn ? LucideIcons.video : LucideIcons.videoOff, t('ভিডিও', 'Video'), calls.toggleCamera, on: calls.camOn),
+                    control(calls.micOn ? LucideIcons.mic : LucideIcons.micOff, calls.micOn ? t('মিউট', 'Mute') : t('আনমিউট', 'Unmute'), calls.toggleMic, on: !calls.micOn),
+                    if (calls.camOn) control(LucideIcons.switchCamera, t('ঘোরান', 'Flip'), calls.flipCamera),
+                    control(LucideIcons.phoneOff, t('শেষ', 'End'), () => calls.hangUp(), fill: p.danger),
+                  ]),
                 ),
               ],
-            ),
-          ),
-          SafeArea(
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: IconButton.filledTonal(
-                tooltip: t('চ্যাটে ফিরুন', 'Return to chats'),
-                icon: const Icon(Icons.keyboard_arrow_down),
-                onPressed: () => Navigator.pop(context),
-              ),
             ),
           ),
           if (localVideo != null)

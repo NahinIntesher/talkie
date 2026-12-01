@@ -21,7 +21,7 @@ function iconFor(label: string) {
  * The audio button for calls and meetings: lists the computer's speakers and headsets (Bluetooth too) and plays
  * the call through the one picked. Hidden where the browser can't switch outputs or there is only one.
  */
-export function AudioOutputButton({ room, className }: { room: LiveRoom | null; className: string }) {
+export function AudioOutputButton({ room, className, caption }: { room: LiveRoom | null; className: string; caption?: string }) {
   const { locale } = useI18n();
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [active, setActive] = useState<string>('default');
@@ -64,7 +64,7 @@ export function AudioOutputButton({ room, className }: { room: LiveRoom | null; 
   const nameOf = (d: MediaDeviceInfo) => (d.deviceId === 'default' ? (locale === 'bn' ? 'সিস্টেমের ডিফল্ট' : 'System default') : d.label || (locale === 'bn' ? 'স্পিকার' : 'Speaker'));
 
   return (
-    <div ref={box} className="relative">
+    <div ref={box} className={clsx('relative', caption && 'flex w-16 shrink-0 flex-col items-center gap-1.5')}>
       <button
         onClick={() => {
           void refresh();
@@ -78,6 +78,7 @@ export function AudioOutputButton({ room, className }: { room: LiveRoom | null; 
       >
         {current.deviceId === 'default' ? <Volume2 className="size-5" aria-hidden /> : iconFor(current.label)}
       </button>
+      {caption && <span className="max-w-full truncate text-[0.7rem] font-semibold text-white/65">{caption}</span>}
       <AnimatePresence>
         {open && (
           <motion.div

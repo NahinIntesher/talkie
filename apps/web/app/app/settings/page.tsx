@@ -24,16 +24,30 @@ export default function SettingsPage() {
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('section') === 'devices') setSection('devices');
   }, []);
-  const sections: Array<{ id: Section; label: string; icon: typeof User }> = [
-    { id: 'profile', label: t.settings.profile, icon: User },
-    { id: 'privacy', label: t.settings.privacy, icon: Shield },
-    { id: 'devices', label: t.settings.devices, icon: Laptop },
-    { id: 'appearance', label: t.settings.appearance, icon: Palette },
+  const { user } = useSession();
+  // Each section's icon on its own colour, as in the phone app.
+  const sections: Array<{ id: Section; label: string; icon: typeof User; tone: string }> = [
+    { id: 'profile', label: t.settings.profile, icon: User, tone: 'bg-[#3b82f6]' },
+    { id: 'privacy', label: t.settings.privacy, icon: Shield, tone: 'bg-[#10b981]' },
+    { id: 'devices', label: t.settings.devices, icon: Laptop, tone: 'bg-[#14b8a6]' },
+    { id: 'appearance', label: t.settings.appearance, icon: Palette, tone: 'bg-[#8b5cf6]' },
   ];
   return (
     <div className="flex h-full flex-col md:flex-row">
       <aside className="border-b border-border bg-surface md:w-[300px] md:border-r md:border-b-0">
-        <h1 className="px-5 pt-5 pb-3 text-2xl font-extrabold tracking-tight">{t.settings.title}</h1>
+        <h1 className="flex h-[4.25rem] items-center px-5 pt-2 text-2xl font-extrabold tracking-tight">{t.settings.title}</h1>
+        {user && (
+          <button
+            onClick={() => setSection('profile')}
+            className="mx-3 mt-2 mb-3 flex w-[calc(100%-1.5rem)] items-center gap-3.5 rounded-2xl border border-border bg-bg/40 p-3.5 text-left transition-colors hover:bg-surface-2"
+          >
+            <Avatar name={user.displayName} src={user.avatarUrl} size={52} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-bold">{user.displayName}</span>
+              <span className="block truncate text-sm font-semibold text-subtle">@{user.username}</span>
+            </span>
+          </button>
+        )}
         {/* Phones: every section visible at once (2 × 2); wider screens: a side list. */}
         <nav className="grid grid-cols-2 gap-1 px-3 pb-3 md:flex md:flex-col" aria-label={t.settings.title}>
           {sections.map((item) => (
@@ -47,7 +61,9 @@ export default function SettingsPage() {
               )}
             >
               {section === item.id && <motion.span layoutId="settings-active" className="absolute inset-0 rounded-2xl bg-brand-soft" />}
-              <item.icon className="relative size-5 shrink-0" aria-hidden />
+              <span className={clsx('relative inline-flex size-8 shrink-0 items-center justify-center rounded-[0.6rem] text-white', item.tone)}>
+                <item.icon className="size-[1.05rem]" aria-hidden />
+              </span>
               <span className="relative truncate">{item.label}</span>
             </button>
           ))}

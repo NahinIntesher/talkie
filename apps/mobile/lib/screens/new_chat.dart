@@ -216,6 +216,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
           ),
         Expanded(
           child: ListView.builder(
+            padding: EdgeInsets.only(bottom: 16 + MediaQuery.paddingOf(context).bottom),
             itemCount: people.length,
             itemBuilder: (context, i) {
               final person = people[i];

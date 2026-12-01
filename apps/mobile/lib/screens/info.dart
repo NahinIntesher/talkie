@@ -207,7 +207,7 @@ class _ConversationInfoScreenState extends State<ConversationInfoScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(group != null ? t('গ্রুপের তথ্য', 'Group info') : t('কন্টাক্টের তথ্য', 'Contact info'))),
-      body: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+      body: ListView(padding: EdgeInsets.only(top: 8, bottom: 32 + MediaQuery.paddingOf(context).bottom), children: [
         const SizedBox(height: 16),
         Center(
           child: GestureDetector(
