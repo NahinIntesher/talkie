@@ -9,6 +9,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import '../chat/chat.dart';
+import '../call/audio_output.dart';
 import '../call/calls.dart';
 import '../chat/models.dart';
 import '../core/api.dart';
@@ -960,9 +961,15 @@ class _InRoomState extends State<_InRoom> {
                 ),
               ),
               IconButton(
-                tooltip: m.speakerOn ? t('স্পিকার', 'Speaker') : t('ফোন', 'Phone'),
-                icon: Icon(m.speakerOn ? LucideIcons.volume2 : LucideIcons.ear, color: Colors.white),
-                onPressed: m.toggleSpeaker,
+                tooltip: t('অডিও', 'Audio'),
+                icon: Icon(outputIcon(m.outputId, speakerOn: m.speakerOn), color: Colors.white),
+                onPressed: () => chooseAudioOutput(
+                  context,
+                  current: m.outputId,
+                  speakerOn: m.speakerOn,
+                  toggleSpeaker: m.toggleSpeaker,
+                  select: m.selectOutput,
+                ),
               ),
               IconButton(tooltip: t('ক্যামেরা ঘোরান', 'Switch camera'), icon: const Icon(LucideIcons.switchCamera, color: Colors.white), onPressed: m.camOn ? m.flipCamera : null),
             ]),

@@ -38,6 +38,7 @@ import { Track, type Participant } from 'livekit-client';
 import { Avatar, Button, Switch } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
 import { VideoTile } from '@/components/call/video-tile';
+import { AudioOutputButton } from '@/components/call/audio-output';
 import Link from 'next/link';
 import { useI18n } from '@/lib/i18n';
 import { nameOf, useChat } from '@/lib/chat/store';
@@ -296,6 +297,7 @@ export function MeetingRoom() {
           <Round label={t.cam} off={!state.camOn} onClick={() => void meet.toggleCam()}>
             {state.camOn ? <Video className="size-5" /> : <VideoOff className="size-5" />}
           </Round>
+          <AudioOutputButton room={state.room} className="inline-flex size-12 items-center justify-center rounded-full bg-white/12 transition hover:bg-white/20" />
           <Round label={state.screenOn ? t.stopPresent : t.present} on={state.screenOn} onClick={() => void meet.toggleScreen()} className="hidden sm:inline-flex">
             <MonitorUp className="size-5" />
           </Round>

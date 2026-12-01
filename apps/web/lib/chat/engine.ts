@@ -613,6 +613,34 @@ export async function updateSettings(conversationId: string, settings: { mutedUn
 
 export const reload = reloadConversation;
 
+/** From the chat list ("Mark as read"): no unread badge, and the others see their messages as read. */
+export async function markConversationRead(conversationId: string) {
+  const summary = get().conversations[conversationId];
+  if (!summary) return;
+  const wasMarked = summary.markedUnread;
+  set((state) => ({ conversations: { ...state.conversations, [conversationId]: { ...summary, unreadCount: 0, markedUnread: false } } }));
+  if (wasMarked) await updateSettings(conversationId, { markedUnread: false });
+  const last = summary.lastMessage;
+  const me = get().me?.userId;
+  if (last && !last.id.startsWith('local:') && last.senderId !== me && summary.active) {
+    readSent.set(conversationId, last.id);
+    await api(`/chat/conversations/${conversationId}/read`, { method: 'POST', body: { messageId: last.id } }).catch(() => readSent.delete(conversationId));
+  }
+}
+
+export async function setBlocked(userId: string, blocked: boolean) {
+  await api(`/users/me/blocks/${userId}`, { method: blocked ? 'PUT' : 'DELETE' });
+  await refreshProfile(userId);
+}
+
+/** "Exit group": removes me from the group; it stays in my list as read-only history. */
+export async function exitGroup(conversationId: string) {
+  const me = get().me?.userId;
+  if (!me) return;
+  await api(`/chat/groups/${conversationId}/members/${me}`, { method: 'DELETE' });
+  await reloadConversation(conversationId);
+}
+
 // ───────── Live updates ─────────
 
 function watchPresence() {

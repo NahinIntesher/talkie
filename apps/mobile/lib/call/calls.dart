@@ -30,7 +30,7 @@ int callRingDeadline(Json call) {
 /// One-to-one and group calls (a port of the web's lib/call/engine.ts). Media goes through LiveKit with
 /// end-to-end encryption: the call key is made on the caller's device and sealed for every invited device.
 class Calls extends ChangeNotifier {
-  Calls(this.chat, {required this.inMeeting}) {
+  Calls(this.chat, {required this.inMeeting, String Function(String bn, String en)? t}) : _t = t ?? ((_, en) => en) {
     chat.on('call:incoming', (d) => _incoming(d['callId'] as String));
     chat.on('call:update', (d) => _update(d['callId'] as String));
     chat.on('call:ended', (d) => _ended(d['callId'] as String, d['outcome'] as String? ?? 'ended'));
@@ -48,6 +48,8 @@ class Calls extends ChangeNotifier {
   }
 
   final Chat chat;
+  /// Bangla or English, as the person chose.
+  final String Function(String bn, String en) _t;
   final bool Function() inMeeting;
   Json? info;
   Json? incoming;
@@ -227,8 +229,8 @@ class Calls extends ChangeNotifier {
     if (error is ApiError && error.code == 'hosting_verification') {
       return blockedMessage;
     }
-    if (error is ApiError && error.status == 0) return 'Connection unavailable. Try calling again.';
-    return error is ApiError ? error.message : 'The call could not connect.';
+    if (error is ApiError && error.status == 0) return _t('সংযোগ পাওয়া যাচ্ছে না। আবার কল করুন।', 'Connection unavailable. Try calling again.');
+    return error is ApiError ? error.message : _t('কলটি সংযুক্ত হয়নি।', 'The call could not connect.');
   }
 
   /// A call this phone joined on the server but could not connect to: leave it so nobody stays "on a call".
@@ -244,16 +246,16 @@ class Calls extends ChangeNotifier {
   // ───────── Outgoing ─────────
 
   Future<String?> start(String conversationId, bool video) async {
-    if (inMeeting()) return 'Leave your meeting before starting a call.';
+    if (inMeeting()) return _t('কল করার আগে মিটিং থেকে বের হন।', 'Leave your meeting before starting a call.');
     if (phase != null) { showCall(false); return null; }
     if (incoming != null) { showCall(false); return null; }
     if (_starting || _answering) return null;
     if (recoverable != null) return resume();
     final keys = chat.session.keys;
-    if (keys == null) return 'Your encryption keys are not ready yet.';
+    if (keys == null) return _t('এনক্রিপশন কী এখনো তৈরি হয়নি। একটু পরে চেষ্টা করুন।', 'Your encryption keys are not ready yet.');
     _starting = true;
     try {
-      if (!await _permissions(video)) return 'Allow the microphone to call.';
+      if (!await _permissions(video)) return _t('কল করতে মাইক্রোফোনের অনুমতি দিন।', 'Allow the microphone to call.');
       final callKey = Crypto.instance.newCallKey();
       final self = Recipient(deviceId: chat.session.deviceId!, identityKey: keys.publicKey);
       Future<dynamic> startWith(List<Recipient> devices) => api.post('/meet/calls', {
@@ -277,6 +279,7 @@ class Calls extends ChangeNotifier {
       micOn = true;
       camOn = video;
       speakerOn = video;
+      outputId = null;
       phase = call['state'] == 'active' ? CallPhase.connecting : CallPhase.outgoing;
       endReason = null;
       startedAt = null;
@@ -330,12 +333,12 @@ class Calls extends ChangeNotifier {
   // ───────── Incoming ─────────
 
   Future<String?> resume() async {
-    if (inMeeting()) return 'Leave your meeting before rejoining the call.';
+    if (inMeeting()) return _t('কলে ফিরতে আগে মিটিং থেকে বের হন।', 'Leave your meeting before rejoining the call.');
     final call = recoverable;
     if (call == null || _starting || _answering || phase != null) return null;
     _starting = true;
     try {
-      if (!await _permissions(false)) return 'Allow the microphone to rejoin.';
+      if (!await _permissions(false)) return _t('কলে ফিরতে মাইক্রোফোনের অনুমতি দিন।', 'Allow the microphone to rejoin.');
       final key = await _keyFor(call);
       final r = await api.post('/meet/calls/${call['id']}/resume');
       info = r['call'] as Json;
@@ -344,6 +347,7 @@ class Calls extends ChangeNotifier {
       micOn = true;
       camOn = false;
       speakerOn = call['media'] == 'video';
+      outputId = null;
       phase = CallPhase.connecting;
       startedAt = DateTime.tryParse(info?['answeredAt'] as String? ?? '');
       _changed();
@@ -398,7 +402,7 @@ class Calls extends ChangeNotifier {
   }
 
   Future<String?> accept(bool video) async {
-    if (inMeeting()) return 'Leave your meeting before answering.';
+    if (inMeeting()) return _t('কল ধরার আগে মিটিং থেকে বের হন।', 'Leave your meeting before answering.');
     final call = incoming;
     if (call == null || _answering || _starting || phase != null) return null;
     _answering = true;
@@ -406,7 +410,7 @@ class Calls extends ChangeNotifier {
     try {
       if (!await _permissions(video)) {
         await decline(call);
-        return 'Allow the microphone to answer.';
+        return _t('কল ধরতে মাইক্রোফোনের অনুমতি দিন।', 'Allow the microphone to answer.');
       }
       final callKey = await _keyFor(call);
       final result = await api.post('/meet/calls/${call['id']}/accept');
@@ -416,6 +420,7 @@ class Calls extends ChangeNotifier {
       micOn = true;
       camOn = video;
       speakerOn = video;
+      outputId = null;
       phase = CallPhase.connecting;
       endReason = null;
       _changed();
@@ -477,8 +482,12 @@ class Calls extends ChangeNotifier {
     _changed();
   }
 
+  /// The output picked in the audio sheet (null: the phone's own speaker or earpiece, per [speakerOn]).
+  String? outputId;
+
   Future<void> toggleSpeaker() async {
     speakerOn = !speakerOn;
+    outputId = null;
     try {
       await AudioManager.instance.setSpeakerOutputPreferred(speakerOn);
     } catch (_) {}
@@ -486,8 +495,17 @@ class Calls extends ChangeNotifier {
   }
 
   Future<void> selectOutput(MediaDevice device) async {
+    if (device.deviceId == 'speaker' || device.deviceId == 'earpiece') {
+      speakerOn = device.deviceId == 'speaker';
+      outputId = null;
+      try {
+        await AudioManager.instance.setSpeakerOutputPreferred(speakerOn);
+      } catch (_) {}
+    } else {
+      speakerOn = false;
+      outputId = device.deviceId;
+    }
     await Hardware.instance.selectAudioOutput(device);
-    speakerOn = device.deviceId == 'speaker';
     _changed();
   }
 

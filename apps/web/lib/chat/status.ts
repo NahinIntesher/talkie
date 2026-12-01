@@ -20,6 +20,9 @@ export interface StatusBody extends e2ee.MessageBody {
 export interface StatusItem extends Omit<WireStatus, 'ciphertext' | 'nonce' | 'sealedKey'> {
   body: StatusBody | null;
   viewCount?: number;
+  reactionCount?: number;
+  /** My reaction to someone else's update. */
+  myReaction?: string | null;
 }
 
 export interface StatusGroup {
@@ -43,7 +46,7 @@ export const useStatus = create<StatusState>(() => emptyStatus);
 export const STATUS_BACKGROUNDS = ['#d97706', '#b45309', '#db2777', '#0ea5e9', '#059669', '#7c3aed', '#dc2626', '#0f172a'];
 export const STATUS_FONTS = ['font-sans', 'font-serif', 'font-mono', 'italic font-semibold'];
 
-async function decrypt(list: Array<WireStatus & { viewCount?: number }>): Promise<StatusItem[]> {
+async function decrypt(list: Array<WireStatus & { viewCount?: number; reactionCount?: number; myReaction?: string | null }>): Promise<StatusItem[]> {
   const keys = deviceKeys();
   const known = await senderKeys(list.map((s) => s.senderDeviceId)).catch(() => new Map<string, string>());
   return list.map(({ ciphertext, nonce, sealedKey, ...rest }) => {
@@ -58,7 +61,7 @@ async function decrypt(list: Array<WireStatus & { viewCount?: number }>): Promis
 export async function loadStatus() {
   const account = useChat.getState().me;
   if (!account) return;
-  const feed = await retryTemporary(() => api<{ mine: Array<WireStatus & { viewCount: number }>; others: WireStatus[]; mutedOwnerIds: string[] }>('/chat/status/feed'));
+  const feed = await retryTemporary(() => api<{ mine: Array<WireStatus & { viewCount: number; reactionCount?: number }>; others: Array<WireStatus & { myReaction?: string | null }>; mutedOwnerIds: string[] }>('/chat/status/feed'));
   if (useChat.getState().me !== account) return;
   const [mine, others] = await Promise.all([decrypt(feed.mine), decrypt(feed.others)]);
   if (useChat.getState().me !== account) return;
@@ -135,11 +138,30 @@ export function markViewed(item: StatusItem) {
   void api(`/chat/status/${item.id}/view`, { method: 'POST', body: {} }).catch(() => viewedSent.delete(item.id));
 }
 
-export const reactToStatus = (id: string, reaction: string) => api(`/chat/status/${id}/view`, { method: 'POST', body: { reaction } });
+function setMyReaction(id: string, reaction: string | null) {
+  useStatus.setState((state) => ({
+    groups: state.groups.map((g) => (g.items.some((i) => i.id === id) ? { ...g, items: g.items.map((i) => (i.id === id ? { ...i, myReaction: reaction } : i)) } : g)),
+  }));
+}
 
+/** Reacts at once on screen; undone if the server refuses. */
+export async function reactToStatus(item: StatusItem, reaction: string) {
+  const before = item.myReaction ?? null;
+  setMyReaction(item.id, reaction);
+  try {
+    await api(`/chat/status/${item.id}/view`, { method: 'POST', body: { reaction } });
+  } catch (error) {
+    setMyReaction(item.id, before);
+    throw error;
+  }
+}
+
+/** Who saw one of my updates, newest first; also refreshes its counts. */
 export async function statusViewers(id: string): Promise<StatusViewer[]> {
   const { viewers } = await api<{ viewers: StatusViewer[] }>(`/chat/status/${id}/viewers`);
   void loadProfiles(viewers.map((v) => v.userId));
+  const reactionCount = viewers.filter((v) => v.reaction).length;
+  useStatus.setState((state) => ({ mine: state.mine.map((i) => (i.id === id ? { ...i, viewCount: viewers.length, reactionCount } : i)) }));
   return viewers;
 }
 

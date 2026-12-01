@@ -10,12 +10,14 @@ import 'package:provider/provider.dart';
 
 import '../chat/chat.dart';
 import '../chat/models.dart';
+import '../core/config.dart';
 import '../core/prefs.dart';
 import '../meet/meet_screen.dart';
 import '../meet/meeting.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'audio_output.dart';
 import 'calls.dart';
 
 /// Sits above every screen: the incoming-call card and the full-screen call.
@@ -31,6 +33,9 @@ class CallOverlay extends StatefulWidget {
 class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
   Route<void>? route;
   Route<void>? ringRoute;
+
+  /// The incoming call sent away with Back: it keeps ringing, as a slim banner over the app (like WhatsApp).
+  String? collapsedIncoming;
   Map<String, dynamic>? notice;
   bool? callWindow;
   bool pip = false;
@@ -78,7 +83,11 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
           }
           if (calls.incoming?['id'] != id) await calls.checkIncoming();
           if (!mounted || calls.incoming?['id'] != id) return;
-          if (event.method == 'answer') await _answer(calls);
+          if (event.method == 'answer') {
+            await _answer(calls);
+          } else if (mounted) {
+            setState(() => collapsedIncoming = null);
+          }
           return;
         }
         if (event.arguments == 'call:${calls.info?['id']}' &&
@@ -135,9 +144,11 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
       final answer = pendingAction == 'answer';
       pendingOpen = null;
       pendingAction = 'open';
+      if (collapsedIncoming != null) setState(() => collapsedIncoming = null);
       if (answer) unawaited(_answer(calls));
     }
-    // The incoming call always takes the whole screen (as on WhatsApp); Back only sends Talkie to the background.
+    if (calls.incoming == null && collapsedIncoming != null) collapsedIncoming = null;
+    // Full screen as its own route: Back returns to the app and the call keeps ringing in a banner.
     if (ringFull && ringRoute == null) {
       final page = PageRouteBuilder<void>(
         opaque: true,
@@ -145,9 +156,12 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
         transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
       );
       ringRoute = page;
+      final id = calls.incoming?['id'] as String?;
       unawaited(
         nav.push(page).then((_) {
-          if (mounted && ringRoute == page) ringRoute = null;
+          if (!mounted || ringRoute != page) return;
+          ringRoute = null;
+          if (context.read<Calls>().incoming?['id'] == id) setState(() => collapsedIncoming = id);
         }),
       );
     } else if (!ringFull && ringRoute != null) {
@@ -223,7 +237,7 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
     final since = active ? calls.startedAt : m?.startedAt;
     final ringing = calls.incoming;
     final showRing = ringing != null && calls.phase == null && !pip && !meeting;
-    final ringFull = showRing;
+    final ringFull = showRing && collapsedIncoming != ringing['id'];
     final data = active || meeting
         ? <String, dynamic>{
             'id': active ? 'call:${call!['id']}' : 'meet:${m!.code}',
@@ -236,6 +250,9 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
             'pip': video && (active ? !calls.minimized : hub.visible),
             'muteLabel': mic ? t('মিউট', 'Mute') : t('আনমিউট', 'Unmute'),
             'mediaActive': true,
+            // The other person's photo on the ongoing-call notification (initials when there is none).
+            if (active && _peerAvatar(chat, call!) != null) 'avatarUrl': Config.asset(_peerAvatar(chat, call)!),
+            'origin': Config.origin,
             // The caller hears a ringback tone until someone answers (also with the app in the background).
             if (active && calls.phase == CallPhase.outgoing) 'tone': 'outgoing',
             if (active && calls.phase == CallPhase.outgoing) 'ringUntil': callRingDeadline(call!),
@@ -257,6 +274,9 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
             'incoming': true,
             'tone': 'incoming',
             'ringUntil': callRingDeadline(ringing),
+            if (_peerAvatar(chat, ringing) != null) 'avatarUrl': Config.asset(_peerAvatar(chat, ringing)!),
+            'origin': Config.origin,
+            'missedText': ringing['media'] == 'video' ? t('মিসড ভিডিও কল', 'Missed video call') : t('মিসড ভয়েস কল', 'Missed voice call'),
           }
         : null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -337,11 +357,89 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
             Expanded(child: small ? MediaQuery.removePadding(context: context, removeTop: true, child: widget.child) : widget.child),
           ],
         ),
+        if (showRing && !ringFull)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: _IncomingBanner(onExpand: () => setState(() => collapsedIncoming = null)),
+          ),
         if (pip)
           Positioned.fill(
             child: _Picture(room: active ? calls.room : m?.room, name: name),
           ),
       ],
+    );
+  }
+}
+
+/// The ringing call after Back: a heads-up card with Decline and Accept; tap it to see the full screen again.
+class _IncomingBanner extends StatelessWidget {
+  const _IncomingBanner({required this.onExpand});
+  final VoidCallback onExpand;
+
+  @override
+  Widget build(BuildContext context) {
+    final calls = context.watch<Calls>();
+    final chat = context.watch<Chat>();
+    final t = context.watch<Prefs>().t;
+    final p = context.palette;
+    final call = calls.incoming;
+    if (call == null) return const SizedBox.shrink();
+    final video = call['media'] == 'video';
+    final name = _peerName(chat, call);
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+        child: Material(
+          color: const Color(0xFF1F2125),
+          elevation: 12,
+          shadowColor: Colors.black54,
+          borderRadius: BorderRadius.circular(24),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onExpand,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+              child: Row(children: [
+                Avatar(name: name, url: _peerAvatar(chat, call), size: 46),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+                    const SizedBox(height: 2),
+                    Row(children: [
+                      Icon(video ? LucideIcons.video : LucideIcons.phone, size: 13, color: Colors.white60),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          video ? t('ভিডিও কল আসছে', 'Incoming video call') : t('ভয়েস কল আসছে', 'Incoming voice call'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white60, fontWeight: FontWeight.w600, fontSize: 13),
+                        ),
+                      ),
+                    ]),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                _RoundButton(icon: LucideIcons.phoneOff, color: p.danger, size: 44, onTap: () => calls.decline()),
+                const SizedBox(width: 10),
+                _RoundButton(
+                  icon: video ? LucideIcons.video : LucideIcons.phone,
+                  color: p.success,
+                  size: 44,
+                  onTap: () async {
+                    final error = await calls.accept(video);
+                    if (error != null && context.mounted) showMessage(context, error, error: true);
+                  },
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ).animate().slideY(begin: -1, end: 0, duration: 320.ms, curve: Curves.easeOutCubic),
     );
   }
 }
@@ -371,13 +469,8 @@ class _IncomingScreen extends StatelessWidget {
         Text(label, style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
       ],
     );
-    void minimise() => unawaited(CallOverlay.native.invokeMethod<void>('background').catchError((Object _) {}));
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) minimise();
-      },
-      child: Material(
+    void minimise() => Navigator.maybePop(context);
+    return Material(
       color: const Color(0xFF111315),
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -426,7 +519,6 @@ class _IncomingScreen extends StatelessWidget {
           ),
         ])),
       ),
-    ),
     );
   }
 }
@@ -511,33 +603,13 @@ class _CallScreenState extends State<_CallScreen> {
   Timer? tick;
   Offset? previewOffset;
 
-  Future<void> _audioOutput(Calls calls) async {
-    final List<MediaDevice> outputs;
-    try {
-      outputs = await Hardware.instance.audioOutputs();
-    } catch (_) {
-      await calls.toggleSpeaker();
-      return;
-    }
-    if (!mounted) return;
-    if (!outputs.any((device) => device.deviceId == 'bluetooth' || device.deviceId == 'wired-headset')) {
-      await calls.toggleSpeaker();
-      return;
-    }
-    final t = context.read<Prefs>().t;
-    final output = await showModalBottomSheet<MediaDevice>(context: context, builder: (sheet) =>
-      SafeArea(child: ListView(shrinkWrap: true, children: [
-        ListTile(title: Text(t('অডিও আউটপুট', 'Audio output'))),
-        for (final device in outputs)
-          ListTile(title: Text(device.label), onTap: () => Navigator.pop(sheet, device)),
-      ])));
-    if (output == null || !mounted) return;
-    try {
-      await calls.selectOutput(output);
-    } catch (_) {
-      if (mounted) showMessage(context, t('অডিও আউটপুট বদলানো যায়নি', 'Couldn’t switch audio output'), error: true);
-    }
-  }
+  Future<void> _audioOutput(Calls calls) => chooseAudioOutput(
+        context,
+        current: calls.outputId,
+        speakerOn: calls.speakerOn,
+        toggleSpeaker: calls.toggleSpeaker,
+        select: calls.selectOutput,
+      );
 
   @override
   void initState() {
@@ -692,13 +764,9 @@ class _CallScreenState extends State<_CallScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
                       _RoundButton(
-                        icon: calls.speakerOn
-                            ? LucideIcons.volume2
-                            : LucideIcons.ear,
-                        color: calls.speakerOn ? Colors.white : Colors.white12,
-                        iconColor: calls.speakerOn
-                            ? Colors.black
-                            : Colors.white,
+                        icon: outputIcon(calls.outputId, speakerOn: calls.speakerOn),
+                        color: calls.speakerOn || isExternalOutput(calls.outputId) ? Colors.white : Colors.white12,
+                        iconColor: calls.speakerOn || isExternalOutput(calls.outputId) ? Colors.black : Colors.white,
                         onTap: () => _audioOutput(calls),
                       ),
                       _RoundButton(

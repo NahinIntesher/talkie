@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
-import { CalendarClock, Copy, Keyboard, Link2, Lock, Plus, Users, Video } from 'lucide-react';
+import { CalendarClock, Copy, Keyboard, Link2, Lock, Plus, UserPlus, Video } from 'lucide-react';
 import type { MeetingInfo } from '@talkie/contracts';
 import { Avatar, Button, TextField } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
@@ -191,10 +191,15 @@ export default function MeetPage() {
                 </Button>
               </form>
             </div>
-            <p className="mt-6 flex items-center gap-1.5 text-sm text-subtle">
-              <Lock className="size-4" aria-hidden />
-              talkie.kodofact.com/meet/abc-defg-hij
-            </p>
+            <div className="mt-6 flex flex-wrap items-center gap-2 text-sm font-semibold">
+              <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-success/12 px-3 text-success">
+                <Lock className="size-3.5" aria-hidden />
+                {locale === 'bn' ? 'এন্ড-টু-এন্ড এনক্রিপ্টেড' : 'End-to-end encrypted'}
+              </span>
+              <span className="inline-flex h-8 items-center rounded-full bg-surface-2 px-3 text-muted tabular-nums">
+                {dayLabel(new Date().toISOString(), locale)} · {timeOf(new Date().toISOString(), locale)}
+              </span>
+            </div>
           </div>
           {/* Decorative: only where there is room for it. */}
           <div className="hidden md:block">
@@ -205,74 +210,102 @@ export default function MeetPage() {
         {loadFailed && <Button className="mt-6" variant="secondary" onClick={() => void load()}>
           {locale === 'bn' ? 'মিটিং আবার লোড করুন' : 'Retry loading meetings'}
         </Button>}
-        {invitations.length > 0 && <section className="mt-12">
-          <h2 className="flex items-center gap-2 text-lg font-bold">
-            {locale === 'bn' ? 'আমন্ত্রণ' : 'Invitations'}
-            <span className="rounded-full bg-brand-soft px-2 py-0.5 text-xs font-extrabold text-brand">{invitations.length}</span>
-          </h2>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            {invitations.map((meeting) => (
-              <motion.div key={meeting.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex items-center gap-4 rounded-3xl border border-brand/25 bg-surface p-4 shadow-soft">
-                <Avatar name={nameOf(chat, meeting.hostId, '')} src={chat.profiles[meeting.hostId]?.avatarUrl} size={48} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-bold">{meeting.title || meeting.code}</p>
-                  <p className="mt-0.5 truncate text-sm text-muted">
-                    {meeting.status === 'live'
-                      ? <span className="inline-flex items-center gap-1.5 font-semibold text-success"><span className="size-2 animate-pulse rounded-full bg-success" />{t.live}</span>
-                      : nameOf(chat, meeting.hostId, '')}
-                  </p>
-                </div>
-                <Button size="sm" onClick={() => void acceptInvitation(meeting)}>
-                  {meeting.status === 'live' ? t.join : locale === 'bn' ? 'গ্রহণ করুন' : 'Accept'}
-                </Button>
-              </motion.div>
-            ))}
-          </div>
-        </section>}
-        <section className="mt-14">
-          <h2 className="text-lg font-bold">{t.upcoming}</h2>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            {[...(meetings ?? [])].sort((a, b) => Number(b.status === 'live') - Number(a.status === 'live')).map((meeting) => (
-              <motion.div key={meeting.id} layout className={clsx('flex flex-col rounded-3xl border bg-surface p-5 shadow-soft transition-shadow hover:shadow-float', meeting.status === 'live' ? 'border-success/40' : 'border-border')}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate font-bold">{meeting.title || meeting.code}</p>
-                    <p className="mt-1 text-sm text-muted">
-                      {meeting.status === 'live' ? (
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-success">
-                          <span className="size-2 animate-pulse rounded-full bg-success" />
-                          {t.live} · {meeting.participantCount}
-                        </span>
-                      ) : meeting.scheduledStartAt ? (
-                        `${dayLabel(meeting.scheduledStartAt, locale)}, ${timeOf(meeting.scheduledStartAt, locale)}`
-                      ) : (
-                        meeting.code
-                      )}
-                    </p>
-                    <p className="mt-1 text-xs text-subtle">
-                      {t.host}: {nameOf(chat, meeting.hostId, locale === 'bn' ? 'আপনি' : 'You')}
-                    </p>
-                  </div>
-                  <span className={clsx('inline-flex size-11 shrink-0 items-center justify-center rounded-2xl', meeting.status === 'live' ? 'bg-success/15 text-success' : 'bg-brand-soft text-brand')}>
-                    {meeting.status === 'live' ? <Video className="size-5" aria-hidden /> : <Users className="size-5" aria-hidden />}
-                  </span>
-                </div>
-                <div className="mt-4 flex gap-2">
+        {invitations.length > 0 && (
+          <section className="mt-12">
+            <SectionTitle count={invitations.length}>{locale === 'bn' ? 'আমন্ত্রণ' : 'Invitations'}</SectionTitle>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {invitations.map((meeting, index) => (
+                <MeetingCard
+                  key={meeting.id}
+                  index={index}
+                  meeting={meeting}
+                  leading={<Avatar name={nameOf(chat, meeting.hostId, '')} src={chat.profiles[meeting.hostId]?.avatarUrl} size={48} />}
+                  meta={meeting.status === 'live' ? <LiveDot label={t.live} /> : nameOf(chat, meeting.hostId, '')}
+                  actions={
+                    <Button size="sm" className="flex-1" onClick={() => void acceptInvitation(meeting)}>
+                      {meeting.status === 'live' ? t.join : locale === 'bn' ? 'গ্রহণ করুন' : 'Accept'}
+                    </Button>
+                  }
+                />
+              ))}
+            </div>
+          </section>
+        )}
+        {(() => {
+          const all = meetings ?? [];
+          const live = all.filter((m) => m.status === 'live');
+          const rest = all.filter((m) => m.status !== 'live');
+          const card = (meeting: MeetingInfo, index: number) => (
+            <MeetingCard
+              key={meeting.id}
+              index={index}
+              meeting={meeting}
+              leading={
+                <span className={clsx('inline-flex size-12 shrink-0 items-center justify-center rounded-2xl', meeting.status === 'live' ? 'bg-success/15 text-success' : 'bg-brand-gradient text-on-brand shadow-[0_8px_20px_-8px_var(--brand)]')}>
+                  <Video className="size-5" aria-hidden />
+                </span>
+              }
+              meta={
+                meeting.status === 'live' ? (
+                  <LiveDot label={`${t.live} · ${meeting.participantCount}`} />
+                ) : meeting.scheduledStartAt ? (
+                  `${dayLabel(meeting.scheduledStartAt, locale)}, ${timeOf(meeting.scheduledStartAt, locale)}`
+                ) : meeting.title ? (
+                  <span className="font-mono">{meeting.code}</span>
+                ) : locale === 'bn' ? (
+                  'যেকোনো সময় যোগ দিন'
+                ) : (
+                  'Join any time'
+                )
+              }
+              sub={`${t.host}: ${nameOf(chat, meeting.hostId, locale === 'bn' ? 'আপনি' : 'You')}`}
+              actions={
+                <>
                   <Button size="sm" className="flex-1" onClick={() => router.push(`/meet/${meeting.code}`)}>
                     {t.start}
                   </Button>
-                  <Button size="sm" variant="secondary" leading={<Copy className="size-4" aria-hidden />} onClick={() => copyLink(meeting.code)}>
-                    {t.copy}
+                  <Button size="sm" variant="secondary" aria-label={t.copy} title={t.copy} onClick={() => copyLink(meeting.code)}>
+                    <Copy className="size-4" aria-hidden />
                   </Button>
                   {(meeting.myRole === 'host' || meeting.myRole === 'cohost') && (
-                    <Button size="sm" variant="secondary" onClick={() => setInviting(meeting)}>{locale === 'bn' ? 'আমন্ত্রণ' : 'Invite'}</Button>
+                    <Button size="sm" variant="secondary" aria-label={locale === 'bn' ? 'আমন্ত্রণ' : 'Invite'} title={locale === 'bn' ? 'আমন্ত্রণ' : 'Invite'} onClick={() => setInviting(meeting)}>
+                      <UserPlus className="size-4" aria-hidden />
+                    </Button>
                   )}
+                </>
+              }
+            />
+          );
+          return (
+            <>
+              {live.length > 0 && (
+                <section className="mt-12">
+                  <SectionTitle count={live.length}>{locale === 'bn' ? 'এখন চলছে' : 'Happening now'}</SectionTitle>
+                  <div className="grid gap-4 sm:grid-cols-2">{live.map(card)}</div>
+                </section>
+              )}
+              {rest.length > 0 && (
+                <section className="mt-12">
+                  <SectionTitle count={rest.length}>{t.upcoming}</SectionTitle>
+                  <div className="grid gap-4 sm:grid-cols-2">{rest.map(card)}</div>
+                </section>
+              )}
+              {meetings && !meetings.length && !invitations.length && (
+                <div className="mt-16 flex flex-col items-center text-center">
+                  <span className="relative inline-flex size-28 items-center justify-center">
+                    <span className="absolute inset-0 rounded-full bg-brand-soft/60" />
+                    <span className="absolute inset-4 rounded-full bg-brand-soft" />
+                    <CalendarClock className="relative size-9 text-brand" aria-hidden />
+                    <span className="bg-brand-gradient absolute top-2 right-1 inline-flex size-8 items-center justify-center rounded-full border-[3px] border-bg text-on-brand">
+                      <Video className="size-3.5" aria-hidden />
+                    </span>
+                  </span>
+                  <p className="mt-5 text-lg font-bold">{locale === 'bn' ? 'কোনো মিটিং নেই' : 'No meetings yet'}</p>
                 </div>
-              </motion.div>
-            ))}
-          </div>
-          {meetings && !meetings.length && <p className="mt-4 text-sm text-muted">{t.none}</p>}
-        </section>
+              )}
+            </>
+          );
+        })()}
       </div>
 
       <Dialog open={!!inviting} onClose={() => setInviting(null)} title={locale === 'bn' ? 'মিটিংয়ে আমন্ত্রণ' : 'Invite to meeting'}>
@@ -364,7 +397,7 @@ function Illustration() {
   return (
     <div className="relative mx-auto w-full max-w-md" aria-hidden>
       <div className="absolute -inset-8 rounded-full bg-brand-gradient opacity-20 blur-3xl" />
-      <div className="relative grid grid-cols-2 gap-3 rounded-[2rem] bg-[#0b0d1a] p-3 shadow-float">
+      <div className="relative grid grid-cols-2 gap-3 rounded-[2rem] bg-[#1f2125] p-3 shadow-float">
         {tiles.map((tone, index) => (
           <motion.div
             key={tone}
@@ -384,5 +417,49 @@ function Illustration() {
         </div>
       </div>
     </div>
+  );
+}
+
+function SectionTitle({ children, count }: { children: React.ReactNode; count?: number }) {
+  return (
+    <h2 className="mb-4 flex items-center gap-2 px-1 text-xs font-extrabold tracking-[0.08em] text-subtle uppercase">
+      {children}
+      {count !== undefined && <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-soft px-1.5 text-[0.7rem] text-brand">{count}</span>}
+    </h2>
+  );
+}
+
+function LiveDot({ label }: { label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 font-semibold text-success">
+      <span className="size-2 animate-pulse rounded-full bg-success" />
+      {label}
+    </span>
+  );
+}
+
+/** One meeting: the same height, padding and action row everywhere on the page. */
+function MeetingCard({ meeting, leading, meta, sub, actions, index }: { meeting: MeetingInfo; leading: React.ReactNode; meta: React.ReactNode; sub?: string; actions: React.ReactNode; index: number }) {
+  return (
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: Math.min(index, 8) * 0.04, duration: 0.25 }}
+      className={clsx(
+        'flex flex-col gap-4 rounded-3xl border bg-surface p-5 shadow-soft transition-shadow hover:shadow-float',
+        meeting.status === 'live' ? 'border-success/40' : 'border-border',
+      )}
+    >
+      <div className="flex items-center gap-4">
+        {leading}
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-bold">{meeting.title || meeting.code}</p>
+          <p className="mt-0.5 truncate text-sm text-muted">{meta}</p>
+          {sub && <p className="mt-0.5 truncate text-xs font-medium text-subtle">{sub}</p>}
+        </div>
+      </div>
+      <div className="flex gap-2">{actions}</div>
+    </motion.div>
   );
 }
