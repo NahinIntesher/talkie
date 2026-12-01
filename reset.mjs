@@ -114,7 +114,7 @@ var MAX_SEQUENCE = (1n << SEQUENCE_BITS) - 1n;
 
 // scripts/cpanel-reset.ts
 var SERVICES = ["bus", "auth", "users", "chat", "media", "meet", "notify", "admin"];
-var KEEP = /(^|_)schema_migrations$/;
+var KEEP = /((^|_)schema_migrations|^reserved_usernames)$/;
 async function main() {
   const really = process.argv.includes("--delete-everything");
   const env = loadConfig({});
