@@ -2,6 +2,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'dart:math' as math;
+
 import '../core/config.dart';
 import 'theme.dart';
 
@@ -54,6 +56,25 @@ class Avatar extends StatelessWidget {
     );
   }
 }
+
+/// Status and navigation bars drawn over the app (edge-to-edge): see-through, with icons that suit the theme.
+/// With Android's three-button navigation the system adds a soft scrim behind the buttons so they stay visible.
+SystemUiOverlayStyle systemBars(Brightness brightness, {bool darkScreen = false}) {
+  final dark = darkScreen || brightness == Brightness.dark;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+    statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarDividerColor: Colors.transparent,
+    systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+    systemNavigationBarContrastEnforced: true,
+  );
+}
+
+/// Space a bottom sheet or the end of a list must keep free: the keyboard, or else the system navigation bar.
+double bottomClearance(BuildContext context) =>
+    math.max(MediaQuery.viewInsetsOf(context).bottom, MediaQuery.paddingOf(context).bottom);
 
 /// The main call-to-action button with the brand gradient.
 class GradientButton extends StatelessWidget {

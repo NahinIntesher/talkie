@@ -112,7 +112,7 @@ export default function StatusPage() {
   return (
     <div className="flex h-full">
       <section className="flex h-full w-full flex-col border-r border-border bg-surface md:w-[380px] lg:w-[420px]">
-        <div className="flex items-center justify-between px-5 pt-5 pb-3">
+        <div className="flex h-[4.25rem] shrink-0 items-center justify-between px-5 pt-2">
           <h1 className="text-2xl font-extrabold tracking-tight">{t.title}</h1>
           <div className="flex gap-1">
             <IconButton label={t.text} onClick={() => setComposer('text')}>
@@ -135,7 +135,7 @@ export default function StatusPage() {
           }}
         />
 
-        <div className="scrollbar-thin flex-1 overflow-y-auto px-2 pb-4">
+        <div className="scrollbar-thin flex-1 overflow-y-auto px-2 pt-2 pb-4">
           {(loadFailed || status.unavailable > 0) && (
             <div className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
               <span>{loadFailed
@@ -149,7 +149,7 @@ export default function StatusPage() {
           {/* My status */}
           <button
             onClick={() => (status.mine.length ? setViewing({ ownerId: user!.id, index: 0 }) : setComposer('text'))}
-            className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left transition-colors hover:bg-surface-2"
+            className="mb-1 flex w-full items-center gap-3 rounded-2xl border border-border bg-bg/40 px-3 py-3 text-left transition-colors hover:bg-surface-2"
           >
             <span className="relative">
               <StatusRing count={status.mine.length} viewed={0} size={56}>

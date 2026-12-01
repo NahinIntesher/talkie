@@ -168,7 +168,7 @@ class _MeetScreenState extends State<MeetScreen> {
       context: context,
       isScrollControlled: true,
       builder: (sheet) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + MediaQuery.viewInsetsOf(sheet).bottom),
+        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomClearance(sheet)),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(t('কোড দিয়ে যোগ দিন', 'Join with a code'), style: Theme.of(sheet).textTheme.titleLarge),
           const SizedBox(height: 16),
@@ -199,25 +199,134 @@ class _MeetScreenState extends State<MeetScreen> {
 
   String _title(Json m) => (m['title'] as String?)?.isNotEmpty == true ? m['title'] as String : m['code'] as String;
 
+  /// Schedule a meeting for later: a title, a day and a start time; it lasts an hour unless changed.
+  Future<void> _schedule() async {
+    final t = context.read<Prefs>().t;
+    final title = TextEditingController();
+    var day = DateTime.now();
+    var time = TimeOfDay.fromDateTime(DateTime.now().add(const Duration(minutes: 30)));
+    var minutes = 60;
+    final go = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, setSheet) {
+          final prefs = context.read<Prefs>();
+          final p = sheet.palette;
+          Widget pick(IconData icon, String label, VoidCallback onTap) => Expanded(
+                child: Material(
+                  color: p.surface2,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: onTap,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                      child: Row(children: [
+                        Icon(icon, size: 18, color: p.brand),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
+                      ]),
+                    ),
+                  ),
+                ),
+              );
+          final start = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+          return Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottomClearance(sheet)),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(t('মিটিংয়ের সময় ঠিক করুন', 'Schedule a meeting'), style: Theme.of(sheet).textTheme.titleLarge),
+              const SizedBox(height: 16),
+              TextField(
+                controller: title,
+                maxLength: 160,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(hintText: t('শিরোনাম', 'Title'), counterText: ''),
+              ),
+              const SizedBox(height: 12),
+              Row(children: [
+                pick(LucideIcons.calendar, listTime(start, prefs), () async {
+                  final picked = await showDatePicker(context: sheet, initialDate: day, firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 365)));
+                  if (picked != null) setSheet(() => day = picked);
+                }),
+                const SizedBox(width: 10),
+                pick(LucideIcons.clock, clock(start, prefs), () async {
+                  final picked = await showTimePicker(context: sheet, initialTime: time);
+                  if (picked != null) setSheet(() => time = picked);
+                }),
+              ]),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, children: [
+                for (final length in const [30, 60, 90])
+                  ChoiceChip(
+                    label: Text(length == 60 ? t('১ ঘণ্টা', '1 hour') : length == 30 ? t('৩০ মিনিট', '30 min') : t('দেড় ঘণ্টা', '1.5 hours')),
+                    selected: minutes == length,
+                    showCheckmark: false,
+                    onSelected: (_) => setSheet(() => minutes = length),
+                  ),
+              ]),
+              const SizedBox(height: 18),
+              GradientButton(label: t('তৈরি করুন', 'Create'), onPressed: () => Navigator.pop(sheet, true)),
+            ]),
+          );
+        },
+      ),
+    );
+    if (go != true || !mounted) {
+      title.dispose();
+      return;
+    }
+    final start = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+    setState(() => busy = true);
+    try {
+      await api.post('/meet/meetings', {
+        'title': title.text.trim(),
+        'access': 'trusted',
+        'scheduledStartAt': start.toUtc().toIso8601String(),
+        'scheduledEndAt': start.add(Duration(minutes: minutes)).toUtc().toIso8601String(),
+      });
+      await load();
+      if (mounted) showMessage(context, t('মিটিং তৈরি হয়েছে', 'Meeting scheduled'));
+    } catch (error) {
+      if (mounted) showMessage(context, '$error', error: true);
+    } finally {
+      title.dispose();
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final prefs = context.watch<Prefs>();
     final chat = context.watch<Chat>();
     final t = prefs.t;
     final p = context.palette;
-    final live = meetings.where((m) => m['status'] == 'live').toList();
-    final upcoming = meetings.where((m) => m['status'] != 'live').toList()
-      ..sort((a, b) => (a['scheduledStartAt'] as String? ?? '').compareTo(b['scheduledStartAt'] as String? ?? ''));
-    final hosts = invitations.map((m) => m['hostId']).whereType<String>();
+    final now = DateTime.now();
+    final hosts = [...invitations, ...meetings].map((m) => m['hostId']).whereType<String>();
     if (hosts.isNotEmpty) chat.loadProfiles(hosts);
 
-    // One spacing scale for the page: 4 · 8 · 12 · 16 · 20 · 28.
-    const gutter = 20.0;
+    DateTime? startOf(Json m) => m['scheduledStartAt'] != null ? DateTime.parse(m['scheduledStartAt'] as String).toLocal() : null;
+    // Live first, then by start time; meetings without a time (links) last.
+    final ordered = [...meetings]..sort((a, b) {
+        final live = (b['status'] == 'live' ? 1 : 0) - (a['status'] == 'live' ? 1 : 0);
+        if (live != 0) return live;
+        final sa = startOf(a), sb = startOf(b);
+        if (sa == null || sb == null) return sa == null ? (sb == null ? 0 : 1) : -1;
+        return sa.compareTo(sb);
+      });
+
+    String timeLabel(Json m) {
+      if (m['status'] == 'live') return t('এখন', 'Now');
+      final when = startOf(m);
+      if (when == null) return t('লিংক', 'Link');
+      final sameDay = when.year == now.year && when.month == now.month && when.day == now.day;
+      return sameDay ? clock(when, prefs) : listTime(when, prefs);
+    }
 
     Widget section(String label, {int? count}) => Padding(
-          padding: const EdgeInsets.fromLTRB(4, 28, 4, 12),
+          padding: const EdgeInsets.fromLTRB(2, 28, 2, 12),
           child: Row(children: [
-            Text(label.toUpperCase(), style: TextStyle(fontSize: 12.5, letterSpacing: 0.8, fontWeight: FontWeight.w800, color: p.subtle)),
+            Text(label.toUpperCase(), style: TextStyle(fontSize: 12, letterSpacing: 0.9, fontWeight: FontWeight.w800, color: p.subtle)),
             if (count != null) ...[
               const SizedBox(width: 8),
               Container(
@@ -231,322 +340,252 @@ class _MeetScreenState extends State<MeetScreen> {
           ]),
         );
 
-    Widget card(Json m, {required Widget trailing, bool invitation = false, int index = 0}) {
-      final isLive = m['status'] == 'live';
-      final host = m['hostId'] as String?;
-      final when = m['scheduledStartAt'] != null ? DateTime.parse(m['scheduledStartAt'] as String).toLocal() : null;
-      final meta = TextStyle(color: p.subtle, fontWeight: FontWeight.w700, fontSize: 13);
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Material(
-          color: p.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: isLive ? p.success.withValues(alpha: 0.45) : p.border),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: invitation ? null : () => open(m['code'] as String),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(children: [
-                SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: invitation && host != null
-                      ? Avatar(name: chat.nameOf(host), url: chat.profiles[host]?.avatarUrl, size: 48)
-                      : DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: isLive ? null : p.gradient,
-                            color: isLive ? p.success.withValues(alpha: 0.14) : null,
-                            borderRadius: BorderRadius.circular(15),
-                          ),
-                          child: Icon(LucideIcons.video, color: isLive ? p.success : Palette.onBrand, size: 22),
-                        ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Text(_title(m), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: p.text)),
-                    const SizedBox(height: 4),
-                    Row(children: [
-                      if (isLive) ...[
-                        Container(width: 7, height: 7, decoration: BoxDecoration(color: p.success, shape: BoxShape.circle))
-                            .animate(onPlay: (c) => c.repeat(reverse: true))
-                            .fade(begin: 1, end: 0.3, duration: 800.ms),
-                        const SizedBox(width: 6),
-                        Text(t('চলছে', 'Live now'), style: meta.copyWith(color: p.success, fontWeight: FontWeight.w800)),
-                      ] else
-                        Flexible(
-                          child: Text(
-                            when != null ? '${listTime(when, prefs)} · ${clock(when, prefs)}' : m['code'] as String,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: meta,
-                          ),
-                        ),
-                      if (invitation && host != null) ...[
-                        Text('  ·  ', style: meta),
-                        Flexible(child: Text(chat.nameOf(host), maxLines: 1, overflow: TextOverflow.ellipsis, style: meta)),
-                      ],
-                    ]),
-                  ]),
-                ),
-                const SizedBox(width: 12),
-                trailing,
-              ]),
+    Widget pill(String label, VoidCallback onTap, {Color? color, Color? text}) => SizedBox(
+          height: 36,
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: color ?? Palette.fill[1],
+              foregroundColor: text ?? Palette.onBrand,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              shape: const StadiumBorder(),
+              textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
             ),
+            onPressed: onTap,
+            child: Text(label),
           ),
-        ),
-      ).animate().fadeIn(delay: (40 * index).ms, duration: 260.ms).slideY(begin: 0.06, end: 0, curve: Curves.easeOutCubic);
-    }
-
-    Widget pill(String label, VoidCallback onPressed, {bool primary = true}) => SizedBox(
-          height: 38,
-          child: primary
-              ? FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Palette.fill[1],
-                    foregroundColor: Palette.onBrand,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    shape: const StadiumBorder(),
-                    textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                  ),
-                  onPressed: onPressed,
-                  child: Text(label),
-                )
-              : OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: p.brand,
-                    side: BorderSide(color: p.brand.withValues(alpha: 0.45)),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    shape: const StadiumBorder(),
-                    textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                  ),
-                  onPressed: onPressed,
-                  child: Text(label),
-                ),
         );
 
-    final empty = !loadFailed && invitations.isEmpty && meetings.isEmpty;
-    var i = 0;
+    Widget iconAction(IconData icon, String tip, VoidCallback onTap) => IconButton.filledTonal(
+          tooltip: tip,
+          constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+          padding: EdgeInsets.zero,
+          style: IconButton.styleFrom(backgroundColor: p.surface2, foregroundColor: p.muted),
+          onPressed: onTap,
+          icon: Icon(icon, size: 17),
+        );
+
+    // One row of the day's timeline: a slim time column, the line, then the meeting.
+    Widget slot(Json m, int index) {
+      final live = m['status'] == 'live';
+      final mine = m['myRole'] == 'host' || m['myRole'] == 'cohost';
+      final when = startOf(m);
+      final host = m['hostId'] as String?;
+      final count = (m['participantCount'] as num?)?.toInt() ?? 0;
+      final sub = live
+          ? t('চলছে · ${digits('$count', prefs)} জন', 'Live · $count ${count == 1 ? 'person' : 'people'}')
+          : [
+              if (when != null) '${listTime(when, prefs)} · ${clock(when, prefs)}' else t('যেকোনো সময় যোগ দিন', 'Join any time'),
+              if (host != null && host != chat.me) chat.nameOf(host),
+            ].join(' · ');
+      return IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(
+            width: 40,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 22),
+              child: Text(timeLabel(m), maxLines: 1, overflow: TextOverflow.fade, softWrap: false,
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: live ? p.success : p.subtle)),
+            ),
+          ),
+          SizedBox(
+            width: 18,
+            child: Stack(alignment: Alignment.topCenter, children: [
+              Positioned.fill(child: Center(child: Container(width: 2, color: p.border))),
+              Positioned(
+                top: 22,
+                child: Container(
+                  width: 11,
+                  height: 11,
+                  decoration: BoxDecoration(
+                    color: live ? p.success : p.surface3,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: p.bg, width: 2),
+                    boxShadow: live ? [BoxShadow(color: p.success.withValues(alpha: 0.35), blurRadius: 0, spreadRadius: 3)] : null,
+                  ),
+                ),
+              ),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Material(
+                color: live ? Color.alphaBlend(p.success.withValues(alpha: 0.07), p.surface) : p.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: BorderSide(color: live ? p.success.withValues(alpha: 0.45) : p.border),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => open(m['code'] as String),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                          Text(_title(m), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: p.text)),
+                          const SizedBox(height: 3),
+                          Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: live ? p.success : p.subtle, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                        ]),
+                      ),
+                      const SizedBox(width: 8),
+                      if (live)
+                        pill(t('যোগ দিন', 'Join'), () => open(m['code'] as String), color: p.success, text: const Color(0xFF04150C))
+                      else ...[
+                        iconAction(LucideIcons.link, t('লিংক কপি', 'Copy link'), () {
+                          Clipboard.setData(ClipboardData(text: '${Config.origin}/meet/${m['code']}'));
+                          showMessage(context, t('লিংক কপি হয়েছে', 'Link copied'));
+                        }),
+                        if (mine) ...[const SizedBox(width: 6), iconAction(LucideIcons.userPlus, t('আমন্ত্রণ', 'Invite'), () => invite(m['code'] as String))],
+                      ],
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ]),
+      ).animate().fadeIn(delay: (35 * index).ms, duration: 240.ms).slideY(begin: 0.05, end: 0, curve: Curves.easeOutCubic);
+    }
+
+    Widget invitation(Json m) {
+      final host = m['hostId'] as String?;
+      final live = m['status'] == 'live';
+      final when = startOf(m);
+      return Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: live ? p.success.withValues(alpha: 0.45) : p.border),
+        ),
+        child: Row(children: [
+          Avatar(name: host == null ? '?' : chat.nameOf(host), url: host == null ? null : chat.profiles[host]?.avatarUrl, size: 44),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(_title(m), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+              const SizedBox(height: 3),
+              Text(
+                [if (host != null) chat.nameOf(host), if (live) t('চলছে', 'Live now') else if (when != null) '${listTime(when, prefs)} · ${clock(when, prefs)}'].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: live ? p.success : p.subtle, fontWeight: FontWeight.w700, fontSize: 12.5),
+              ),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          pill(live ? t('যোগ দিন', 'Join') : t('গ্রহণ', 'Accept'), () async {
+            await acceptInvitation(m['code'] as String);
+            if (live) open(m['code'] as String);
+          }),
+        ]),
+      );
+    }
 
     return Scaffold(
-      appBar: AppBar(title: Text(t('মিট', 'Meet')), titleSpacing: gutter),
+      appBar: AppBar(
+        title: Text(t('মিট', 'Meet')),
+        titleSpacing: 20,
+        actions: [
+          Container(
+            margin: const EdgeInsets.only(right: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(color: p.success.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(99)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(LucideIcons.lock, size: 12, color: p.success),
+              const SizedBox(width: 5),
+              Text('E2EE', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: p.success)),
+            ]),
+          ),
+        ],
+      ),
       body: RefreshIndicator(
         color: p.brand,
         onRefresh: load,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(gutter, 8, gutter, 32),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
-            _MeetHero(busy: busy, onNew: startNow, onJoin: _joinSheet),
+            // New meeting (with Schedule beside it), then the code field: the two ways in.
+            Row(children: [
+              Expanded(child: GradientButton(label: t('নতুন মিটিং', 'New meeting'), icon: LucideIcons.video, loading: busy, onPressed: startNow)),
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 54,
+                height: 54,
+                child: Tooltip(
+                  message: t('সময় ঠিক করুন', 'Schedule'),
+                  child: Material(
+                    color: p.surface,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: p.border)),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: busy ? null : _schedule,
+                      child: Icon(LucideIcons.calendarPlus, color: p.text, size: 21),
+                    ),
+                  ),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 10),
+            Material(
+              color: p.surface,
+              shape: StadiumBorder(side: BorderSide(color: p.border)),
+              child: InkWell(
+                customBorder: const StadiumBorder(),
+                onTap: _joinSheet,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 6, 6, 6),
+                  child: Row(children: [
+                    Icon(LucideIcons.keyboard, size: 19, color: p.subtle),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(t('কোড বা লিংক লিখুন', 'Enter a code or link'), style: TextStyle(color: p.subtle, fontWeight: FontWeight.w600, fontSize: 14.5))),
+                    Container(
+                      height: 38,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: p.brandSoft, borderRadius: BorderRadius.circular(99)),
+                      child: Text(t('যোগ দিন', 'Join'), style: TextStyle(color: p.brand, fontWeight: FontWeight.w800, fontSize: 13.5)),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
             if (loadFailed)
               Padding(
                 padding: const EdgeInsets.only(top: 20),
-                child: Center(
-                  child: TextButton.icon(onPressed: load, icon: const Icon(LucideIcons.refreshCw, size: 16), label: Text(t('আবার লোড করুন', 'Try again'))),
-                ),
+                child: Center(child: TextButton.icon(onPressed: load, icon: const Icon(LucideIcons.refreshCw, size: 16), label: Text(t('আবার লোড করুন', 'Try again')))),
               ),
             if (invitations.isNotEmpty) ...[
               section(t('আমন্ত্রণ', 'Invitations'), count: invitations.length),
-              for (final m in invitations)
-                card(
-                  m,
-                  index: i++,
-                  invitation: true,
-                  trailing: pill(
-                    m['status'] == 'live' ? t('যোগ দিন', 'Join') : t('গ্রহণ', 'Accept'),
-                    () async {
-                      await acceptInvitation(m['code'] as String);
-                      if (m['status'] == 'live') open(m['code'] as String);
-                    },
-                  ),
-                ),
+              for (final m in invitations) invitation(m),
             ],
-            if (live.isNotEmpty) ...[
-              section(t('এখন চলছে', 'Happening now'), count: live.length),
-              for (final m in live) card(m, index: i++, trailing: pill(t('যোগ দিন', 'Join'), () => open(m['code'] as String))),
+            if (ordered.isNotEmpty) ...[
+              section(t('মিটিং', 'Meetings'), count: ordered.length),
+              for (var i = 0; i < ordered.length; i++) slot(ordered[i], i),
             ],
-            if (upcoming.isNotEmpty) ...[
-              section(t('আমার মিটিং', 'My meetings'), count: upcoming.length),
-              for (final m in upcoming)
-                card(
-                  m,
-                  index: i++,
-                  trailing: m['myRole'] == 'host' || m['myRole'] == 'cohost'
-                      ? SizedBox(
-                          width: 40,
-                          height: 40,
-                          child: IconButton.filledTonal(
-                            tooltip: t('আমন্ত্রণ', 'Invite'),
-                            padding: EdgeInsets.zero,
-                            style: IconButton.styleFrom(backgroundColor: p.brandSoft, foregroundColor: p.brand),
-                            onPressed: () => invite(m['code'] as String),
-                            icon: const Icon(LucideIcons.userPlus, size: 18),
-                          ),
-                        )
-                      : Icon(LucideIcons.chevronRight, color: p.subtle, size: 20),
-                ),
-            ],
-            if (empty)
+            if (!loadFailed && invitations.isEmpty && meetings.isEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 48),
+                padding: const EdgeInsets.only(top: 56),
                 child: Column(children: [
                   SizedBox(
-                    width: 132,
+                    width: 120,
                     height: 112,
                     child: Stack(alignment: Alignment.center, children: [
-                      Container(width: 112, height: 112, decoration: BoxDecoration(color: p.brandSoft.withValues(alpha: 0.6), shape: BoxShape.circle)),
-                      Container(width: 78, height: 78, decoration: BoxDecoration(color: p.brandSoft, shape: BoxShape.circle)),
-                      Icon(LucideIcons.calendarClock, color: p.brand, size: 34),
-                      Positioned(
-                        right: 6,
-                        top: 10,
-                        child: Container(
-                          width: 30,
-                          height: 30,
-                          decoration: BoxDecoration(gradient: p.gradient, shape: BoxShape.circle, border: Border.all(color: p.bg, width: 3)),
-                          child: const Icon(LucideIcons.video, size: 14, color: Palette.onBrand),
-                        ),
-                      ),
+                      Container(width: 108, height: 108, decoration: BoxDecoration(color: p.brandSoft.withValues(alpha: 0.6), shape: BoxShape.circle)),
+                      Container(width: 74, height: 74, decoration: BoxDecoration(color: p.brandSoft, shape: BoxShape.circle)),
+                      Icon(LucideIcons.calendarClock, color: p.brand, size: 32),
                     ]),
-                  ).animate().scale(begin: const Offset(0.85, 0.85), duration: 400.ms, curve: Curves.easeOutBack),
-                  const SizedBox(height: 16),
+                  ),
+                  const SizedBox(height: 14),
                   Text(t('কোনো মিটিং নেই', 'No meetings yet'), style: TextStyle(color: p.text, fontWeight: FontWeight.w800, fontSize: 16)),
                 ]),
               ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The top of the Meet tab: the two things Meet is for, side by side and the same size.
-class _MeetHero extends StatelessWidget {
-  const _MeetHero({required this.busy, required this.onNew, required this.onJoin});
-  final bool busy;
-  final VoidCallback onNew;
-  final VoidCallback onJoin;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final prefs = context.watch<Prefs>();
-    final t = prefs.t;
-    final now = DateTime.now();
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: p.border),
-        gradient: LinearGradient(
-          colors: [p.brand.withValues(alpha: 0.14), p.surface, p.surface],
-          stops: const [0, 0.55, 1],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 24, offset: const Offset(0, 10))],
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              gradient: p.gradient,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [BoxShadow(color: p.brand.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 6))],
-            ),
-            child: const Icon(LucideIcons.video, color: Palette.onBrand, size: 24),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(t('ভিডিও মিটিং', 'Video meetings'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: p.text, letterSpacing: -0.3)),
-              const SizedBox(height: 2),
-              Text('${listTime(now, prefs)} · ${clock(now, prefs)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: p.subtle)),
-            ]),
-          ),
-          Container(
-            height: 28,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(color: p.success.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(99)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(LucideIcons.lock, size: 13, color: p.success),
-              const SizedBox(width: 5),
-              Text('E2EE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: p.success)),
-            ]),
-          ),
-        ]),
-        const SizedBox(height: 20),
-        Row(children: [
-          Expanded(
-            child: _HeroButton(
-              icon: LucideIcons.plus,
-              label: t('নতুন মিটিং', 'New meeting'),
-              primary: true,
-              busy: busy,
-              onTap: onNew,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _HeroButton(icon: LucideIcons.keyboard, label: t('কোড দিয়ে যোগ দিন', 'Join with code'), onTap: onJoin),
-          ),
-        ]),
-      ]),
-    ).animate().fadeIn(duration: 300.ms).slideY(begin: 0.04, end: 0, curve: Curves.easeOutCubic);
-  }
-}
-
-class _HeroButton extends StatelessWidget {
-  const _HeroButton({required this.icon, required this.label, required this.onTap, this.primary = false, this.busy = false});
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool primary;
-  final bool busy;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final foreground = primary ? Palette.onBrand : p.brand;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: primary ? p.gradient : null,
-        color: primary ? null : p.brandSoft.withValues(alpha: 0.7),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: primary ? [BoxShadow(color: p.brand.withValues(alpha: 0.3), blurRadius: 18, offset: const Offset(0, 8))] : null,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: busy
-              ? null
-              : () {
-                  HapticFeedback.lightImpact();
-                  onTap();
-                },
-          child: SizedBox(
-            height: 52,
-            child: Center(
-              child: busy
-                  ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: foreground))
-                  : Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(icon, size: 19, color: foreground),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: foreground, fontWeight: FontWeight.w800, fontSize: 14.5)),
-                        ),
-                      ]),
-                    ),
-            ),
-          ),
         ),
       ),
     );
@@ -1256,7 +1295,7 @@ class _InRoomState extends State<_InRoom> {
               input.clear();
             }
             return Padding(
-              padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheet).bottom),
+              padding: EdgeInsets.only(bottom: bottomClearance(sheet)),
               child: SizedBox(
                 height: MediaQuery.sizeOf(sheet).height * 0.6,
                 child: Column(children: [

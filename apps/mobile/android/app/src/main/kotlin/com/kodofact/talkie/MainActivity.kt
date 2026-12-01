@@ -140,8 +140,22 @@ class MainActivity : FlutterActivity() {
         super.cleanUpFlutterEngine(engine)
     }
 
+    override fun onResume() {
+        super.onResume()
+        visible = true
+    }
+
+    override fun onPause() {
+        visible = false
+        super.onPause()
+    }
+
     companion object {
         var channel: MethodChannel? = null
+            private set
+
+        /** Whether Talkie is on screen (the call service uses it to tell if the call screen really opened). */
+        @Volatile var visible = false
             private set
     }
 }

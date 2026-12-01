@@ -44,6 +44,11 @@ class OngoingCallService : Service() {
     private var sound: String? = null
     private var silenced: String? = null
     private var lastIntent: Intent? = null
+    private var loud = false
+    /** The call screen was asked to open by itself; if Android kept it closed, fall back to the alerting notice. */
+    private val escalate = Runnable {
+        if (incomingId != null && !loud && !MainActivity.visible) lastIntent?.let { it.putExtra("quiet", false); shown = null; update(it) }
+    }
     private var missed: Pair<String, String>? = null
     private var ringUntil = 0L
     private var player: MediaPlayer? = null
@@ -117,26 +122,34 @@ class OngoingCallService : Service() {
         if (id != sessionId) {
             stopSound()
             shown = null
+            loud = false
         }
         sessionId = id
         val manager = getSystemService(NotificationManager::class.java)
-        val channelId = if (incoming) "incoming_call_screen" else "ongoing_calls"
+        // While the full-screen call is on screen (like WhatsApp), the notice stays quiet: no banner on top of it.
+        // When the screen could not open, the notice alerts with Answer / Decline instead.
+        val quiet = incoming && intent.getBooleanExtra("quiet", false) && !(id == sessionId && loud)
+        if (incoming && !quiet) loud = true
+        val channelId = if (!incoming) "ongoing_calls" else if (quiet) "incoming_call_quiet" else "incoming_call_screen"
         if (Build.VERSION.SDK_INT >= 26) {
             val name = intent.getStringExtra("channel") ?: "Calls"
-            manager.createNotificationChannel(NotificationChannel(channelId, name, NotificationManager.IMPORTANCE_HIGH).apply {
+            val importance = if (quiet) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_HIGH
+            manager.createNotificationChannel(NotificationChannel(channelId, name, importance).apply {
                 // The service plays the ringtone itself, so the notification stays silent.
                 setSound(null, null)
                 enableVibration(false)
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             })
         }
+        handler.removeCallbacks(escalate)
+        if (quiet) handler.postDelayed(escalate, 2_500)
         val title = intent.getStringExtra("title") ?: "Talkie"
         val status = intent.getStringExtra("status")
         val video = intent.getBooleanExtra("video", false)
         val since = intent.getLongExtra("since", 0)
         val mediaActive = intent.getBooleanExtra("mediaActive", false)
         val muteLabel = intent.getStringExtra("muteLabel")
-        val signature = listOf(id, Avatars.cached(intent.getStringExtra("avatarUrl")) != null, title, status, video, since, mediaActive, muteLabel, intent.getBooleanExtra("camera", false)).joinToString("|")
+        val signature = listOf(id, channelId, Avatars.cached(intent.getStringExtra("avatarUrl")) != null, title, status, video, since, mediaActive, muteLabel, intent.getBooleanExtra("camera", false)).joinToString("|")
 
         val immutable = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         fun open(action: String, code: Int): PendingIntent {
@@ -180,7 +193,7 @@ class OngoingCallService : Service() {
             .setWhen(since).setUsesChronometer(since > 0).setShowWhen(since > 0)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         // Over the lock screen and while the phone is idle, Android opens the call screen itself.
-        if (incoming) builder.setFullScreenIntent(open("open", 715), true)
+        if (incoming && !quiet) builder.setFullScreenIntent(open("open", 715), true)
         if (mediaActive && muteLabel != null) builder.addAction(0, muteLabel, action("mute"))
         val notification = builder.build()
         var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK

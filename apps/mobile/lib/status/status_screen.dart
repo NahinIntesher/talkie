@@ -65,7 +65,7 @@ class StatusScreen extends StatelessWidget {
       ]),
       body: RefreshIndicator(
         onRefresh: statuses.load,
-        child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 120), children: [
+        child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(top: 8, bottom: 120), children: [
           if (statuses.loadFailed)
             TextButton(onPressed: statuses.load, child: Text(t('স্ট্যাটাস আবার লোড করুন', 'Retry loading statuses'))),
           if (statuses.unavailable > 0)
@@ -74,33 +74,43 @@ class StatusScreen extends StatelessWidget {
               title: Text(t('কিছু স্ট্যাটাস এই ডিভাইসে খোলা যায়নি', 'Some statuses could not open on this device')),
               trailing: IconButton(tooltip: t('আবার চেষ্টা করুন', 'Try again'), onPressed: statuses.load, icon: const Icon(LucideIcons.refreshCw)),
             ),
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: statuses.mine.isEmpty
-                ? Stack(clipBehavior: Clip.none, children: [
-                    Avatar(name: name, url: session.user?['avatarUrl'] as String?, size: 52),
-                    Positioned(
-                      right: -2,
-                      bottom: -2,
-                      child: Container(
-                        width: 22,
-                        height: 22,
-                        decoration: BoxDecoration(color: Palette.fill[1], shape: BoxShape.circle, border: Border.all(color: p.bg, width: 2.5)),
-                        child: const Icon(LucideIcons.plus, size: 13, color: Palette.onBrand),
+          // "My status" as a card: views and reactions at a glance.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Material(
+              color: p.surface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: p.border)),
+              clipBehavior: Clip.antiAlias,
+              child:
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                leading: statuses.mine.isEmpty
+                    ? Stack(clipBehavior: Clip.none, children: [
+                        Avatar(name: name, url: session.user?['avatarUrl'] as String?, size: 52),
+                        Positioned(
+                          right: -2,
+                          bottom: -2,
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(color: Palette.fill[1], shape: BoxShape.circle, border: Border.all(color: p.bg, width: 2.5)),
+                            child: const Icon(LucideIcons.plus, size: 13, color: Palette.onBrand),
+                          ),
+                        ),
+                      ])
+                    : _Ring(segments: statuses.mine.length, seen: true, child: Avatar(name: name, url: session.user?['avatarUrl'] as String?, size: 48)),
+                title: Text(t('আমার স্ট্যাটাস', 'My status'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: statuses.mine.isEmpty ? null : Text(listTime(statuses.mine.last.time, prefs), style: TextStyle(color: p.subtle, fontWeight: FontWeight.w600)),
+                trailing: statuses.mine.isEmpty
+                    ? null
+                    : _Counts(
+                        views: statuses.mine.fold(0, (sum, i) => sum + i.viewCount),
+                        reactions: statuses.mine.fold(0, (sum, i) => sum + i.reactionCount),
+                        color: p.subtle,
                       ),
-                    ),
-                  ])
-                : _Ring(segments: statuses.mine.length, seen: true, child: Avatar(name: name, url: session.user?['avatarUrl'] as String?, size: 48)),
-            title: Text(t('আমার স্ট্যাটাস', 'My status'), style: const TextStyle(fontWeight: FontWeight.w800)),
-            subtitle: statuses.mine.isEmpty ? null : Text(listTime(statuses.mine.last.time, prefs), style: TextStyle(color: p.subtle, fontWeight: FontWeight.w600)),
-            trailing: statuses.mine.isEmpty
-                ? null
-                : _Counts(
-                    views: statuses.mine.fold(0, (sum, i) => sum + i.viewCount),
-                    reactions: statuses.mine.fold(0, (sum, i) => sum + i.reactionCount),
-                    color: p.subtle,
-                  ),
-            onTap: statuses.mine.isEmpty ? () => _pickMedia(context) : () => Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => StatusViewer(items: statuses.mine))),
+                onTap: statuses.mine.isEmpty ? () => _pickMedia(context) : () => Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => StatusViewer(items: statuses.mine))),
+              ),
+            ),
           ),
           if (recent.isNotEmpty) _Header(t('সাম্প্রতিক', 'Recent')),
           ...recent.map(row),

@@ -194,6 +194,8 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                         else if (value instanceof Boolean flag) service.putExtra(entry.getKey(), flag.booleanValue());
                         else if (value instanceof Number number) service.putExtra(entry.getKey(), number.longValue());
                     }
+                    // Talkie will open its full-screen call itself (launchCall), so the notice need not pop up on top of it.
+                    service.putExtra("quiet", Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(context));
                     try {
                         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service); else context.startService(service);
                         result.success(true);

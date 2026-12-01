@@ -54,7 +54,8 @@ class TalkieApp extends StatelessWidget {
       navigatorKey: signedIn ? navigation : null,
       builder: (context, child) {
         // Quicksand looks larger than Baloo Da 2 at the same size: English uses slightly smaller text (as on the web).
-        final content = signedIn ? CallOverlay(navigator: navigation, child: child!) : child!;
+        final framed = signedIn ? CallOverlay(navigator: navigation, child: child!) : child!;
+        final content = AnnotatedRegion<SystemUiOverlayStyle>(value: systemBars(Theme.of(context).brightness), child: framed);
         if (prefs.locale != 'en') return content;
         final media = MediaQuery.of(context);
         return MediaQuery(

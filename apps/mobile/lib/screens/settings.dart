@@ -34,33 +34,50 @@ class SettingsScreen extends StatelessWidget {
     final name = user['displayName'] as String? ?? '';
     return Scaffold(
       appBar: AppBar(title: Text(t('সেটিংস', 'Settings')), titleSpacing: 20),
-      body: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
-        InkWell(
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfileScreen())),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-            child: Row(children: [
-              Avatar(name: name, url: user['avatarUrl'] as String?, size: 68),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(name, style: Theme.of(context).textTheme.titleLarge),
-                  Text('@${user['username'] ?? ''}', style: TextStyle(color: p.subtle, fontWeight: FontWeight.w600)),
+      body: ListView(padding: EdgeInsets.only(top: 8, bottom: 32 + MediaQuery.paddingOf(context).bottom), children: [
+        // Profile card, then grouped rows with coloured icons (as WhatsApp and iOS settings do).
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+          child: Material(
+            color: p.surface,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: p.border)),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfileScreen())),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(children: [
+                  Avatar(name: name, url: user['avatarUrl'] as String?, size: 60),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge),
+                      const SizedBox(height: 2),
+                      Text('@${user['username'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.subtle, fontWeight: FontWeight.w600)),
+                    ]),
+                  ),
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(color: p.surface2, shape: BoxShape.circle),
+                    child: Icon(LucideIcons.pencil, size: 16, color: p.muted),
+                  ),
                 ]),
               ),
-              Icon(LucideIcons.chevronRight, color: p.subtle),
-            ]),
+            ),
           ),
         ),
         _Section(children: [
           _Row(
             icon: LucideIcons.palette,
+            tone: const Color(0xFF8B5CF6),
             label: t('থিম', 'Theme'),
             value: switch (prefs.theme) { ThemeMode.light => t('লাইট', 'Light'), ThemeMode.dark => t('ডার্ক', 'Dark'), _ => t('সিস্টেম', 'System') },
             onTap: () => _choose<ThemeMode>(context, t('থিম', 'Theme'), prefs.theme, {ThemeMode.system: t('সিস্টেম', 'System'), ThemeMode.light: t('লাইট', 'Light'), ThemeMode.dark: t('ডার্ক', 'Dark')}, prefs.setTheme),
           ),
           _Row(
             icon: LucideIcons.languages,
+            tone: const Color(0xFF3B82F6),
             label: t('ভাষা', 'Language'),
             value: prefs.bn ? 'বাংলা' : 'English',
             onTap: () => _choose<String>(context, t('ভাষা', 'Language'), prefs.locale, {'bn': 'বাংলা', 'en': 'English'}, (v) {
@@ -70,11 +87,11 @@ class SettingsScreen extends StatelessWidget {
           ),
         ]),
         _Section(children: [
-          _Row(icon: LucideIcons.shieldCheck, label: t('প্রাইভেসি', 'Privacy'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PrivacyScreen()))),
-          _Row(icon: LucideIcons.monitorSmartphone, label: t('ডিভাইস', 'Devices'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen()))),
-          _Row(icon: LucideIcons.history, label: t('চ্যাট ব্যাকআপ ও রিকভারি', 'Chat backup and recovery'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen(historyFirst: true)))),
-          _Row(icon: LucideIcons.bell, label: t('নোটিফিকেশন সেটিংস', 'Notification settings'), onTap: () => openAppSettings()),
-          _Row(icon: LucideIcons.phoneIncoming, label: t('পুরো স্ক্রিনে কল', 'Full-screen calls'), onTap: () async {
+          _Row(tone: const Color(0xFF10B981), icon: LucideIcons.shieldCheck, label: t('প্রাইভেসি', 'Privacy'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PrivacyScreen()))),
+          _Row(tone: const Color(0xFF14B8A6), icon: LucideIcons.monitorSmartphone, label: t('ডিভাইস', 'Devices'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen()))),
+          _Row(tone: const Color(0xFF6366F1), icon: LucideIcons.history, label: t('চ্যাট ব্যাকআপ ও রিকভারি', 'Chat backup and recovery'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen(historyFirst: true)))),
+          _Row(tone: const Color(0xFFF59E0B), icon: LucideIcons.bell, label: t('নোটিফিকেশন সেটিংস', 'Notification settings'), onTap: () => openAppSettings()),
+          _Row(tone: const Color(0xFF0EA5E9), icon: LucideIcons.phoneIncoming, label: t('পুরো স্ক্রিনে কল', 'Full-screen calls'), onTap: () async {
             final on = await allowFullScreenCalls();
             if (context.mounted) {
               showMessage(context, on ? t('পুরো স্ক্রিনে কল চালু আছে', 'Full-screen calls are on') : t('অনুমতি দেওয়া হয়নি', 'Permission not given'), error: !on);
@@ -150,15 +167,17 @@ class _Section extends StatelessWidget {
       decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: p.border)),
       clipBehavior: Clip.antiAlias,
       child: Column(children: [
-        for (var i = 0; i < children.length; i++) ...[if (i > 0) Divider(indent: 56, color: p.border), children[i]],
+        for (var i = 0; i < children.length; i++) ...[if (i > 0) Divider(indent: 62, color: p.border), children[i]],
       ]),
     );
   }
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.icon, required this.label, this.value, this.onTap, this.danger = false});
+  const _Row({required this.icon, required this.label, this.value, this.onTap, this.danger = false, this.tone});
   final IconData icon;
+  /// The icon tile's colour; the brand colour when not given.
+  final Color? tone;
   final String label;
   final String? value;
   final VoidCallback? onTap;
@@ -169,13 +188,14 @@ class _Row extends StatelessWidget {
     final color = danger ? p.danger : p.text;
     return ListTile(
       onTap: onTap,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14),
       leading: Container(
         width: 34,
         height: 34,
-        decoration: BoxDecoration(color: danger ? p.danger.withValues(alpha: 0.12) : p.brandSoft, borderRadius: BorderRadius.circular(10)),
-        child: Icon(icon, size: 18, color: danger ? p.danger : p.brand),
+        decoration: BoxDecoration(color: danger ? p.danger : (tone ?? p.brand2), borderRadius: BorderRadius.circular(10)),
+        child: Icon(icon, size: 18, color: Colors.white),
       ),
-      title: Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+      title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         if (value != null) Text(value!, style: TextStyle(color: p.subtle, fontWeight: FontWeight.w600)),
         if (!danger) Icon(LucideIcons.chevronRight, size: 18, color: p.subtle),
@@ -245,7 +265,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final p = context.palette;
     return Scaffold(
       appBar: AppBar(title: Text(t('প্রোফাইল', 'Profile'))),
-      body: ListView(padding: const EdgeInsets.all(20), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.paddingOf(context).bottom), children: [
         Center(
           child: GestureDetector(
             onTap: uploading ? null : changePhoto,
@@ -333,7 +353,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
       appBar: AppBar(title: Text(t('প্রাইভেসি', 'Privacy'))),
       body: privacy == null
           ? const Center(child: CircularProgressIndicator())
-          : ListView(children: [
+          : ListView(padding: EdgeInsets.only(top: 8, bottom: 16 + MediaQuery.paddingOf(context).bottom), children: [
               for (final e in labels.entries)
                 ListTile(
                   title: Text(e.value, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -566,7 +586,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
       appBar: AppBar(title: Text(widget.historyFirst ? t('চ্যাট রিকভারি', 'Chat recovery') : t('ডিভাইস', 'Devices')), actions: [
         IconButton(tooltip: t('রিফ্রেশ করুন', 'Refresh'), onPressed: load, icon: const Icon(LucideIcons.refreshCw)),
       ]),
-      body: ListView(padding: widget.historyFirst ? const EdgeInsets.all(12) : EdgeInsets.zero, children: [
+      body: ListView(padding: (widget.historyFirst ? const EdgeInsets.all(12) : const EdgeInsets.only(top: 8)).add(EdgeInsets.only(bottom: 16 + MediaQuery.paddingOf(context).bottom)), children: [
               BackupPinSection(onChanged: _loadBackup),
               if (!widget.historyFirst) ...[
               Padding(padding: const EdgeInsets.all(16), child: Text(t('একসঙ্গে সর্বোচ্চ তিনটি ডিভাইস সক্রিয় থাকবে।', 'Up to three devices can stay signed in.'))),
