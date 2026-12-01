@@ -12,7 +12,8 @@ import mysql from 'mysql2/promise';
 import { configPath, databaseName, loadConfig } from '@talkie/core';
 
 const SERVICES = ['bus', 'auth', 'users', 'chat', 'media', 'meet', 'notify', 'admin'];
-const KEEP = /(^|_)schema_migrations$/; // which migrations ran: kept, so the tables are not rebuilt
+// Kept: which migrations ran (so tables are not rebuilt), and the reserved usernames the migrations put in.
+const KEEP = /((^|_)schema_migrations|^reserved_usernames)$/;
 
 async function main() {
   const really = process.argv.includes('--delete-everything');
