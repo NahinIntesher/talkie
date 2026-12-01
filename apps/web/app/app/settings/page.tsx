@@ -565,7 +565,7 @@ function AppearanceSection() {
                 choice === value ? 'border-brand bg-brand-soft text-brand' : 'border-border text-muted hover:border-border-strong hover:text-text',
               )}
             >
-              <span className={clsx('flex h-16 w-full items-end justify-center rounded-xl p-2', value === 'dark' ? 'bg-[#1f2125]' : value === 'light' ? 'bg-[#f1f3f9]' : 'bg-gradient-to-r from-[#f1f3f9] from-50% to-[#1f2125] to-50%')}>
+              <span className={clsx('flex h-16 w-full items-end justify-center rounded-xl p-2', value === 'dark' ? 'bg-[#111b21]' : value === 'light' ? 'bg-[#f1f3f9]' : 'bg-gradient-to-r from-[#f1f3f9] from-50% to-[#111b21] to-50%')}>
                 <span className="h-2 w-2/3 rounded-full bg-brand-gradient" />
               </span>
               <span className="flex items-center gap-1.5 text-sm"><Icon className="size-4" aria-hidden />{label}</span>

@@ -673,7 +673,7 @@ class _Room extends StatelessWidget {
       child: PopScope(
         canPop: m.phase != MeetPhase.joining,
         child: Scaffold(
-          backgroundColor: const Color(0xFF111315),
+          backgroundColor: const Color(0xFF0B141A),
           appBar: m.phase == MeetPhase.inRoom
               ? null
               : AppBar(backgroundColor: Colors.transparent, foregroundColor: Colors.white, title: Text(title, style: const TextStyle(color: Colors.white))),
@@ -757,7 +757,7 @@ class _LobbyState extends State<_Lobby> {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(24),
               child: Stack(fit: StackFit.expand, children: [
-                Container(color: const Color(0xFF26292E)),
+                Container(color: const Color(0xFF1B2830)),
                 if (preview != null && m.camOn)
                   VideoTrackRenderer(preview!, fit: VideoViewFit.cover, mirrorMode: VideoViewMirrorMode.mirror)
                 else
@@ -1336,7 +1336,7 @@ class _Tile extends StatelessWidget {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       decoration: BoxDecoration(
-        color: const Color(0xFF26292E),
+        color: const Color(0xFF1B2830),
         borderRadius: BorderRadius.circular(compact ? 16 : 20),
         border: Border.all(color: speaking ? context.palette.brand2 : Colors.transparent, width: 3),
       ),
