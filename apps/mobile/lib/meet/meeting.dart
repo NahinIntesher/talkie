@@ -29,6 +29,8 @@ class Meeting extends ChangeNotifier {
   MeetPhase phase = MeetPhase.loading;
   Json? meeting;
   List<Json> participants = [];
+  List<Json> polls = [];
+  List<Json> questions = [];
   List<Json> messages = [];
   Room? room;
   DateTime? startedAt;
@@ -256,6 +258,8 @@ class Meeting extends ChangeNotifier {
       return;
     }
     if (change == 'chat') refreshChat().catchError((_) {});
+    if (change == 'polls') refreshPolls().catchError((_) {});
+    if (change == 'questions') refreshQuestions().catchError((_) {});
     if (const ['knock', 'joined', 'left', 'participants', 'hands', 'roles'].contains(change)) refreshParticipants().catchError((_) {});
     if (const ['settings', 'roles', 'recording'].contains(change)) refreshMeeting().catchError((_) {});
     if (change == 'knock' && isHost) _notice('knock');
@@ -312,6 +316,59 @@ class Meeting extends ChangeNotifier {
   /// Host tools for one person: mute, stop-video, remove or lower-hand.
   Future<void> manage(String participantId, String action) async {
     await api.post(_path('/participants/$participantId/$action'));
+    await refreshParticipants();
+  }
+
+  Future<void> refreshPolls() async {
+    polls = ((await api.get(_path('/polls')))['polls'] as List).cast<Json>();
+    _changed();
+  }
+
+  Future<void> refreshQuestions() async {
+    questions = ((await api.get(_path('/questions')))['questions'] as List).cast<Json>();
+    _changed();
+  }
+
+  Future<void> createPoll(String question, List<String> options, bool multipleChoice) async {
+    await api.post(_path('/polls'), {'question': question, 'options': options, 'multipleChoice': multipleChoice});
+    await refreshPolls();
+  }
+
+  Future<void> votePoll(String pollId, List<String> optionIds) async {
+    await api.post(_path('/polls/$pollId/vote'), {'optionIds': optionIds});
+    await refreshPolls();
+  }
+
+  Future<void> closePoll(String pollId) async {
+    await api.post(_path('/polls/$pollId/close'), {});
+    await refreshPolls();
+  }
+
+  Future<void> ask(String body, bool anonymous) async {
+    await api.post(_path('/questions'), {'body': body, 'anonymous': anonymous});
+    await refreshQuestions();
+  }
+
+  Future<void> upvote(String id, bool voted) async {
+    await api.post(_path('/questions/$id/vote'), {'voted': voted});
+    await refreshQuestions();
+  }
+
+  Future<void> markQuestion(String id, String status) async {
+    await api.post(_path('/questions/$id/status'), {'status': status});
+    await refreshQuestions();
+  }
+
+  /// Host controls (who may share, chat, react, unmute, turn on video; locking the meeting).
+  Future<void> updateControls(Json controls) async {
+    final r = await api.patch(_path(), {'controls': controls});
+    meeting = r['meeting'] as Json;
+    _changed();
+  }
+
+  /// The host makes someone a co-host (or takes it back).
+  Future<void> setCohost(String userId, bool cohost) async {
+    await api.put(_path('/cohosts/$userId'), {'cohost': cohost});
     await refreshParticipants();
   }
 

@@ -20,6 +20,7 @@ import {
   MoreVertical,
   PhoneOff,
   PictureInPicture2,
+  Pin,
   Radio,
   Send,
   Shapes,
@@ -63,6 +64,8 @@ const copy = {
     hand: 'Raise hand',
     lower: 'Lower hand',
     more: 'More options',
+    pin: 'Pin for me',
+    unpin: 'Unpin',
     leave: 'Leave call',
     endAll: 'End the call for everyone',
     layout: 'Change layout',
@@ -149,6 +152,8 @@ const copy = {
     hand: 'হাত তুলুন',
     lower: 'হাত নামান',
     more: 'আরও',
+    pin: 'আমার জন্য পিন করুন',
+    unpin: 'পিন সরান',
     leave: 'কল ছাড়ুন',
     endAll: 'সবার জন্য কল শেষ করুন',
     layout: 'লেআউট বদলান',
@@ -441,7 +446,7 @@ function Reactions() {
 // ───────── Stage ─────────
 
 function Stage({ t, hands }: { t: T; hands: Set<string> }) {
-  const { room, layout, pinned, meeting } = useMeet();
+  const { room, layout, pinned, meeting, participants } = useMeet();
   const chat = useChat();
   useMeet((s) => s.version);
   if (!room) return null;
@@ -451,8 +456,24 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
   const presenter = everyone.find((p) => p.isScreenShareEnabled);
   const speaker = [...room.activeSpeakers].find((p) => !p.isLocal) ?? everyone[1] ?? everyone[0]!;
   const focus = (pinned && everyone.find((p) => p.identity === pinned)) || (layout === 'spotlight' || layout === 'sidebar' || (layout === 'auto' && everyone.length === 2) ? speaker : null);
+  const isHost = meeting?.myRole !== 'participant';
+  const isOwner = meeting?.myRole === 'host';
+  // Google Meet's options for one person: pin for me; hosts can also mute, stop video, lower a hand,
+  // make co-host and remove.
+  const menuFor = (p: Participant) => {
+    const record = participants.find((x) => x.userId === p.identity && x.admission === 'admitted');
+    const manage = isHost && !p.isLocal && !!record && record.role !== 'host';
+    return [
+      { label: pinned === p.identity ? t.unpin : t.pin, icon: <Pin />, onSelect: () => meet.setPinned(p.identity) },
+      { label: t.mute, icon: <MicOff />, hidden: !manage || !p.isMicrophoneEnabled, onSelect: () => void meet.hostAction(record!.id, 'mute') },
+      { label: t.stopVideo, icon: <VideoOff />, hidden: !manage || !p.isCameraEnabled, onSelect: () => void meet.hostAction(record!.id, 'stop-video') },
+      { label: t.lowerHand, icon: <Hand />, hidden: !manage || !record?.handRaisedAt, onSelect: () => void meet.hostAction(record!.id, 'lower-hand') },
+      { label: record?.role === 'cohost' ? t.removeCohost : t.makeCohost, icon: <ShieldCheck />, hidden: !manage || !isOwner, onSelect: () => void meet.setCohost(p.identity, record?.role !== 'cohost') },
+      { label: t.remove, icon: <LogOut />, danger: true, hidden: !manage, onSelect: () => void meet.hostAction(record!.id, 'remove') },
+    ];
+  };
   const tile = (p: Participant, extra?: string, compact?: boolean) => (
-    <VideoTile key={p.identity} participant={p} name={name(p)} avatarName={p.name || nameOf(chat, p.identity)} avatarUrl={avatar(p)} mirror={p.isLocal} hand={hands.has(p.identity)} pinned={pinned === p.identity} onPin={() => meet.setPinned(p.identity)} className={extra} compact={compact} />
+    <VideoTile key={p.identity} participant={p} name={name(p)} avatarName={p.name || nameOf(chat, p.identity)} avatarUrl={avatar(p)} mirror={p.isLocal} hand={hands.has(p.identity)} pinned={pinned === p.identity} menu={menuFor(p)} menuLabel={t.more} className={extra} compact={compact} />
   );
 
   if (everyone.length === 1 && !presenter)
