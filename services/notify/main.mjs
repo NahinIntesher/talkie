@@ -1106,17 +1106,23 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
       const p = event.payload;
       const targets = p.recipients.filter((id2) => id2 !== p.initiatorId);
       if (!targets.length) return;
-      const [people, prefer] = await Promise.all([profiles([p.initiatorId, ...targets]), preferences(targets)]);
+      const [people, prefer, photo] = await Promise.all([
+        profiles([p.initiatorId, ...targets]),
+        preferences(targets),
+        avatar(p.initiatorId, targets).catch(() => null)
+      ]);
+      const photoRecipients = new Set(photo?.recipients);
       const byId = new Map(people.map((person) => [person.id, person]));
       const caller2 = byId.get(p.initiatorId)?.displayName ?? "Talkie";
       await deliver(targets, (userId) => {
         const pref = prefer(userId);
         if (!pref.calls) return null;
         const w = words[byId.get(userId)?.locale ?? "bn"];
+        const face = pref.show_preview && photo?.avatarUrl && photoRecipients.has(userId) ? { avatarUrl: photo.avatarUrl } : {};
         return {
           title: pref.show_preview ? caller2 : "Talkie",
           body: `${p.media === "video" ? w.videoCall : w.voiceCall}${p.group ? ` \xB7 ${w.groupCall}` : ""}`,
-          data: { type: "call", callId: p.callId, conversationId: p.conversationId, media: p.media, locale: byId.get(userId)?.locale ?? "bn" },
+          data: { type: "call", callId: p.callId, conversationId: p.conversationId, media: p.media, locale: byId.get(userId)?.locale ?? "bn", ...face },
           channel: "calls",
           tag: p.callId,
           // same tag as the web app's own call notification, so the browser shows one
