@@ -13,11 +13,11 @@ import '../chat/models.dart';
 import '../core/api.dart';
 import '../core/crypto.dart';
 import '../core/prefs.dart';
-import '../core/push.dart';
 import '../core/session.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import '../call/call_permissions.dart';
 import 'backup_pin.dart';
 import 'bubble_settings.dart';
 
@@ -74,8 +74,11 @@ class SettingsScreen extends StatelessWidget {
           _Row(icon: LucideIcons.monitorSmartphone, label: t('ডিভাইস', 'Devices'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen()))),
           _Row(icon: LucideIcons.history, label: t('চ্যাট ব্যাকআপ ও রিকভারি', 'Chat backup and recovery'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen(historyFirst: true)))),
           _Row(icon: LucideIcons.bell, label: t('নোটিফিকেশন সেটিংস', 'Notification settings'), onTap: () => openAppSettings()),
-          _Row(icon: LucideIcons.phoneIncoming, label: t('পূর্ণস্ক্রিন কল', 'Full-screen calls'), onTap: () async {
-            await push.requestFullScreenCalls();
+          _Row(icon: LucideIcons.phoneIncoming, label: t('পুরো স্ক্রিনে কল', 'Full-screen calls'), onTap: () async {
+            final on = await allowFullScreenCalls();
+            if (context.mounted) {
+              showMessage(context, on ? t('পুরো স্ক্রিনে কল চালু আছে', 'Full-screen calls are on') : t('অনুমতি দেওয়া হয়নি', 'Permission not given'), error: !on);
+            }
           }),
           const BubbleSettingsRow(),
         ]),

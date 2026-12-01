@@ -160,78 +160,241 @@ class _MeetScreenState extends State<MeetScreen> {
     open('${clean.substring(0, 3)}-${clean.substring(3, 7)}-${clean.substring(7)}');
   }
 
+  Future<void> _joinSheet() async {
+    final t = context.read<Prefs>().t;
+    code.clear();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + MediaQuery.viewInsetsOf(sheet).bottom),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(t('কোড দিয়ে যোগ দিন', 'Join with a code'), style: Theme.of(sheet).textTheme.titleLarge),
+          const SizedBox(height: 16),
+          TextField(
+            controller: code,
+            autofocus: true,
+            autocorrect: false,
+            textInputAction: TextInputAction.go,
+            onSubmitted: (_) {
+              Navigator.pop(sheet);
+              joinCode();
+            },
+            decoration: InputDecoration(hintText: 'abc-defg-hij', prefixIcon: const Icon(LucideIcons.keyboard, size: 20)),
+          ),
+          const SizedBox(height: 16),
+          GradientButton(
+            label: t('যোগ দিন', 'Join'),
+            icon: LucideIcons.arrowRight,
+            onPressed: () {
+              Navigator.pop(sheet);
+              joinCode();
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+
+  String _title(Json m) => (m['title'] as String?)?.isNotEmpty == true ? m['title'] as String : m['code'] as String;
+
   @override
   Widget build(BuildContext context) {
     final prefs = context.watch<Prefs>();
+    final chat = context.watch<Chat>();
     final t = prefs.t;
     final p = context.palette;
+    final live = meetings.where((m) => m['status'] == 'live').toList();
+    final upcoming = meetings.where((m) => m['status'] != 'live').toList()
+      ..sort((a, b) => (a['scheduledStartAt'] as String? ?? '').compareTo(b['scheduledStartAt'] as String? ?? ''));
+
+    Widget section(String label, {int? count}) => Padding(
+          padding: const EdgeInsets.fromLTRB(4, 26, 4, 10),
+          child: Row(children: [
+            Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: p.text)),
+            if (count != null) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(color: p.brandSoft, borderRadius: BorderRadius.circular(99)),
+                child: Text(digits('$count', prefs), style: TextStyle(color: p.brand, fontWeight: FontWeight.w800, fontSize: 12)),
+              ),
+            ],
+          ]),
+        );
+
+    Widget card(Json m, {required Widget trailing, bool invitation = false}) {
+      final isLive = m['status'] == 'live';
+      final host = m['hostId'] as String?;
+      final when = m['scheduledStartAt'] != null ? DateTime.parse(m['scheduledStartAt'] as String).toLocal() : null;
+      return Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: isLive ? p.success.withValues(alpha: 0.45) : p.border),
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 14, offset: const Offset(0, 6))],
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: invitation ? null : () => open(m['code'] as String),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+            child: Row(children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  gradient: isLive ? null : p.gradient,
+                  color: isLive ? p.success.withValues(alpha: 0.14) : null,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(LucideIcons.video, color: isLive ? p.success : Palette.onBrand, size: 22),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(_title(m), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                  const SizedBox(height: 4),
+                  Row(children: [
+                    if (isLive) ...[
+                      Container(width: 7, height: 7, decoration: BoxDecoration(color: p.success, shape: BoxShape.circle))
+                          .animate(onPlay: (c) => c.repeat(reverse: true))
+                          .fade(begin: 1, end: 0.3, duration: 800.ms),
+                      const SizedBox(width: 6),
+                      Text(t('চলছে', 'Live now'), style: TextStyle(color: p.success, fontWeight: FontWeight.w800, fontSize: 13)),
+                    ] else
+                      Text(
+                        when != null ? '${listTime(when, prefs)} · ${clock(when, prefs)}' : m['code'] as String,
+                        style: TextStyle(color: p.subtle, fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                    if (invitation && host != null) ...[
+                      Text('  ·  ', style: TextStyle(color: p.subtle)),
+                      Avatar(name: chat.nameOf(host), url: chat.profiles[host]?.avatarUrl, size: 18),
+                      const SizedBox(width: 5),
+                      Flexible(child: Text(chat.nameOf(host), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.subtle, fontWeight: FontWeight.w700, fontSize: 13))),
+                    ],
+                  ]),
+                ]),
+              ),
+              trailing,
+            ]),
+          ),
+        ),
+      );
+    }
+
+    final hosts = invitations.map((m) => m['hostId']).whereType<String>();
+    if (hosts.isNotEmpty) chat.loadProfiles(hosts);
+
     return Scaffold(
       appBar: AppBar(title: Text(t('মিট', 'Meet')), titleSpacing: 20),
       body: RefreshIndicator(
         onRefresh: load,
-        child: ListView(padding: const EdgeInsets.all(20), children: [
-          GradientButton(label: t('নতুন মিটিং', 'New meeting'), icon: LucideIcons.video, loading: busy, onPressed: startNow),
-          const SizedBox(height: 14),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: code,
-                autocorrect: false,
-                textInputAction: TextInputAction.go,
-                onSubmitted: (_) => joinCode(),
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(hintText: t('কোড বা লিংক', 'Code or link'), prefixIcon: const Icon(LucideIcons.keyboard, size: 20)),
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 28), children: [
+          // Hero: the two things Meet is for.
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [p.brand.withValues(alpha: 0.16), p.accent.withValues(alpha: 0.08)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
+              borderRadius: BorderRadius.circular(26),
+              border: Border.all(color: p.brand.withValues(alpha: 0.18)),
             ),
-            const SizedBox(width: 10),
-            TextButton(
-              onPressed: code.text.trim().isEmpty ? null : joinCode,
-              style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16)),
-              child: Text(t('যোগ দিন', 'Join'), style: const TextStyle(fontWeight: FontWeight.w800)),
-            ),
-          ]),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(gradient: p.gradient, borderRadius: BorderRadius.circular(18)),
+                  child: const Icon(LucideIcons.video, color: Palette.onBrand, size: 26),
+                ).animate().scale(duration: 400.ms, curve: Curves.easeOutBack),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    t('ভিডিও মিটিং', 'Video meetings'),
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: p.text),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 18),
+              Row(children: [
+                Expanded(
+                  flex: 3,
+                  child: GradientButton(label: t('নতুন মিটিং', 'New meeting'), icon: LucideIcons.plus, loading: busy, onPressed: startNow),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
+                  child: SizedBox(
+                    height: 54,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                        side: BorderSide(color: p.brand.withValues(alpha: 0.5)),
+                        foregroundColor: p.brand,
+                      ),
+                      icon: const Icon(LucideIcons.keyboard, size: 18),
+                      label: Text(t('যোগ দিন', 'Join'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      onPressed: _joinSheet,
+                    ),
+                  ),
+                ),
+              ]),
+            ]),
+          ).animate().fadeIn(duration: 300.ms).slideY(begin: 0.04, end: 0),
           if (loadFailed)
-            TextButton(onPressed: load, child: Text(t('মিটিং আবার লোড করুন', 'Retry loading meetings'))),
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Center(child: TextButton.icon(onPressed: load, icon: const Icon(LucideIcons.refreshCw, size: 16), label: Text(t('আবার লোড করুন', 'Try again')))),
+            ),
           if (invitations.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            Text(t('আমন্ত্রণ', 'Invitations'), style: Theme.of(context).textTheme.titleMedium),
+            section(t('আমন্ত্রণ', 'Invitations'), count: invitations.length),
             for (final m in invitations)
-              ListTile(
-                leading: const Icon(LucideIcons.mail),
-                title: Text((m['title'] as String?)?.isNotEmpty == true ? m['title'] as String : m['code'] as String),
-                trailing: FilledButton.tonal(
+              card(
+                m,
+                invitation: true,
+                trailing: FilledButton(
                   onPressed: () async {
                     await acceptInvitation(m['code'] as String);
                     if (m['status'] == 'live') open(m['code'] as String);
                   },
-                  child: Text(m['status'] == 'live' ? t('যোগ দিন', 'Join') : t('গ্রহণ করুন', 'Accept')),
+                  child: Text(m['status'] == 'live' ? t('যোগ দিন', 'Join') : t('গ্রহণ', 'Accept')),
                 ),
               ),
           ],
-          if (meetings.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            for (final m in meetings)
-              Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: p.border)),
-                child: ListTile(
-                  leading: CircleAvatar(backgroundColor: m['status'] == 'live' ? p.success.withValues(alpha: 0.15) : p.brandSoft, child: Icon(LucideIcons.video, color: m['status'] == 'live' ? p.success : p.brand, size: 20)),
-                  title: Text((m['title'] as String?)?.isNotEmpty == true ? m['title'] as String : m['code'] as String, style: const TextStyle(fontWeight: FontWeight.w800)),
-                  subtitle: Text(
-                    m['status'] == 'live'
-                        ? t('চলছে', 'Live now')
-                        : m['scheduledStartAt'] != null
-                            ? '${listTime(DateTime.parse(m['scheduledStartAt'] as String).toLocal(), prefs)} ${clock(DateTime.parse(m['scheduledStartAt'] as String).toLocal(), prefs)}'
-                            : m['code'] as String,
-                    style: TextStyle(color: m['status'] == 'live' ? p.success : p.subtle, fontWeight: FontWeight.w700),
-                  ),
-                  trailing: m['myRole'] == 'host' || m['myRole'] == 'cohost'
-                      ? IconButton(tooltip: t('আমন্ত্রণ', 'Invite'), onPressed: () => invite(m['code'] as String), icon: const Icon(LucideIcons.userPlus))
-                      : Icon(LucideIcons.chevronRight, color: p.subtle),
-                  onTap: () => open(m['code'] as String),
-                ),
+          if (live.isNotEmpty) ...[
+            section(t('এখন চলছে', 'Happening now')),
+            for (final m in live)
+              card(m, trailing: FilledButton.tonal(onPressed: () => open(m['code'] as String), child: Text(t('যোগ দিন', 'Join')))),
+          ],
+          if (upcoming.isNotEmpty) ...[
+            section(t('আমার মিটিং', 'My meetings')),
+            for (final m in upcoming)
+              card(
+                m,
+                trailing: m['myRole'] == 'host' || m['myRole'] == 'cohost'
+                    ? IconButton(tooltip: t('আমন্ত্রণ', 'Invite'), onPressed: () => invite(m['code'] as String), icon: Icon(LucideIcons.userPlus, color: p.brand))
+                    : Icon(LucideIcons.chevronRight, color: p.subtle),
               ),
           ],
+          if (!loadFailed && invitations.isEmpty && meetings.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 56),
+              child: Column(children: [
+                Container(
+                  width: 88,
+                  height: 88,
+                  decoration: BoxDecoration(color: p.brandSoft, shape: BoxShape.circle),
+                  child: Icon(LucideIcons.calendarClock, color: p.brand, size: 38),
+                ),
+                const SizedBox(height: 14),
+                Text(t('কোনো মিটিং নেই', 'No meetings yet'), style: TextStyle(color: p.muted, fontWeight: FontWeight.w700)),
+              ]),
+            ),
         ]),
       ),
     );

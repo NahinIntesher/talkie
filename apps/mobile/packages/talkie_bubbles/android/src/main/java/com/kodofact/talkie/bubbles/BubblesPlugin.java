@@ -160,6 +160,44 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                     }
                     result.success(null);
                 }
+                case "callScreen" -> {
+                    // Full-screen incoming calls: Android 14+ asks for the full-screen permission, and showing the
+                    // call over other apps (while the phone is in use) needs "Display over other apps".
+                    Map<String, Boolean> status = new HashMap<>();
+                    status.put("fullScreen", Build.VERSION.SDK_INT < 34 || notifications().canUseFullScreenIntent());
+                    status.put("overlay", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context));
+                    result.success(status);
+                }
+                case "callScreenSettings" -> {
+                    String kind = call.argument("kind");
+                    Intent settings = "overlay".equals(kind)
+                            ? new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.getPackageName()))
+                            : Build.VERSION.SDK_INT >= 34
+                                    ? new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + context.getPackageName()))
+                                    : new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName());
+                    settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try {
+                        context.startActivity(settings);
+                    } catch (ActivityNotFoundException missing) {
+                        context.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.getPackageName()))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    }
+                    result.success(null);
+                }
+                case "launchCall" -> {
+                    // From the push handler: bring up the full-screen call at once, as WhatsApp does, when the
+                    // person allowed Talkie to show calls over other apps. Otherwise the notification remains.
+                    String payload = call.argument("payload");
+                    boolean allowed = Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(context);
+                    Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+                    if (allowed && launch != null && payload != null && payload.length() < 8192) {
+                        context.startActivity(launch.setAction("talkie.INCOMING_CALL").putExtra("payload", payload)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+                        result.success(true);
+                    } else {
+                        result.success(false);
+                    }
+                }
                 case "takeOpen" -> {
                     result.success(pending);
                     pending = null;

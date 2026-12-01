@@ -205,9 +205,21 @@ class _ThreadScreenState extends State<ThreadScreen> {
                             behavior: HitTestBehavior.opaque,
                             onTap: selecting && _selectable(m) ? () => _toggleSelection(m) : null,
                             onLongPress: selecting && _selectable(m) ? () => _toggleSelection(m) : null,
-                            child: ColoredBox(
-                              color: selectedIds.contains(m.id) && _selectable(m) ? p.brandSoft : Colors.transparent,
-                              child: AbsorbPointer(
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 160),
+                              color: selectedIds.contains(m.id) && _selectable(m) ? p.brand.withValues(alpha: 0.12) : Colors.transparent,
+                              child: Row(children: [
+                                AnimatedSize(
+                                  duration: const Duration(milliseconds: 180),
+                                  curve: Curves.easeOutCubic,
+                                  child: selecting
+                                      ? Padding(
+                                          padding: const EdgeInsets.only(left: 10, right: 2),
+                                          child: _SelectMark(selected: selectedIds.contains(m.id) && _selectable(m), enabled: _selectable(m)),
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                                Expanded(child: AbsorbPointer(
                                 absorbing: selecting,
                                 child: MessageBubble(
                                   key: ValueKey(m.id),
@@ -221,7 +233,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
                                   }),
                                   onLongPress: () => _selectable(m) ? _toggleSelection(m) : _actions(m),
                                 ),
-                              ),
+                              )),
+                              ]),
                             ),
                           ),
                         ),
@@ -572,6 +585,30 @@ class _DayChip extends StatelessWidget {
           child: Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: p.muted)),
         ),
       ),
+    );
+  }
+}
+
+
+/// The round check beside a message while selecting (WhatsApp / Diganta style).
+class _SelectMark extends StatelessWidget {
+  const _SelectMark({required this.selected, required this.enabled});
+  final bool selected;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: selected ? p.brand : Colors.transparent,
+        border: Border.all(color: selected ? p.brand : (enabled ? p.subtle : p.border), width: 2),
+      ),
+      child: selected ? const Icon(Icons.check_rounded, size: 15, color: Palette.onBrand) : null,
     );
   }
 }

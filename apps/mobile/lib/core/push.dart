@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data' show BytesBuilder;
+import 'dart:typed_data' show BytesBuilder, Int32List;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -146,9 +146,12 @@ class Push {
         sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
         audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
         fullScreenIntent: true, timeoutAfter: left.clamp(1, 45_000),
+        ongoing: true, additionalFlags: Int32List.fromList([4]), // FLAG_INSISTENT: rings until answered.
         tag: id, visibility: NotificationVisibility.private,
       )),
     );
+    // With "display over other apps", open the full-screen call at once (like WhatsApp), also when the phone is in use.
+    await bubbleChannel.invokeMethod<bool>('launchCall', {'payload': jsonEncode(message.data)}).catchError((Object _) => false);
   }
 
   Future<void> dismissIncomingCall(String id) => _notifications.cancel(id: _callNoticeId(id), tag: id);

@@ -6,7 +6,7 @@ import { motion } from 'motion/react';
 import clsx from 'clsx';
 import { CalendarClock, Copy, Keyboard, Link2, Lock, Plus, Users, Video } from 'lucide-react';
 import type { MeetingInfo } from '@talkie/contracts';
-import { Button, TextField } from '@/components/ui/primitives';
+import { Avatar, Button, TextField } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
 import { api, ApiError } from '@/lib/api';
@@ -114,6 +114,7 @@ export default function MeetPage() {
   const acceptInvitation = async (meeting: MeetingInfo) => {
     try {
       await api(`/meet/meetings/${meeting.code}/invitation/accept`, { method: 'POST', body: {} });
+      if (meeting.status === 'live') return router.push(`/meet/${meeting.code}`);
       await load();
     } catch (error) {
       toast(error instanceof ApiError ? error.message : 'Could not accept invitation', 'error');
@@ -204,20 +205,35 @@ export default function MeetPage() {
         {loadFailed && <Button className="mt-6" variant="secondary" onClick={() => void load()}>
           {locale === 'bn' ? 'মিটিং আবার লোড করুন' : 'Retry loading meetings'}
         </Button>}
-        {invitations.length > 0 && <section className="mt-10 space-y-3">
-          <h2 className="text-lg font-bold">{locale === 'bn' ? 'আমন্ত্রণ' : 'Invitations'}</h2>
-          {invitations.map((meeting) => (
-            <div key={meeting.id} className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4">
-              <span className="min-w-0 truncate">{meeting.title || meeting.code}</span>
-              <Button size="sm" onClick={() => void acceptInvitation(meeting)}>{locale === 'bn' ? 'গ্রহণ করুন' : 'Accept'}</Button>
-            </div>
-          ))}
+        {invitations.length > 0 && <section className="mt-12">
+          <h2 className="flex items-center gap-2 text-lg font-bold">
+            {locale === 'bn' ? 'আমন্ত্রণ' : 'Invitations'}
+            <span className="rounded-full bg-brand-soft px-2 py-0.5 text-xs font-extrabold text-brand">{invitations.length}</span>
+          </h2>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {invitations.map((meeting) => (
+              <motion.div key={meeting.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex items-center gap-4 rounded-3xl border border-brand/25 bg-surface p-4 shadow-soft">
+                <Avatar name={nameOf(chat, meeting.hostId, '')} src={chat.profiles[meeting.hostId]?.avatarUrl} size={48} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-bold">{meeting.title || meeting.code}</p>
+                  <p className="mt-0.5 truncate text-sm text-muted">
+                    {meeting.status === 'live'
+                      ? <span className="inline-flex items-center gap-1.5 font-semibold text-success"><span className="size-2 animate-pulse rounded-full bg-success" />{t.live}</span>
+                      : nameOf(chat, meeting.hostId, '')}
+                  </p>
+                </div>
+                <Button size="sm" onClick={() => void acceptInvitation(meeting)}>
+                  {meeting.status === 'live' ? t.join : locale === 'bn' ? 'গ্রহণ করুন' : 'Accept'}
+                </Button>
+              </motion.div>
+            ))}
+          </div>
         </section>}
         <section className="mt-14">
           <h2 className="text-lg font-bold">{t.upcoming}</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            {meetings?.map((meeting) => (
-              <motion.div key={meeting.id} layout className="flex flex-col rounded-3xl border border-border bg-surface p-5 shadow-soft">
+            {[...(meetings ?? [])].sort((a, b) => Number(b.status === 'live') - Number(a.status === 'live')).map((meeting) => (
+              <motion.div key={meeting.id} layout className={clsx('flex flex-col rounded-3xl border bg-surface p-5 shadow-soft transition-shadow hover:shadow-float', meeting.status === 'live' ? 'border-success/40' : 'border-border')}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="truncate font-bold">{meeting.title || meeting.code}</p>
@@ -237,8 +253,8 @@ export default function MeetPage() {
                       {t.host}: {nameOf(chat, meeting.hostId, locale === 'bn' ? 'আপনি' : 'You')}
                     </p>
                   </div>
-                  <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand">
-                    <Users className="size-5" aria-hidden />
+                  <span className={clsx('inline-flex size-11 shrink-0 items-center justify-center rounded-2xl', meeting.status === 'live' ? 'bg-success/15 text-success' : 'bg-brand-soft text-brand')}>
+                    {meeting.status === 'live' ? <Video className="size-5" aria-hidden /> : <Users className="size-5" aria-hidden />}
                   </span>
                 </div>
                 <div className="mt-4 flex gap-2">
@@ -262,9 +278,10 @@ export default function MeetPage() {
       <Dialog open={!!inviting} onClose={() => setInviting(null)} title={locale === 'bn' ? 'মিটিংয়ে আমন্ত্রণ' : 'Invite to meeting'}>
         <div className="max-h-[55vh] space-y-1 overflow-y-auto px-5 pb-5">
           {Object.values(chat.conversations).filter((item) => item.active && item.peerId).map((item) => (
-            <Button key={item.id} block variant="secondary" onClick={() => inviting && item.peerId && void invite(inviting, item.peerId)}>
-              {conversationTitle(chat, item)}
-            </Button>
+            <button key={item.id} type="button" onClick={() => inviting && item.peerId && void invite(inviting, item.peerId)} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left font-semibold transition-colors hover:bg-surface-2">
+              <Avatar name={conversationTitle(chat, item)} src={item.peerId ? chat.profiles[item.peerId]?.avatarUrl : null} size={40} />
+              <span className="truncate">{conversationTitle(chat, item)}</span>
+            </button>
           ))}
         </div>
       </Dialog>

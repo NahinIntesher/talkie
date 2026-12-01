@@ -73,7 +73,7 @@ class MainActivity : FlutterActivity() {
         val serviceId = intent.getStringExtra("ongoingId")?.takeIf {
             OngoingCallService.current?.ownsOpenIntent(it, intent.getStringExtra("callToken")) == true
         }
-        val payload = if (intent.action == "SELECT_NOTIFICATION") intent.getStringExtra("payload") else null
+        val payload = if (intent.action == "SELECT_NOTIFICATION" || intent.action == "talkie.INCOMING_CALL") intent.getStringExtra("payload") else null
         val pushId = payload?.let {
             runCatching {
                 val item = JSONObject(it)
@@ -81,6 +81,8 @@ class MainActivity : FlutterActivity() {
             }.getOrNull()
         }
         val id = serviceId ?: pushId?.let { "incoming:$it" } ?: return
+        // Opened for an incoming call: show over the lock screen and wake the display, like a phone call.
+        if (pushId != null) setCallWindow(true)
         openId = id
         openAction = if (serviceId != null && intent.getStringExtra("callAction") == "answer") "answer" else "open"
         if (emit && channel != null) {
