@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import '../chat/chat.dart';
 import '../call/audio_output.dart';
 import '../call/screen_view.dart';
+import 'activities.dart';
 import '../call/calls.dart';
 import '../chat/models.dart';
 import '../core/api.dart';
@@ -901,11 +902,82 @@ class _InRoomState extends State<_InRoom> {
   bool _handUp(Meeting m, Participant person) =>
       m.participants.any((p) => p['userId'] == person.identity && p['admission'] == 'admitted' && p['handRaisedAt'] != null);
 
+  /// Google Meet's options for one person: pin for me, and for hosts mute, camera off, lower hand,
+  /// co-host and remove.
+  Future<void> _personOptions(Meeting m, Chat chat, Participant person, String Function(String, String) t) async {
+    HapticFeedback.selectionClick();
+    final p = context.palette;
+    final me = person is LocalParticipant;
+    final record = m.participants.where((x) => x['userId'] == person.identity && x['admission'] == 'admitted').firstOrNull;
+    final role = record?['role'] as String?;
+    final host = m.isHost && !me && record != null;
+    final owner = m.meeting?['myRole'] == 'host';
+    final isPinned = pinned == person.identity;
+    Future<void> run(Future<void> Function() action) async {
+      try {
+        await action();
+      } catch (error) {
+        if (mounted) showMessage(context, '$error', error: true);
+      }
+    }
+
+    Widget option(IconData icon, String label, VoidCallback onTap, {bool danger = false}) => ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+          leading: Icon(icon, color: danger ? p.danger : p.muted),
+          title: Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: danger ? p.danger : p.text)),
+          onTap: onTap,
+        );
+
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+            leading: Avatar(name: _avatarName(person, chat), url: _avatarUrl(person, chat), size: 44),
+            title: Text(_name(person, chat, t), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheet).textTheme.titleMedium),
+            subtitle: role == 'host' || role == 'cohost' ? Text(role == 'host' ? t('হোস্ট', 'Host') : t('কো-হোস্ট', 'Co-host')) : null,
+          ),
+          const Divider(),
+          option(isPinned ? LucideIcons.pinOff : LucideIcons.pin, isPinned ? t('পিন সরান', 'Unpin') : t('আমার জন্য পিন করুন', 'Pin for me'), () {
+            Navigator.pop(sheet);
+            setState(() => pinned = isPinned ? null : person.identity);
+          }),
+          if (host) ...[
+            if (person.isMicrophoneEnabled())
+              option(LucideIcons.micOff, t('মিউট করুন', 'Mute'), () {
+                Navigator.pop(sheet);
+                run(() => m.manage(record['id'] as String, 'mute'));
+              }),
+            if (person.isCameraEnabled())
+              option(LucideIcons.videoOff, t('ক্যামেরা বন্ধ করুন', 'Turn off camera'), () {
+                Navigator.pop(sheet);
+                run(() => m.manage(record['id'] as String, 'stop-video'));
+              }),
+            if (record['handRaisedAt'] != null)
+              option(LucideIcons.hand, t('হাত নামান', 'Lower hand'), () {
+                Navigator.pop(sheet);
+                run(() => m.manage(record['id'] as String, 'lower-hand'));
+              }),
+            if (owner && role != 'host')
+              option(LucideIcons.shieldCheck, role == 'cohost' ? t('কো-হোস্ট থেকে সরান', 'Remove co-host') : t('কো-হোস্ট বানান', 'Make co-host'), () {
+                Navigator.pop(sheet);
+                run(() => m.setCohost(person.identity, role != 'cohost'));
+              }),
+            if (role != 'host')
+              option(LucideIcons.userMinus, t('মিটিং থেকে সরান', 'Remove from meeting'), () {
+                Navigator.pop(sheet);
+                run(() => m.manage(record['id'] as String, 'remove'));
+              }, danger: true),
+          ],
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+  }
+
   Widget _tile(Meeting m, Chat chat, Participant person, String Function(String, String) t, {bool compact = false}) => GestureDetector(
-        onLongPress: () {
-          HapticFeedback.selectionClick();
-          setState(() => pinned = pinned == person.identity ? null : person.identity);
-        },
+        onLongPress: () => _personOptions(m, chat, person, t),
         child: _Tile(
           participant: person,
           name: _name(person, chat, t),
@@ -1159,6 +1231,23 @@ class _InRoomState extends State<_InRoom> {
             },
           ),
           ListTile(
+            leading: const Icon(LucideIcons.shapes),
+            title: Text(t('অ্যাক্টিভিটি: পোল আর প্রশ্নোত্তর', 'Activities: polls and Q&A')),
+            onTap: () {
+              Navigator.pop(sheet);
+              showActivities(context, m);
+            },
+          ),
+          if (m.isHost)
+            ListTile(
+              leading: const Icon(LucideIcons.shieldCheck),
+              title: Text(t('হোস্ট কন্ট্রোল', 'Host controls')),
+              onTap: () {
+                Navigator.pop(sheet);
+                showHostControls(context, m);
+              },
+            ),
+          ListTile(
             leading: const Icon(LucideIcons.info),
             title: Text(t('মিটিংয়ের তথ্য', 'Meeting details')),
             onTap: () {
@@ -1277,11 +1366,15 @@ class _InRoomState extends State<_InRoom> {
                         if (m.isHost && x['userId'] != chat.me)
                           PopupMenuButton<String>(
                             icon: const Icon(LucideIcons.ellipsisVertical),
-                            onSelected: (action) => run(() => m.manage(x['id'] as String, action)),
+                            onSelected: (action) => run(() => action == 'cohost'
+                                ? m.setCohost(x['userId'] as String, x['role'] != 'cohost')
+                                : m.manage(x['id'] as String, action)),
                             itemBuilder: (_) => [
                               PopupMenuItem(value: 'mute', child: Text(t('মিউট করুন', 'Mute'))),
                               PopupMenuItem(value: 'stop-video', child: Text(t('ক্যামেরা বন্ধ করুন', 'Turn off camera'))),
                               if (x['handRaisedAt'] != null) PopupMenuItem(value: 'lower-hand', child: Text(t('হাত নামান', 'Lower hand'))),
+                              if (m.meeting?['myRole'] == 'host' && x['role'] != 'host')
+                                PopupMenuItem(value: 'cohost', child: Text(x['role'] == 'cohost' ? t('কো-হোস্ট থেকে সরান', 'Remove co-host') : t('কো-হোস্ট বানান', 'Make co-host'))),
                               if (x['role'] != 'host') PopupMenuItem(value: 'remove', child: Text(t('মিটিং থেকে সরান', 'Remove from meeting'), style: TextStyle(color: p.danger))),
                             ],
                           ),

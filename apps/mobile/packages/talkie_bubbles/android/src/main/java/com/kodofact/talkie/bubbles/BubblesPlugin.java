@@ -151,6 +151,7 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                     result.success(null);
                 }
                 case "decorate" -> result.success(decorate(call, device));
+                case "updateBubble" -> result.success(updateBubble(call, device));
                 case "openApp" -> {
                     String conversation = call.argument("conversation");
                     if (binding != null && validId(device) && validId(conversation)) {
@@ -272,6 +273,39 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
             manager.removeDynamicShortcuts(ids);
             manager.removeLongLivedShortcuts(ids);
         }
+    }
+
+    /**
+     * A new message for a chat whose bubble is already on screen: add it to that same notification, so the bubble
+     * stays where the person left it (posting a fresh notification first would take the bubble away, as Messenger's
+     * chat heads never do). False when there is no such bubble; the caller then posts as usual.
+     */
+    private boolean updateBubble(MethodCall call, String device) {
+        if (Build.VERSION.SDK_INT < 30 || !validId(device) || !device.equals(preferences().getString(DEVICE, null))) return false;
+        String conversation = call.argument("conversation");
+        Integer id = call.argument("notificationId");
+        String sender = call.argument("sender");
+        String text = call.argument("text");
+        if (!validId(conversation) || id == null || text == null) return false;
+        for (StatusBarNotification item : notifications().getActiveNotifications()) {
+            if (item.getId() != id || !conversation.equals(item.getTag())) continue;
+            Notification current = item.getNotification();
+            if (current.getBubbleMetadata() == null) return false;
+            Notification.Builder builder = Notification.Builder.recoverBuilder(context, current)
+                    .setContentText(text).setOnlyAlertOnce(false).setWhen(System.currentTimeMillis()).setShowWhen(true);
+            Notification.Style style = builder.getStyle();
+            if (style instanceof Notification.MessagingStyle messaging) {
+                Person from = new Person.Builder().setName(sender == null || sender.isEmpty() ? String.valueOf(current.extras.getCharSequence(Notification.EXTRA_TITLE)) : sender).build();
+                messaging.addMessage(text, System.currentTimeMillis(), from);
+            }
+            // Keep the bubble as it is: do not pop it open, do not hide its notification.
+            Notification.BubbleMetadata bubble = current.getBubbleMetadata();
+            builder.setBubbleMetadata(new Notification.BubbleMetadata.Builder(bubble.getIntent(), bubble.getIcon())
+                    .setDesiredHeight(640).setAutoExpandBubble(false).setSuppressNotification(false).build());
+            notifications().notify(item.getTag(), item.getId(), builder.build());
+            return true;
+        }
+        return false;
     }
 
     private boolean decorate(MethodCall call, String device) {

@@ -309,6 +309,13 @@ class Push {
       id = (31 * id + digit) & 0x7fffffff;
     }
     final reply = locale == 'en' ? 'Reply' : 'উত্তর দিন';
+    // A bubble for this chat is already on screen: add the message to it so it stays put (Messenger-style).
+    if (bubble && !expand) {
+      final updated = await bubbleChannel.invokeMethod<bool>('updateBubble', {
+        'notificationId': id, 'conversation': conversation, 'device': device, 'sender': senderName ?? title, 'text': body ?? '',
+      }).catchError((Object _) => false);
+      if (updated == true) return true;
+    }
     await _notifications.show(
       id: id, title: title, body: body,
       payload: jsonEncode({'conversationId': conversation, 'userId': user, 'deviceId': device, 'locale': locale}),

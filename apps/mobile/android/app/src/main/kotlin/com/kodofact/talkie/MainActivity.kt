@@ -140,6 +140,20 @@ class MainActivity : FlutterActivity() {
         super.cleanUpFlutterEngine(engine)
     }
 
+    /**
+     * Back on the first screen would close Talkie, and with it a call or meeting in progress. During a call it only
+     * sends Talkie to the background (as WhatsApp does); the call ends only from its own End button, the
+     * notification, or by swiping Talkie away from recent apps.
+     */
+    override fun popSystemNavigator(): Boolean {
+        val service = OngoingCallService.current
+        if (service != null && service.inCall) {
+            moveTaskToBack(true)
+            return true
+        }
+        return super.popSystemNavigator()
+    }
+
     override fun onResume() {
         super.onResume()
         visible = true

@@ -76,6 +76,9 @@ class OngoingCallService : Service() {
 
     val incomingId: String? get() = sessionId?.takeIf { it.startsWith("incoming:") }
 
+    /** A call or meeting is in progress (not just ringing). */
+    val inCall: Boolean get() = sessionId?.let { it.startsWith("call:") || it.startsWith("meet:") } == true
+
     override fun onCreate() {
         super.onCreate()
         current = this

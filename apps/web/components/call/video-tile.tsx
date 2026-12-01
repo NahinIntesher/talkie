@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
-import { MicOff, Hand, Pin } from 'lucide-react';
+import { MicOff, Hand, Pin, EllipsisVertical } from 'lucide-react';
+import { Menu, type MenuItem } from '@/components/ui/overlay';
 import { Track, type Participant } from 'livekit-client';
 import { Avatar } from '@/components/ui/primitives';
 
@@ -20,6 +21,8 @@ export function VideoTile({
   pinned,
   onPin,
   fit = 'cover',
+  menu,
+  menuLabel = 'More options',
 }: {
   participant: Participant;
   name: string;
@@ -34,6 +37,9 @@ export function VideoTile({
   pinned?: boolean;
   onPin?: () => void;
   fit?: 'cover' | 'contain';
+  /** Options for this person (pin, and host actions); shown behind a ⋮ button on the tile. */
+  menu?: MenuItem[];
+  menuLabel?: string;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const publication = participant.getTrackPublication(source);
@@ -73,10 +79,29 @@ export function VideoTile({
           <Hand className="size-4" />
         </span>
       )}
-      {onPin && (
-        <button onClick={onPin} aria-label={pinned ? 'Unpin' : 'Pin'} className={clsx('absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-full bg-black/50 text-white transition-opacity', pinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100')}>
-          <Pin className={clsx('size-4', pinned && 'fill-white')} />
-        </button>
+      {pinned && menu && (
+        <span className="absolute top-2 left-2 inline-flex size-7 items-center justify-center rounded-full bg-black/50 text-white" aria-label="Pinned">
+          <Pin className="size-3.5 fill-white" />
+        </span>
+      )}
+      {menu ? (
+        <div className="absolute top-2 right-2 opacity-100 transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
+          <Menu
+            label={menuLabel}
+            items={menu}
+            trigger={(props) => (
+              <button {...props} aria-label={menuLabel} title={menuLabel} className="inline-flex size-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur hover:bg-black/70">
+                <EllipsisVertical className="size-4" />
+              </button>
+            )}
+          />
+        </div>
+      ) : (
+        onPin && (
+          <button onClick={onPin} aria-label={pinned ? 'Unpin' : 'Pin'} className={clsx('absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-full bg-black/50 text-white transition-opacity', pinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100')}>
+            <Pin className={clsx('size-4', pinned && 'fill-white')} />
+          </button>
+        )
       )}
     </div>
   );
