@@ -16,6 +16,7 @@ interface StatusRow {
   created_at: Date;
   expires_at: Date;
   viewed: number;
+  my_reaction?: string | null;
 }
 
 const toWire = (row: StatusRow): contract.WireStatus => ({
@@ -95,34 +96,36 @@ export function registerStatusRoutes(app: FastifyInstance, ctx: Context) {
   app.get('/chat/status/feed', auth, async (request) => {
     const me = caller(request);
     const columns = `s.id, s.owner_id, s.sender_device_id, s.kind, s.ciphertext, s.nonce, k.sealed_key, s.created_at, s.expires_at,
-      EXISTS(SELECT 1 FROM status_views v WHERE v.status_id = s.id AND v.viewer_id = ?) AS viewed`;
+      EXISTS(SELECT 1 FROM status_views v WHERE v.status_id = s.id AND v.viewer_id = ?) AS viewed,
+      (SELECT v.reaction FROM status_views v WHERE v.status_id = s.id AND v.viewer_id = ?) AS my_reaction`;
     const [mine, others, muted] = await Promise.all([
       db.query<StatusRow>(
         `SELECT ${columns} FROM statuses s LEFT JOIN status_keys k ON k.status_id = s.id AND k.device_id = ?
          WHERE s.owner_id = ? AND s.expires_at > CURRENT_TIMESTAMP(3) ORDER BY s.id`,
-        [me.userId, me.deviceId, me.userId],
+        [me.userId, me.userId, me.deviceId, me.userId],
       ),
       db.query<StatusRow>(
         `SELECT ${columns} FROM status_audience a JOIN statuses s ON s.id = a.status_id
          LEFT JOIN status_keys k ON k.status_id = s.id AND k.device_id = ?
          WHERE a.user_id = ? AND s.expires_at > CURRENT_TIMESTAMP(3) ORDER BY s.id LIMIT 2000`,
-        [me.userId, me.deviceId, me.userId],
+        [me.userId, me.userId, me.deviceId, me.userId],
       ),
       db.query<{ muted_id: string }>('SELECT muted_id FROM status_mutes WHERE user_id = ?', [me.userId]),
     ]);
     const viewCounts = mine.length
-      ? await db.query<{ status_id: string; total: number }>(
-          `SELECT status_id, COUNT(*) AS total FROM status_views WHERE status_id IN (${mine.map(() => '?').join(',')}) GROUP BY status_id`,
+      ? await db.query<{ status_id: string; total: number; reactions: number }>(
+          `SELECT status_id, COUNT(*) AS total, SUM(reaction IS NOT NULL) AS reactions FROM status_views WHERE status_id IN (${mine.map(() => '?').join(',')}) GROUP BY status_id`,
           mine.map((s) => s.id),
         )
       : [];
     const counts = new Map(viewCounts.map((row) => [row.status_id, Number(row.total)]));
+    const reactions = new Map(viewCounts.map((row) => [row.status_id, Number(row.reactions ?? 0)]));
     const owners = [...new Set(others.map((row) => row.owner_id))];
     const relationships = await ctx.users.relationships(me.userId, owners);
     const visible = new Set(relationships.filter((relation) => !relation.blocked).map((relation) => relation.userId));
     return {
-      mine: mine.map((row) => ({ ...toWire(row), viewCount: counts.get(row.id) ?? 0 })),
-      others: others.filter((row) => visible.has(row.owner_id)).map(toWire),
+      mine: mine.map((row) => ({ ...toWire(row), viewCount: counts.get(row.id) ?? 0, reactionCount: reactions.get(row.id) ?? 0 })),
+      others: others.filter((row) => visible.has(row.owner_id)).map((row) => ({ ...toWire(row), myReaction: row.my_reaction ?? null })),
       mutedOwnerIds: muted.map((row) => row.muted_id),
     };
   });

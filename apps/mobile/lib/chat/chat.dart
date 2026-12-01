@@ -782,6 +782,22 @@ class Chat extends ChangeNotifier {
     _changed();
   }
 
+  /// From the chat list ("Mark as read"): no unread badge, and the others see their messages as read.
+  Future<void> markConversationRead(String conversationId) async {
+    final summary = conversations[conversationId];
+    if (summary == null) return;
+    final wasMarked = summary.markedUnread;
+    summary.json['unreadCount'] = 0;
+    summary.json['markedUnread'] = false;
+    _changed();
+    if (wasMarked) await updateSettings(conversationId, {'markedUnread': false});
+    final last = summary.last;
+    if (last != null && last.local == null && last.senderId != me && summary.active) {
+      _readSent[conversationId] = last.id;
+      await api.post('/chat/conversations/$conversationId/read', {'messageId': last.id}).catchError((_) => _readSent.remove(conversationId));
+    }
+  }
+
   /// "Clear chat": hides all messages up to now, for me only.
   Future<void> clearChat(String conversationId) async {
     await api.post('/chat/conversations/$conversationId/clear');

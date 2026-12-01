@@ -85,15 +85,21 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
       tokens.map(async (row) => {
         const message = build(row.user_id);
         if (!message) return;
+        // Only the Android app understands the silent "stop ringing" message.
+        if (message.data.type === 'call-ended' && !row.full_screen_calls) return;
         if (message.channel === 'calls' && row.phone_ringtone) message.channel = 'incoming_calls';
         message.data = { ...message.data, deviceId: row.device_id, userId: row.user_id };
-        const useLocalNotification = (message.data.type === 'message' && !!row.inline_reply) ||
+        const useLocalNotification = message.data.type === 'call-ended' || (message.data.type === 'message' && !!row.inline_reply) ||
           (message.data.type === 'call' && !!row.full_screen_calls);
         const result = await fcm.send(row.token, message, useLocalNotification);
         if (result === 'invalid_token') await db.run('DELETE FROM push_tokens WHERE device_id = ? AND token = ?', [row.device_id, row.token]);
       }),
     );
   };
+
+  const stopRinging = (callId: string): PushMessage => ({
+    title: 'Talkie', body: '', data: { type: 'call-ended', callId }, channel: 'calls', tag: callId, urgent: true, ttlSeconds: 60,
+  });
 
   return {
     async messageSent(event: BusEvent) {
@@ -163,8 +169,19 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
       });
     },
 
+    /** Someone answered or declined on one device: their other phones stop ringing at once. */
+    async callUpdated(event: BusEvent) {
+      const p = event.payload as { callId: string; change: string; userId?: string };
+      if (!p.userId || (p.change !== 'joined' && p.change !== 'declined')) return;
+      await deliver([p.userId], () => stopRinging(p.callId));
+    },
+
     async callEnded(event: BusEvent) {
-      const p = event.payload as { missedIds?: string[]; initiatorId: string; conversationId: string; callId: string; media: 'audio' | 'video' };
+      const p = event.payload as { recipients?: string[]; missedIds?: string[]; joinedIds?: string[]; initiatorId: string; conversationId: string; callId: string; media: 'audio' | 'video' };
+      // Phones that may still be ringing for a call that was answered elsewhere or declined.
+      const missed = new Set(p.missedIds ?? []);
+      const others = (p.recipients ?? []).filter((id) => id !== p.initiatorId && !missed.has(id));
+      if (others.length) await deliver(others, () => stopRinging(p.callId));
       const targets = p.missedIds ?? [];
       if (!targets.length) return;
       const [people, prefer] = await Promise.all([profiles([p.initiatorId, ...targets]), preferences(targets)]);

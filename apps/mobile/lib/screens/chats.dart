@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
@@ -11,6 +12,7 @@ import '../core/realtime.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'info.dart';
 import 'new_chat.dart';
 import 'thread.dart';
 
@@ -28,6 +30,237 @@ class ChatsScreen extends StatefulWidget {
 class _ChatsScreenState extends State<ChatsScreen> {
   final search = TextEditingController();
   String filter = 'all';
+
+  /// WhatsApp-style selection: long-press a chat, then tap more; the app bar turns into the actions.
+  final selected = <String>{};
+  bool get selecting => selected.isNotEmpty;
+
+  void toggle(String id) {
+    HapticFeedback.selectionClick();
+    setState(() => selected.contains(id) ? selected.remove(id) : selected.add(id));
+  }
+
+  void clearSelection() => setState(selected.clear);
+
+  List<Conversation> _picked(Chat chat) => [for (final id in selected) ?chat.conversations[id]];
+
+  Future<void> _run(Future<void> Function() action) async {
+    final t = context.read<Prefs>().t;
+    try {
+      await action();
+    } catch (_) {
+      if (mounted) showMessage(context, t('কিছু একটা সমস্যা হয়েছে।', 'Something went wrong.'), error: true);
+    }
+  }
+
+  Future<void> _pin(Chat chat, List<Conversation> picked) async {
+    final t = context.read<Prefs>().t;
+    final pin = picked.any((c) => !c.pinned);
+    if (pin) {
+      final already = chat.conversations.values.where((c) => c.pinned && !c.archived).length;
+      final adding = picked.where((c) => !c.pinned).length;
+      if (already + adding > 3) {
+        showMessage(context, t('সর্বোচ্চ ৩টি চ্যাট পিন করা যায়', 'You can only pin up to 3 chats'));
+        return;
+      }
+    }
+    clearSelection();
+    await _run(() => Future.wait([for (final c in picked) if (c.pinned != pin) chat.updateSettings(c.id, {'pinned': pin})]));
+  }
+
+  Future<void> _mute(Chat chat, List<Conversation> picked) async {
+    final t = context.read<Prefs>().t;
+    final now = DateTime.now();
+    final allMuted = picked.every((c) => c.mutedUntil != null && DateTime.parse(c.mutedUntil!).isAfter(now));
+    if (allMuted) {
+      clearSelection();
+      await _run(() => Future.wait([for (final c in picked) chat.updateSettings(c.id, {'mutedUntil': null})]));
+      return;
+    }
+    final choice = await showModalBottomSheet<Duration>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(t('নোটিফিকেশন মিউট করুন', 'Mute notifications'), style: Theme.of(sheet).textTheme.titleLarge),
+          ),
+          for (final (label, duration) in [
+            (t('৮ ঘণ্টা', '8 hours'), const Duration(hours: 8)),
+            (t('১ সপ্তাহ', '1 week'), const Duration(days: 7)),
+            (t('সবসময়', 'Always'), const Duration(days: 3650)),
+          ])
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+              leading: const Icon(LucideIcons.bellOff),
+              title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+              onTap: () => Navigator.pop(sheet, duration),
+            ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    final until = DateTime.now().add(choice).toUtc().toIso8601String();
+    clearSelection();
+    await _run(() => Future.wait([for (final c in picked) chat.updateSettings(c.id, {'mutedUntil': until})]));
+  }
+
+  Future<void> _archive(Chat chat, List<Conversation> picked) async {
+    final t = context.read<Prefs>().t;
+    final archive = !widget.archived;
+    final ids = [for (final c in picked) c.id];
+    clearSelection();
+    await _run(() => Future.wait([for (final id in ids) chat.updateSettings(id, {'archived': archive})]));
+    if (!mounted) return;
+    final n = digits('${ids.length}', context.read<Prefs>());
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(archive ? t('$nটি চ্যাট আর্কাইভ হয়েছে', '$n chat${ids.length == 1 ? '' : 's'} archived') : t('$nটি চ্যাট আর্কাইভ থেকে সরানো হয়েছে', '$n chat${ids.length == 1 ? '' : 's'} unarchived')),
+        action: SnackBarAction(
+          label: t('ফিরিয়ে আনুন', 'Undo'),
+          onPressed: () => _run(() => Future.wait([for (final id in ids) chat.updateSettings(id, {'archived': !archive})])),
+        ),
+      ));
+  }
+
+  Future<bool> _confirm(String title, String action, {Widget? content}) async {
+    final t = context.read<Prefs>().t;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(title),
+        content: content,
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: Text(t('বাতিল', 'Cancel'))),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: context.palette.danger, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+    return yes == true;
+  }
+
+  Future<void> _more(Chat chat, List<Conversation> picked, String action) async {
+    final t = context.read<Prefs>().t;
+    final one = picked.length == 1 ? picked.first : null;
+    switch (action) {
+      case 'read':
+        clearSelection();
+        await _run(() => Future.wait([for (final c in picked) chat.markConversationRead(c.id)]));
+      case 'unread':
+        clearSelection();
+        await _run(() => Future.wait([for (final c in picked) chat.updateSettings(c.id, {'markedUnread': true})]));
+      case 'all':
+        final everything = chat.ordered(archived: widget.archived).map((c) => c.id);
+        setState(() => selected.addAll(everything));
+      case 'info':
+        clearSelection();
+        if (one != null) Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationInfoScreen(conversationId: one.id)));
+      case 'block':
+        if (one?.peerId == null) return;
+        final blocked = chat.profiles[one!.peerId]?.blockedByMe == true;
+        final name = chat.titleOf(one);
+        if (!blocked && !await _confirm(t('$name-কে ব্লক করবেন?', 'Block $name?'), t('ব্লক', 'Block'))) return;
+        clearSelection();
+        await _run(() => chat.setBlocked(one.peerId!, !blocked));
+      case 'clear':
+        if (!await _confirm(
+          picked.length == 1 ? t('চ্যাটের মেসেজ মুছবেন?', 'Clear this chat?') : t('এই চ্যাটগুলোর মেসেজ মুছবেন?', 'Clear these chats?'),
+          t('মুছুন', 'Clear'),
+        )) {
+          return;
+        }
+        clearSelection();
+        await _run(() => Future.wait([for (final c in picked) chat.clearChat(c.id)]));
+      case 'exit':
+        if (one == null || !await _confirm(t('গ্রুপ থেকে বের হবেন?', 'Exit this group?'), t('বের হন', 'Exit'))) return;
+        clearSelection();
+        await _run(() => chat.removeMember(one.id, chat.me));
+      case 'delete':
+        if (!await _confirm(
+          picked.length == 1 ? t('চ্যাটটি মুছবেন?', 'Delete this chat?') : t('${digits('${picked.length}', context.read<Prefs>())}টি চ্যাট মুছবেন?', 'Delete ${picked.length} chats?'),
+          t('মুছুন', 'Delete'),
+        )) {
+          return;
+        }
+        clearSelection();
+        await _run(() => Future.wait([for (final c in picked) chat.deleteConversation(c.id)]));
+    }
+  }
+
+  PreferredSizeWidget _selectionBar(Chat chat, Prefs prefs) {
+    final t = prefs.t;
+    final p = context.palette;
+    final picked = _picked(chat);
+    final now = DateTime.now();
+    final allPinned = picked.isNotEmpty && picked.every((c) => c.pinned);
+    final allMuted = picked.isNotEmpty && picked.every((c) => c.mutedUntil != null && DateTime.parse(c.mutedUntil!).isAfter(now));
+    final anyUnread = picked.any((c) => c.unreadCount > 0 || c.markedUnread);
+    final one = picked.length == 1 ? picked.first : null;
+    final blocked = one?.peerId != null && chat.profiles[one!.peerId]?.blockedByMe == true;
+    final canDelete = picked.every((c) => !c.isGroup || !c.active);
+    return AppBar(
+      backgroundColor: p.surface,
+      leading: IconButton(tooltip: t('বাতিল', 'Cancel'), icon: const Icon(LucideIcons.x), onPressed: clearSelection),
+      titleSpacing: 0,
+      title: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 160),
+        transitionBuilder: (child, animation) => ScaleTransition(scale: animation, child: child),
+        child: Text(digits('${selected.length}', prefs), key: ValueKey(selected.length)),
+      ),
+      actions: [
+        if (!widget.archived)
+          IconButton(
+            tooltip: allPinned ? t('পিন সরান', 'Unpin') : t('পিন করুন', 'Pin'),
+            icon: Icon(allPinned ? LucideIcons.pinOff : LucideIcons.pin),
+            onPressed: () => _pin(chat, picked),
+          ),
+        IconButton(
+          tooltip: allMuted ? t('আনমিউট', 'Unmute') : t('মিউট', 'Mute'),
+          icon: Icon(allMuted ? LucideIcons.bell : LucideIcons.bellOff),
+          onPressed: () => _mute(chat, picked),
+        ),
+        IconButton(
+          tooltip: widget.archived ? t('আর্কাইভ থেকে সরান', 'Unarchive') : t('আর্কাইভ', 'Archive'),
+          icon: Icon(widget.archived ? LucideIcons.archiveRestore : LucideIcons.archive),
+          onPressed: () => _archive(chat, picked),
+        ),
+        PopupMenuButton<String>(
+          icon: const Icon(LucideIcons.ellipsisVertical),
+          position: PopupMenuPosition.under,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          color: p.surface,
+          onSelected: (action) => _more(chat, picked, action),
+          itemBuilder: (_) {
+            PopupMenuItem<String> item(String value, IconData icon, String label, {bool danger = false}) => PopupMenuItem(
+                  value: value,
+                  child: Row(children: [
+                    Icon(icon, size: 19, color: danger ? p.danger : p.muted),
+                    const SizedBox(width: 14),
+                    Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: danger ? p.danger : p.text)),
+                  ]),
+                );
+            return [
+              anyUnread ? item('read', LucideIcons.mailOpen, t('পঠিত চিহ্নিত করুন', 'Mark as read')) : item('unread', LucideIcons.mail, t('অপঠিত চিহ্নিত করুন', 'Mark as unread')),
+              item('all', LucideIcons.listChecks, t('সব নির্বাচন করুন', 'Select all')),
+              if (one != null) item('info', one.isGroup ? LucideIcons.users : LucideIcons.user, one.isGroup ? t('গ্রুপের তথ্য', 'Group info') : t('কন্টাক্ট দেখুন', 'View contact')),
+              if (one != null && !one.isGroup && one.peerId != null)
+                item('block', LucideIcons.ban, blocked ? t('আনব্লক করুন', 'Unblock') : t('ব্লক করুন', 'Block'), danger: !blocked),
+              item('clear', LucideIcons.eraser, t('চ্যাট খালি করুন', 'Clear chat')),
+              if (one != null && one.isGroup && one.active) item('exit', LucideIcons.logOut, t('গ্রুপ থেকে বের হন', 'Exit group'), danger: true),
+              if (canDelete) item('delete', LucideIcons.trash2, t('চ্যাট মুছুন', 'Delete chat'), danger: true),
+            ];
+          },
+        ),
+        const SizedBox(width: 4),
+      ],
+    );
+  }
 
   @override
   void dispose() {
@@ -49,9 +282,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
     if (filter == 'groups') list = list.where((c) => c.isGroup).toList();
     if (query.isNotEmpty) list = list.where((c) => chat.titleOf(c).toLowerCase().contains(query) || (chat.profiles[c.peerId]?.username.contains(query) ?? false)).toList();
     final archivedCount = widget.archived ? 0 : chat.ordered(archived: true).length;
+    // Chats that disappeared (deleted, left) leave the selection.
+    selected.removeWhere((id) => !chat.conversations.containsKey(id));
 
-    return Scaffold(
-      appBar: AppBar(
+    return PopScope(
+      canPop: !selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) clearSelection();
+      },
+      child: Scaffold(
+      appBar: selecting ? _selectionBar(chat, prefs) : AppBar(
         titleSpacing: widget.archived ? 0 : 20,
         title: widget.archived
             ? Text(t('আর্কাইভ', 'Archived'))
@@ -73,7 +313,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 ),
               ]),
       ),
-      floatingActionButton: widget.archived
+      floatingActionButton: widget.archived || selecting
           ? null
           : FloatingActionButton(
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NewChatScreen())),
@@ -169,18 +409,30 @@ class _ChatsScreenState extends State<ChatsScreen> {
           else
             SliverList.builder(
               itemCount: list.length,
-              itemBuilder: (context, i) => _ChatRow(conversation: list[i]),
+              itemBuilder: (context, i) {
+                final c = list[i];
+                return _ChatRow(
+                  conversation: c,
+                  selected: selected.contains(c.id),
+                  onTap: () => selecting ? toggle(c.id) : openThread(context, c.id),
+                  onLongPress: () => toggle(c.id),
+                );
+              },
             ),
           const SliverToBoxAdapter(child: SizedBox(height: 96)),
         ]),
+      ),
       ),
     );
   }
 }
 
 class _ChatRow extends StatelessWidget {
-  const _ChatRow({required this.conversation});
+  const _ChatRow({required this.conversation, required this.selected, required this.onTap, required this.onLongPress});
   final Conversation conversation;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -205,20 +457,38 @@ class _ChatRow extends StatelessWidget {
       line = '$who${preview(last, chat, prefs)}';
     }
 
-    return InkWell(
-      onTap: () => openThread(context, c.id),
-      onLongPress: () => _actions(context),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      color: selected ? p.brand.withValues(alpha: 0.12) : Colors.transparent,
+      child: InkWell(
+      onTap: onTap,
+      onLongPress: onLongPress,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(children: [
           Stack(clipBehavior: Clip.none, children: [
             Avatar(name: title, url: chat.avatarOf(c), size: 54, group: c.isGroup && chat.avatarOf(c) == null),
-            if (online)
+            if (online && !selected)
               Positioned(
                 right: 1,
                 bottom: 1,
                 child: Container(width: 14, height: 14, decoration: BoxDecoration(color: p.success, shape: BoxShape.circle, border: Border.all(color: p.bg, width: 2.5))),
               ),
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: AnimatedScale(
+                scale: selected ? 1 : 0,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutBack,
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(gradient: p.gradient, shape: BoxShape.circle, border: Border.all(color: p.bg, width: 2)),
+                  child: const Icon(LucideIcons.check, size: 13, color: Palette.onBrand),
+                ),
+              ),
+            ),
           ]),
           const SizedBox(width: 14),
           Expanded(
@@ -254,72 +524,7 @@ class _ChatRow extends StatelessWidget {
           ),
         ]),
       ),
-    );
-  }
-
-  void _actions(BuildContext context) {
-    final chat = context.read<Chat>();
-    final t = context.read<Prefs>().t;
-    final c = conversation;
-    final muted = c.mutedUntil != null;
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (sheet) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          _SheetAction(icon: c.pinned ? LucideIcons.pinOff : LucideIcons.pin, label: c.pinned ? t('পিন সরান', 'Unpin') : t('পিন করুন', 'Pin'), onTap: () => chat.updateSettings(c.id, {'pinned': !c.pinned})),
-          _SheetAction(
-            icon: muted ? LucideIcons.bell : LucideIcons.bellOff,
-            label: muted ? t('আনমিউট', 'Unmute') : t('মিউট', 'Mute'),
-            onTap: () => chat.updateSettings(c.id, {'mutedUntil': muted ? null : DateTime.now().add(const Duration(days: 3650)).toUtc().toIso8601String()}),
-          ),
-          _SheetAction(icon: c.archived ? LucideIcons.archiveRestore : LucideIcons.archive, label: c.archived ? t('আর্কাইভ থেকে সরান', 'Unarchive') : t('আর্কাইভ', 'Archive'), onTap: () => chat.updateSettings(c.id, {'archived': !c.archived})),
-          _SheetAction(icon: LucideIcons.mailOpen, label: t('অপঠিত চিহ্নিত করুন', 'Mark as unread'), onTap: () => chat.updateSettings(c.id, {'markedUnread': true})),
-          if (!c.isGroup || !c.active)
-            _SheetAction(
-              icon: LucideIcons.trash2,
-              label: t('চ্যাট মুছুন', 'Delete chat'),
-              danger: true,
-              onTap: () async {
-                final yes = await showDialog<bool>(
-                  context: context,
-                  builder: (dialog) => AlertDialog(
-                    title: Text(t('চ্যাটটি মুছবেন?', 'Delete this chat?')),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(dialog), child: Text(t('বাতিল', 'Cancel'))),
-                      TextButton(onPressed: () => Navigator.pop(dialog, true), child: Text(t('মুছুন', 'Delete'), style: TextStyle(color: context.palette.danger))),
-                    ],
-                  ),
-                );
-                if (yes != true) return;
-                try {
-                  await chat.deleteConversation(c.id);
-                } catch (_) {
-                  if (context.mounted) showMessage(context, t('কিছু একটা সমস্যা হয়েছে।', 'Something went wrong.'), error: true);
-                }
-              },
-            ),
-        ]),
       ),
-    );
-  }
-}
-
-class _SheetAction extends StatelessWidget {
-  const _SheetAction({required this.icon, required this.label, required this.onTap, this.danger = false});
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool danger;
-  @override
-  Widget build(BuildContext context) {
-    final color = danger ? context.palette.danger : context.palette.text;
-    return ListTile(
-      leading: Icon(icon, color: color),
-      title: Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
-      onTap: () {
-        Navigator.of(context).pop();
-        onTap();
-      },
     );
   }
 }

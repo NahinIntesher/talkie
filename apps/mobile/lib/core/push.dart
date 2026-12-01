@@ -17,6 +17,8 @@ import 'notification_reply.dart';
 @pragma('vm:entry-point')
 Future<void> backgroundMessage(RemoteMessage message) async {
   final type = message.data['type'];
+  // The call was answered elsewhere, cancelled or missed: stop ringing.
+  if (type == 'missed-call' || type == 'call-ended') await Push.instance.stopRinging(message.data['callId']);
   if ((type != 'message' && type != 'call') || message.notification != null) return;
   await Firebase.initializeApp();
   await Push.instance._local(message.data['locale'] != 'en');
@@ -135,6 +137,24 @@ class Push {
     final sentAt = message.sentTime;
     final left = sentAt == null ? 45_000 : 45_000 - DateTime.now().difference(sentAt).inMilliseconds;
     if (left <= 0) return;
+    final english = message.data['locale'] == 'en';
+    // One native ringer for the whole call (WhatsApp-style): it shows the call screen and rings until answered,
+    // declined or timed out, and is not restarted when the app opens.
+    final ringing = await bubbleChannel.invokeMethod<bool>('ringCall', {
+      'id': 'incoming:$id',
+      'title': (message.data['title'] as String?)?.trim().isNotEmpty == true ? message.data['title'] as String : 'Talkie',
+      'status': message.data['body'] as String? ?? (english ? 'Incoming call' : 'কল আসছে'),
+      'channel': english ? 'Incoming calls' : 'আসা কল',
+      'video': message.data['media'] == 'video',
+      'incoming': true,
+      'tone': 'incoming',
+      'ringUntil': DateTime.now().millisecondsSinceEpoch + left,
+      'since': 0,
+    }).catchError((Object _) => false);
+    if (ringing == true) {
+      await bubbleChannel.invokeMethod<bool>('launchCall', {'payload': jsonEncode(message.data)}).catchError((Object _) => false);
+      return;
+    }
     await _notifications.show(
       id: _callNoticeId(id),
       title: message.data['title'] as String?,
@@ -152,6 +172,12 @@ class Push {
     );
     // With "display over other apps", open the full-screen call at once (like WhatsApp), also when the phone is in use.
     await bubbleChannel.invokeMethod<bool>('launchCall', {'payload': jsonEncode(message.data)}).catchError((Object _) => false);
+  }
+
+  Future<void> stopRinging(Object? id) async {
+    if (id is! String || !validBubbleId(id)) return;
+    await bubbleChannel.invokeMethod<void>('endCall', {'id': 'incoming:$id'}).catchError((Object _) {});
+    await dismissIncomingCall(id).catchError((Object _) {});
   }
 
   Future<void> dismissIncomingCall(String id) => _notifications.cancel(id: _callNoticeId(id), tag: id);
@@ -200,6 +226,7 @@ class Push {
     try {
       if (missed) {
         final callId = message.data['callId'];
+        await stopRinging(callId);
         if (callId is! String || !validBubbleId(callId)) return;
         await _notifications.show(
           id: _callNoticeId(callId),

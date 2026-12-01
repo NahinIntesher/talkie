@@ -49,6 +49,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "background" -> { if (!enterPip()) moveTaskToBack(true); result.success(null) }
                 "callWindow" -> { setCallWindow(call.arguments == true); result.success(null) }
+                "takeDeclined" -> result.success(OngoingCallService.takeDeclined(this))
                 "takeOpen" -> {
                     result.success(openId?.let { mapOf("id" to it, "action" to openAction) })
                     openId = null
@@ -82,9 +83,10 @@ class MainActivity : FlutterActivity() {
         }
         val id = serviceId ?: pushId?.let { "incoming:$it" } ?: return
         // Opened for an incoming call: show over the lock screen and wake the display, like a phone call.
-        if (pushId != null) setCallWindow(true)
+        if (pushId != null || serviceId?.startsWith("incoming:") == true) setCallWindow(true)
         openId = id
         openAction = if (serviceId != null && intent.getStringExtra("callAction") == "answer") "answer" else "open"
+        if (openAction == "answer") OngoingCallService.current?.silence()
         if (emit && channel != null) {
             channel?.invokeMethod(openAction, id)
             openId = null
@@ -126,7 +128,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(engine: FlutterEngine) {
         channel?.setMethodCallHandler(null)
         channel = null
-        stopService(Intent(this, OngoingCallService::class.java))
+        // A call in progress ends with the app, but an incoming call keeps ringing until it is answered or declined.
+        if (OngoingCallService.current?.incomingId == null) stopService(Intent(this, OngoingCallService::class.java))
         super.cleanUpFlutterEngine(engine)
     }
 

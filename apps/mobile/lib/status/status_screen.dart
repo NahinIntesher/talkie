@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mime/mime.dart';
@@ -10,6 +12,7 @@ import 'package:video_player/video_player.dart';
 
 import '../chat/chat.dart';
 import '../chat/media.dart';
+import '../chat/models.dart';
 import '../core/prefs.dart';
 import '../core/session.dart';
 import '../ui/format.dart';
@@ -90,6 +93,13 @@ class StatusScreen extends StatelessWidget {
                 : _Ring(segments: statuses.mine.length, seen: true, child: Avatar(name: name, url: session.user?['avatarUrl'] as String?, size: 48)),
             title: Text(t('আমার স্ট্যাটাস', 'My status'), style: const TextStyle(fontWeight: FontWeight.w800)),
             subtitle: statuses.mine.isEmpty ? null : Text(listTime(statuses.mine.last.time, prefs), style: TextStyle(color: p.subtle, fontWeight: FontWeight.w600)),
+            trailing: statuses.mine.isEmpty
+                ? null
+                : _Counts(
+                    views: statuses.mine.fold(0, (sum, i) => sum + i.viewCount),
+                    reactions: statuses.mine.fold(0, (sum, i) => sum + i.reactionCount),
+                    color: p.subtle,
+                  ),
             onTap: statuses.mine.isEmpty ? () => _pickMedia(context) : () => Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => StatusViewer(items: statuses.mine))),
           ),
           if (recent.isNotEmpty) _Header(t('সাম্প্রতিক', 'Recent')),
@@ -287,8 +297,28 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
   File? file;
   VideoPlayerController? video;
   bool loading = false;
+  List<Json>? seen;
+  String? burst;
+  int _burstTick = 0;
 
   StatusItem get item => widget.items[index];
+
+  Future<void> _loadSeen() async {
+    final shown = item;
+    if (shown.ownerId != context.read<Chat>().me) return;
+    final list = await context.read<Statuses>().viewers(shown).catchError((_) => <Json>[]);
+    if (mounted && identical(shown, item)) setState(() => seen = list);
+  }
+
+  void _react(String emoji) {
+    HapticFeedback.lightImpact();
+    context.read<Statuses>().react(item, emoji);
+    final tick = ++_burstTick;
+    setState(() => burst = emoji);
+    Future<void>.delayed(const Duration(milliseconds: 1100), () {
+      if (mounted && tick == _burstTick) setState(() => burst = null);
+    });
+  }
 
   @override
   void initState() {
@@ -309,7 +339,9 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
     video?.dispose();
     video = null;
     file = null;
+    seen = null;
     context.read<Statuses>().markViewed(item);
+    unawaited(_loadSeen());
     final attachment = item.body?['attachment'] as Map<String, dynamic>?;
     if (attachment == null) {
       progress.duration = const Duration(seconds: 5);
@@ -374,25 +406,11 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
 
   Future<void> showViewers() async {
     pause(true);
-    final statuses = context.read<Statuses>();
-    final chat = context.read<Chat>();
-    final prefs = context.read<Prefs>();
-    final viewers = await statuses.viewers(item.id).catchError((_) => <Map<String, dynamic>>[]);
-    if (!mounted) return;
+    final current = item;
     await showModalBottomSheet<void>(
       context: context,
-      builder: (sheet) => SafeArea(
-        child: ListView(shrinkWrap: true, children: [
-          Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text('${prefs.t('দেখেছেন', 'Viewed by')} ${digits('${viewers.length}', prefs)}', style: Theme.of(sheet).textTheme.titleMedium)),
-          for (final v in viewers)
-            ListTile(
-              leading: Avatar(name: chat.nameOf(v['userId'] as String), url: chat.profiles[v['userId']]?.avatarUrl, size: 42),
-              title: Text(chat.nameOf(v['userId'] as String), style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text(listTime(DateTime.parse(v['viewedAt'] as String).toLocal(), prefs)),
-              trailing: v['reaction'] != null ? Text(v['reaction'] as String, style: const TextStyle(fontSize: 22)) : null,
-            ),
-        ]),
-      ),
+      isScrollControlled: true,
+      builder: (sheet) => _ViewersSheet(item: current, initial: seen),
     );
     if (mounted) pause(false);
   }
@@ -444,6 +462,17 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
                 ),
               ),
           ],
+          if (burst != null)
+            IgnorePointer(
+              child: Center(
+                child: Text(burst!, key: ValueKey(_burstTick), style: const TextStyle(fontSize: 96))
+                    .animate()
+                    .scale(begin: const Offset(0.3, 0.3), end: const Offset(1.15, 1.15), duration: 380.ms, curve: Curves.easeOutBack)
+                    .then()
+                    .fadeOut(delay: 350.ms, duration: 320.ms)
+                    .moveY(end: -60, duration: 320.ms),
+              ),
+            ),
           SafeArea(
             child: Column(children: [
               Padding(
@@ -490,26 +519,219 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
               ),
               const Spacer(),
               Padding(
-                padding: const EdgeInsets.only(bottom: 20),
+                padding: const EdgeInsets.only(bottom: 18),
                 child: mine
-                    ? TextButton.icon(
-                        onPressed: showViewers,
-                        icon: const Icon(LucideIcons.eye, color: Colors.white),
-                        label: Text(digits('${item.viewCount}', prefs), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-                      )
+                    ? _SeenButton(item: item, seen: seen, onTap: showViewers)
                     : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                         for (final e in ['❤️', '😂', '😮', '😢', '👏', '🔥'])
-                          IconButton(
-                            onPressed: () {
-                              context.read<Statuses>().react(item.id, e).catchError((_) => null);
-                              showMessage(context, e);
-                            },
-                            icon: Text(e, style: const TextStyle(fontSize: 26)),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            child: Material(
+                              color: item.myReaction == e ? Colors.white.withValues(alpha: 0.28) : Colors.black.withValues(alpha: 0.22),
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: () => _react(e),
+                                child: SizedBox(
+                                  width: 48,
+                                  height: 48,
+                                  child: Center(child: Text(e, style: TextStyle(fontSize: item.myReaction == e ? 27 : 24))),
+                                ),
+                              ),
+                            ),
                           ),
                       ]),
               ),
             ]),
           ),
+        ]),
+      ),
+    );
+  }
+}
+
+
+/// Eye and heart counts, as on WhatsApp's "My status".
+class _Counts extends StatelessWidget {
+  const _Counts({required this.views, required this.reactions, required this.color});
+  final int views, reactions;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = context.read<Prefs>();
+    final style = TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 13.5);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(LucideIcons.eye, size: 16, color: color),
+      const SizedBox(width: 4),
+      Text(digits('$views', prefs), style: style),
+      if (reactions > 0) ...[
+        const SizedBox(width: 10),
+        const Icon(LucideIcons.heart, size: 15, color: Color(0xFFFF5A79)),
+        const SizedBox(width: 4),
+        Text(digits('$reactions', prefs), style: style),
+      ],
+    ]);
+  }
+}
+
+/// At the bottom of my own update: who saw it, at a glance. Tap or swipe up for the list.
+class _SeenButton extends StatelessWidget {
+  const _SeenButton({required this.item, required this.seen, required this.onTap});
+  final StatusItem item;
+  final List<Json>? seen;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final chat = context.watch<Chat>();
+    final faces = (seen ?? const <Json>[]).take(3).toList();
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      const Icon(LucideIcons.chevronUp, color: Colors.white70, size: 20),
+      const SizedBox(height: 4),
+      Material(
+        color: Colors.black.withValues(alpha: 0.35),
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 16, 8),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (faces.isNotEmpty) ...[
+                SizedBox(
+                  width: 26.0 + (faces.length - 1) * 16,
+                  height: 26,
+                  child: Stack(children: [
+                    for (var i = 0; i < faces.length; i++)
+                      Positioned(
+                        left: i * 16.0,
+                        child: Container(
+                          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.black54, width: 1.5)),
+                          child: Avatar(name: chat.nameOf(faces[i]['userId'] as String), url: chat.profiles[faces[i]['userId']]?.avatarUrl, size: 23),
+                        ),
+                      ),
+                  ]),
+                ),
+                const SizedBox(width: 10),
+              ],
+              _Counts(views: item.viewCount, reactions: item.reactionCount, color: Colors.white),
+            ]),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// "Viewed by" list: newest first, each person's reaction on their photo.
+class _ViewersSheet extends StatefulWidget {
+  const _ViewersSheet({required this.item, required this.initial});
+  final StatusItem item;
+  final List<Json>? initial;
+  @override
+  State<_ViewersSheet> createState() => _ViewersSheetState();
+}
+
+class _ViewersSheetState extends State<_ViewersSheet> {
+  late List<Json>? viewers = widget.initial;
+
+  @override
+  void initState() {
+    super.initState();
+    context.read<Statuses>().viewers(widget.item).then((list) {
+      if (mounted) setState(() => viewers = list);
+    }).catchError((Object _) {
+      if (mounted) setState(() => viewers ??= const []);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chat = context.watch<Chat>();
+    final prefs = context.watch<Prefs>();
+    final t = prefs.t;
+    final p = context.palette;
+    final list = viewers;
+    final reacted = list?.where((v) => v['reaction'] != null).toList() ?? const <Json>[];
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.72),
+      child: SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Row(children: [
+              Expanded(
+                child: Text(
+                  '${t('দেখেছেন', 'Viewed by')} ${digits('${list?.length ?? widget.item.viewCount}', prefs)}',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              if (reacted.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(99)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(reacted.map((v) => v['reaction'] as String).toSet().take(3).join(), style: const TextStyle(fontSize: 15)),
+                    const SizedBox(width: 6),
+                    Text(digits('${reacted.length}', prefs), style: TextStyle(fontWeight: FontWeight.w800, color: p.muted)),
+                  ]),
+                ),
+            ]),
+          ),
+          Divider(color: p.border),
+          if (list == null)
+            const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+          else if (list.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 40),
+              child: Column(children: [
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(color: p.surface2, shape: BoxShape.circle),
+                  child: Icon(LucideIcons.eyeOff, color: p.subtle, size: 30),
+                ),
+                const SizedBox(height: 12),
+                Text(t('এখনো কেউ দেখেনি', 'No views yet'), style: TextStyle(color: p.muted, fontWeight: FontWeight.w700)),
+              ]),
+            )
+          else
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                itemCount: list.length,
+                itemBuilder: (_, i) {
+                  final v = list[i];
+                  final id = v['userId'] as String;
+                  final reaction = v['reaction'] as String?;
+                  final when = DateTime.parse(v['viewedAt'] as String).toLocal();
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+                    leading: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Stack(clipBehavior: Clip.none, children: [
+                        Avatar(name: chat.nameOf(id), url: chat.profiles[id]?.avatarUrl, size: 46),
+                        if (reaction != null)
+                          Positioned(
+                            right: -4,
+                            bottom: -4,
+                            child: Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: BoxDecoration(color: p.surface, shape: BoxShape.circle),
+                              child: Text(reaction, style: const TextStyle(fontSize: 16)),
+                            ),
+                          ),
+                      ]),
+                    ),
+                    title: Text(chat.nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text('${listTime(when, prefs)} · ${clock(when, prefs)}', style: TextStyle(color: p.subtle, fontWeight: FontWeight.w600)),
+                  );
+                },
+              ),
+            ),
         ]),
       ),
     );

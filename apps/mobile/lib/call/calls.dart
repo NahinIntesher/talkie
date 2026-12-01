@@ -374,8 +374,11 @@ class Calls extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Calls declined here (also from the notification): never ring for them again, whatever a poll says.
+  final _declined = <String>{};
+
   void _ring(Json call) {
-    if (remainingCallRingTime(call) <= Duration.zero) return;
+    if (remainingCallRingTime(call) <= Duration.zero || _declined.contains(call['id'])) return;
     if (incoming != null) _clearIncoming();
     chat.loadProfiles([call['initiatorId'] as String]);
     incoming = call;
@@ -445,6 +448,7 @@ class Calls extends ChangeNotifier {
 
   Future<void> decline([Json? call]) async {
     final target = call ?? incoming;
+    if (target?['id'] case final String id) _declined.add(id);
     if (incoming?['id'] == target?['id']) _clearIncoming();
     if (target != null) await api.post('/meet/calls/${target['id']}/decline').catchError((_) => null);
   }

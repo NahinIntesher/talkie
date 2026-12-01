@@ -18,6 +18,11 @@ class StatusItem {
   bool get viewed => json['viewed'] == true;
   set viewed(bool v) => json['viewed'] = v;
   int get viewCount => (json['viewCount'] as num?)?.toInt() ?? 0;
+  set viewCount(int v) => json['viewCount'] = v;
+  int get reactionCount => (json['reactionCount'] as num?)?.toInt() ?? 0;
+  set reactionCount(int v) => json['reactionCount'] = v;
+  String? get myReaction => json['myReaction'] as String?;
+  set myReaction(String? v) => json['myReaction'] = v;
   DateTime get time => DateTime.parse(json['createdAt'] as String).toLocal();
 }
 
@@ -147,12 +152,26 @@ class Statuses extends ChangeNotifier {
     api.post('/chat/status/${item.id}/view').catchError((_) => _viewedSent.remove(item.id));
   }
 
-  Future<void> react(String id, String reaction) => api.post('/chat/status/$id/view', {'reaction': reaction});
+  Future<void> react(StatusItem item, String reaction) async {
+    final before = item.myReaction;
+    item.myReaction = reaction;
+    notifyListeners();
+    try {
+      await api.post('/chat/status/${item.id}/view', {'reaction': reaction});
+    } catch (_) {
+      item.myReaction = before;
+      notifyListeners();
+    }
+  }
 
-  Future<List<Json>> viewers(String id) async {
-    final r = await api.get('/chat/status/$id/viewers');
+  /// Who saw one of my updates (newest first); also refreshes its counts.
+  Future<List<Json>> viewers(StatusItem item) async {
+    final r = await api.get('/chat/status/${item.id}/viewers');
     final list = (r['viewers'] as List).cast<Json>();
     chat.loadProfiles(list.map((v) => v['userId'] as String));
+    item.viewCount = list.length;
+    item.reactionCount = list.where((v) => v['reaction'] != null).length;
+    notifyListeners();
     return list;
   }
 
