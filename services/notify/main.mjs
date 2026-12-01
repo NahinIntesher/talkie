@@ -1046,14 +1046,24 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
       tokens.map(async (row) => {
         const message = build(row.user_id);
         if (!message) return;
+        if (message.data.type === "call-ended" && !row.full_screen_calls) return;
         if (message.channel === "calls" && row.phone_ringtone) message.channel = "incoming_calls";
         message.data = { ...message.data, deviceId: row.device_id, userId: row.user_id };
-        const useLocalNotification = message.data.type === "message" && !!row.inline_reply || message.data.type === "call" && !!row.full_screen_calls;
+        const useLocalNotification = message.data.type === "call-ended" || message.data.type === "message" && !!row.inline_reply || message.data.type === "call" && !!row.full_screen_calls;
         const result = await fcm2.send(row.token, message, useLocalNotification);
         if (result === "invalid_token") await db2.run("DELETE FROM push_tokens WHERE device_id = ? AND token = ?", [row.device_id, row.token]);
       })
     );
   };
+  const stopRinging = (callId) => ({
+    title: "Talkie",
+    body: "",
+    data: { type: "call-ended", callId },
+    channel: "calls",
+    tag: callId,
+    urgent: true,
+    ttlSeconds: 60
+  });
   return {
     async messageSent(event) {
       const p = event.payload;
@@ -1117,8 +1127,17 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
         };
       });
     },
+    /** Someone answered or declined on one device: their other phones stop ringing at once. */
+    async callUpdated(event) {
+      const p = event.payload;
+      if (!p.userId || p.change !== "joined" && p.change !== "declined") return;
+      await deliver([p.userId], () => stopRinging(p.callId));
+    },
     async callEnded(event) {
       const p = event.payload;
+      const missed = new Set(p.missedIds ?? []);
+      const others = (p.recipients ?? []).filter((id2) => id2 !== p.initiatorId && !missed.has(id2));
+      if (others.length) await deliver(others, () => stopRinging(p.callId));
       const targets = p.missedIds ?? [];
       if (!targets.length) return;
       const [people, prefer] = await Promise.all([profiles([p.initiatorId, ...targets]), preferences(targets)]);
@@ -1239,9 +1258,10 @@ else {
       return (await response.json()).profiles;
     }
   });
-  bus.subscribe("notify-push", ["message.sent", "call.ringing", "call.ended", "device.revoked"], async (event) => {
+  bus.subscribe("notify-push", ["message.sent", "call.ringing", "call.updated", "call.ended", "device.revoked"], async (event) => {
     if (event.type === "message.sent") await push.messageSent(event);
     else if (event.type === "call.ended") await push.callEnded(event);
+    else if (event.type === "call.updated") await push.callUpdated(event);
     else if (event.type === "call.ringing") await push.callRinging(event);
     else await push.deviceRevoked(event);
   });
