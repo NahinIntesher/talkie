@@ -48,6 +48,25 @@ await build({
   ],
 });
 
+step('Bundling the data reset tool');
+await build({
+  entryPoints: [join(root, 'scripts', 'cpanel-reset.ts')],
+  outfile: join(root, 'build', 'reset.mjs'),
+  bundle: true,
+  platform: 'node',
+  target: 'node20',
+  format: 'esm',
+  packages: 'external',
+  plugins: [
+    {
+      name: 'bundle-workspace',
+      setup(b) {
+        b.onResolve({ filter: /^@talkie\// }, (a) => ({ path: join(root, 'packages', a.path.split('/')[1], 'src', 'index.ts') }));
+      },
+    },
+  ],
+});
+
 // Public web settings (NEXT_PUBLIC_*, e.g. the Firebase web-push key) are baked into the web build.
 for (const line of codeOnly ? [] : readFileSync(join(root, '.env.hosted'), 'utf8').split(/\r?\n/)) {
   const match = /^(NEXT_PUBLIC_[A-Z0-9_]+)=(.+)$/.exec(line);
@@ -70,6 +89,7 @@ if (/^[a-f0-9]{40}$/.test(revision ?? '')) writeFileSync(join(out, 'revision.txt
 cpSync(join(root, 'infra', 'cpanel', 'app.cjs'), join(out, 'app.cjs'));
 cpSync(join(root, 'infra', 'cpanel', 'update.sh'), join(out, 'update.sh'));
 cpSync(join(root, 'build', 'migrate.mjs'), join(out, 'migrate.mjs'));
+cpSync(join(root, 'build', 'reset.mjs'), join(out, 'reset.mjs'));
 cpSync(join(root, 'database'), join(out, 'database'), { recursive: true, filter: (path) => !path.endsWith('README.md') });
 for (const name of services) {
   mkdirSync(join(out, 'services', name), { recursive: true });
@@ -84,7 +104,7 @@ rmSync(join(out, 'web', '.env'), { force: true });
 rmSync(join(out, 'web', 'apps', 'web', '.env'), { force: true });
 
 // Runtime dependencies: every package the bundles import, pinned to the version installed here.
-const bundles = [join(out, 'migrate.mjs'), ...services.map((name) => join(out, 'services', name, 'main.mjs'))];
+const bundles = [join(out, 'migrate.mjs'), join(out, 'reset.mjs'), ...services.map((name) => join(out, 'services', name, 'main.mjs'))];
 const builtins = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);
 const wanted = new Set();
 for (const file of bundles) {
