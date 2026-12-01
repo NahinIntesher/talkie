@@ -11,7 +11,7 @@ import { useI18n } from '@/lib/i18n';
 import { nameOf, useChat } from '@/lib/chat/store';
 import { AudioOutputButton } from './audio-output';
 import { accept, decline, hangUp, setMinimized, switchCamera, toggleCamera, toggleMic, toggleScreen, useCall } from '@/lib/call/engine';
-import { VideoTile } from './video-tile';
+import { Gallery, VideoTile } from './video-tile';
 import { RoomAudio } from './room-audio';
 import { leaveRecoverable, resumeCall } from '@/lib/call/engine';
 import { useToast } from '@/components/ui/toast';
@@ -277,10 +277,11 @@ function ActiveCall() {
             {local && session.camOn && <SelfView participant={local} />}
           </>
         ) : (
-          <div className={clsx('grid h-full content-center gap-3 p-3 pt-24 pb-28', gridFor(remotes.length + 1))}>
-            {[...remotes, ...(local ? [local] : [])].map((p) => (
-              <VideoTile key={p.identity} participant={p} name={nameFor(p)} avatarUrl={avatarFor(p)} mirror={p.isLocal} className="aspect-video min-h-0" compact={remotes.length > 3} />
-            ))}
+          <div className="flex h-full flex-col pt-24 pb-32">
+            <Gallery
+              people={[...remotes, ...(local ? [local] : [])]}
+              render={(p, compact) => <VideoTile participant={p} name={nameFor(p)} avatarUrl={avatarFor(p)} mirror={p.isLocal} compact={compact} />}
+            />
           </div>
         )}
       </div>
@@ -311,9 +312,6 @@ function ActiveCall() {
     </motion.div>
   );
 }
-
-const gridFor = (count: number) =>
-  count <= 1 ? 'grid-cols-1' : count === 2 ? 'grid-cols-1 sm:grid-cols-2' : count <= 4 ? 'grid-cols-2' : count <= 9 ? 'grid-cols-2 md:grid-cols-3' : 'grid-cols-3 md:grid-cols-4';
 
 function Control({ label, caption, onClick, active, highlight, danger, className, children }: { label: string; caption?: string; onClick: () => void; active?: boolean; highlight?: boolean; danger?: boolean; className?: string; children: React.ReactNode }) {
   return (

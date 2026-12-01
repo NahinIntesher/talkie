@@ -2,6 +2,7 @@
 
 import { create } from 'zustand';
 import { Room, RoomEvent, Track, type LocalVideoTrack } from 'livekit-client';
+import { screenCapture, screenPublish } from '../call/screen';
 import type { JoinResult, MediaGrant, MeetingControls, MeetingInfo, MeetingParticipantInfo } from '@talkie/contracts';
 import { api } from '../api';
 import { connectRealtime, renewRealtimeToken } from '../realtime';
@@ -278,7 +279,7 @@ export async function toggleScreen() {
   if (!room) return;
   const next = !get().screenOn;
   try {
-    await room.localParticipant.setScreenShareEnabled(next, { audio: true, selfBrowserSurface: 'exclude', surfaceSwitching: 'include' });
+    await room.localParticipant.setScreenShareEnabled(next, screenCapture, screenPublish);
     set({ screenOn: next });
   } catch (error) {
     if ((error as Error).name !== 'NotAllowedError') notice('The host has turned off screen sharing');

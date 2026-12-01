@@ -10,7 +10,9 @@ import { Avatar, LogoMark } from '@/components/ui/primitives';
 import { useI18n } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
 import { api } from '@/lib/api';
-import { useChat } from '@/lib/chat/store';
+import { conversationTitle, useChat } from '@/lib/chat/store';
+import { useCall } from '@/lib/call/engine';
+import { setTabTitle } from '@/lib/tab-title';
 import { adminStrings } from '@/lib/admin/strings';
 import { Shortcuts } from '@/components/ui/shortcuts';
 
@@ -30,9 +32,30 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   const unread = useChat((state) => Object.values(state.conversations).filter((c) => !c.archived && (c.unreadCount > 0 || c.markedUnread) && !c.mutedUntil).length);
 
+  // The tab names the open chat or page, like WhatsApp Web and Messenger: "(3) Nahin | Talkie".
+  const openChat = useChat((state) => {
+    const id = pathname === '/app' ? params.get('c') : null;
+    const conversation = id ? state.conversations[id] : undefined;
+    return conversation ? conversationTitle(state, conversation) : null;
+  });
+  const callPhase = useCall((state) => (state.session && !state.session.minimized ? state.session.phase : null));
   useEffect(() => {
-    document.title = unread ? `(${unread}) Talkie` : 'Talkie';
-  }, [unread]);
+    const page = pathname.startsWith('/app/status')
+      ? t.app.status
+      : pathname.startsWith('/app/calls')
+        ? t.app.calls
+        : pathname.startsWith('/app/meet')
+          ? t.app.meet
+          : pathname.startsWith('/app/settings')
+            ? t.settings.title
+            : pathname.startsWith('/app/admin')
+              ? adminStrings(locale).admin
+              : null;
+    const call = callPhase && callPhase !== 'ended' ? (locale === 'bn' ? 'কল' : 'Call') : null;
+    const label = [openChat ?? page, call].filter(Boolean).join(' · ');
+    setTabTitle(`${unread ? `(${unread}) ` : ''}${label ? `${label} | ` : ''}Talkie`);
+  }, [unread, openChat, pathname, callPhase, locale, t]);
+  useEffect(() => () => setTabTitle(null), []);
 
   if (status !== 'signed_in' || !user) {
     return (

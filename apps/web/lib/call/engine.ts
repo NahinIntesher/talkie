@@ -2,6 +2,7 @@
 
 import { create } from 'zustand';
 import { ExternalE2EEKeyProvider, Room, RoomEvent, Track, type LocalTrackPublication } from 'livekit-client';
+import { screenCapture, screenPublish } from './screen';
 import * as e2ee from '@talkie/e2ee';
 import type { CallInfo, DeviceKey, MediaGrant } from '@talkie/contracts';
 import { api, ApiError } from '../api';
@@ -352,7 +353,7 @@ export async function toggleScreen() {
   if (!session?.room) return;
   const next = !session.screenOn;
   try {
-    const publication = (await session.room.localParticipant.setScreenShareEnabled(next, { audio: true })) as LocalTrackPublication | undefined;
+    const publication = (await session.room.localParticipant.setScreenShareEnabled(next, screenCapture, screenPublish)) as LocalTrackPublication | undefined;
     publication?.track?.once('ended', () => patch({ screenOn: false }));
     patch({ screenOn: next });
   } catch {

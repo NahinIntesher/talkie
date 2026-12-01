@@ -37,7 +37,7 @@ import {
 import { Track, type Participant } from 'livekit-client';
 import { Avatar, Button, Switch } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
-import { VideoTile } from '@/components/call/video-tile';
+import { Gallery, VideoTile } from '@/components/call/video-tile';
 import { AudioOutputButton } from '@/components/call/audio-output';
 import Link from 'next/link';
 import { useI18n } from '@/lib/i18n';
@@ -488,14 +488,9 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
     );
   }
 
-  const count = everyone.length;
-  const columns = count <= 2 ? 'sm:grid-cols-2' : count <= 4 ? 'grid-cols-2' : count <= 9 ? 'grid-cols-2 md:grid-cols-3' : count <= 16 ? 'grid-cols-3 md:grid-cols-4' : 'grid-cols-4 md:grid-cols-5 xl:grid-cols-7';
-  return (
-    <div className={clsx('grid min-h-0 flex-1 content-center gap-3 overflow-y-auto p-3', columns)}>
-      {everyone.slice(0, 49).map((p) => tile(p, 'aspect-video', count > 9))}
-    </div>
-  );
+  return <Gallery people={everyone.slice(0, 49)} render={(p, compact) => tile(p, 'shrink-0', compact)} />;
 }
+
 
 // ───────── Side panels ─────────
 
@@ -609,7 +604,10 @@ function ChatPanel({ t }: { t: T }) {
   const chat = useChat();
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ behavior: 'smooth' }), [lines.length]);
+  // A block body: newer browsers return a Promise from scrollIntoView, and React would call it as the cleanup.
+  useEffect(() => {
+    end.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [lines.length]);
   const off = meeting?.controls.hostManagement && !meeting.controls.allowChat && meeting.myRole === 'participant';
   return (
     <div className="flex h-full flex-col">
