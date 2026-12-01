@@ -51,25 +51,25 @@ class Palette {
     wallpaper: Color(0xFFECEEF6),
   );
 
-  /// Soft charcoal greys, like WhatsApp's dark mode: easy on the eyes without being pitch black.
+  /// "Midnight": WhatsApp-like deep slate blues, easy on the eyes, with Talkie's gold as the only warm colour.
   static const dark = Palette(
-    bg: Color(0xFF17191C),
-    surface: Color(0xFF1F2125),
-    surface2: Color(0xFF282B30),
-    surface3: Color(0xFF32353B),
-    border: Color(0xFF34373D),
+    bg: Color(0xFF0B141A),
+    surface: Color(0xFF111B21),
+    surface2: Color(0xFF1B2830),
+    surface3: Color(0xFF24343E),
+    border: Color(0xFF1F2D35),
     text: Color(0xFFE9EDEF),
-    muted: Color(0xFFB4B9C0),
-    subtle: Color(0xFF8E949C),
+    muted: Color(0xFF9FB0BA),
+    subtle: Color(0xFF7A8D98),
     brand: Color(0xFFFBBF24),
     brand2: Color(0xFFF59E0B),
     accent: Color(0xFFFB923C),
-    brandSoft: Color(0xFF3A2E14),
-    success: Color(0xFF34D27B),
-    danger: Color(0xFFFF6B83),
-    bubbleOut: Color(0xFF8A5712),
-    bubbleOutText: Color(0xFFFFFFFF),
-    wallpaper: Color(0xFF121416),
+    brandSoft: Color(0xFF2A2714),
+    success: Color(0xFF3FD08A),
+    danger: Color(0xFFFF6F86),
+    bubbleOut: Color(0xFF4D3A12),
+    bubbleOutText: Color(0xFFFDF2D8),
+    wallpaper: Color(0xFF0A1217),
   );
 
   LinearGradient get gradient => const LinearGradient(colors: fill, stops: [0, 0.55, 1.1], begin: Alignment.topLeft, end: Alignment.bottomRight);

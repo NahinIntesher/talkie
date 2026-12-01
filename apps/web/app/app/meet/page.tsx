@@ -397,7 +397,7 @@ function Illustration() {
   return (
     <div className="relative mx-auto w-full max-w-md" aria-hidden>
       <div className="absolute -inset-8 rounded-full bg-brand-gradient opacity-20 blur-3xl" />
-      <div className="relative grid grid-cols-2 gap-3 rounded-[2rem] bg-[#1f2125] p-3 shadow-float">
+      <div className="relative grid grid-cols-2 gap-3 rounded-[2rem] bg-[#111b21] p-3 shadow-float">
         {tiles.map((tone, index) => (
           <motion.div
             key={tone}

@@ -393,7 +393,7 @@ class _IncomingBanner extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
         child: Material(
-          color: const Color(0xFF1F2125),
+          color: const Color(0xFF111B21),
           elevation: 12,
           shadowColor: Colors.black54,
           borderRadius: BorderRadius.circular(24),
@@ -452,7 +452,7 @@ class _IncomingScreen extends StatelessWidget {
     final calls = context.watch<Calls>();
     final chat = context.watch<Chat>();
     final call = calls.incoming;
-    if (call == null) return const ColoredBox(color: Color(0xFF1F2125));
+    if (call == null) return const ColoredBox(color: Color(0xFF111B21));
     final video = call['media'] == 'video';
     final p = context.palette;
     final t = context.watch<Prefs>().t;
@@ -471,13 +471,13 @@ class _IncomingScreen extends StatelessWidget {
     );
     void minimise() => Navigator.maybePop(context);
     return Material(
-      color: const Color(0xFF111315),
+      color: const Color(0xFF0B141A),
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: RadialGradient(
             center: const Alignment(0, -0.45),
             radius: 1.15,
-            colors: [p.brand.withValues(alpha: 0.42), const Color(0xFF111315)],
+            colors: [p.brand.withValues(alpha: 0.42), const Color(0xFF0B141A)],
           ),
         ),
         child: SafeArea(child: Column(children: [
@@ -535,7 +535,7 @@ class _Picture extends StatelessWidget {
         .firstOrNull
         ?.track;
     return Material(
-      color: const Color(0xFF1A1C1F),
+      color: const Color(0xFF111B21),
       child: track != null
           ? VideoTrackRenderer(track, fit: VideoViewFit.contain)
           : Center(child: Avatar(name: name, size: 44)),
@@ -667,7 +667,7 @@ class _CallScreenState extends State<_CallScreen> {
     };
 
     return Material(
-      color: const Color(0xFF111315),
+      color: const Color(0xFF0B141A),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -679,7 +679,7 @@ class _CallScreenState extends State<_CallScreen> {
                   radius: 1.1,
                   colors: [
                     p.brand.withValues(alpha: 0.45),
-                    const Color(0xFF111315),
+                    const Color(0xFF0B141A),
                   ],
                 ),
               ),
