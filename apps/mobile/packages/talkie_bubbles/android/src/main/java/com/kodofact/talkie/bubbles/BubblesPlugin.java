@@ -198,11 +198,22 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service); else context.startService(service);
                         result.success(true);
                     } catch (RuntimeException notAllowed) {
-                        result.success(false);
+                        result.success(args != null && postCallNotice(args));
                     }
+                }
+                case "loadAvatar" -> {
+                    // Fetch the caller's photo once, off the main thread, for the call notifications.
+                    String url = call.argument("url");
+                    String origin = call.argument("origin");
+                    new Thread(() -> Avatars.download(url, origin, 128)).start();
+                    result.success(null);
                 }
                 case "endCall" -> {
                     String id = call.argument("id");
+                    if (id != null && id.startsWith("incoming:")) {
+                        String callId = id.substring("incoming:".length());
+                        notifications().cancel(callId, callNoticeId(callId));
+                    }
                     Intent service = new Intent().setClassName(context, context.getPackageName() + ".OngoingCallService")
                             .setAction("cancel").putExtra("id", id);
                     try { context.startService(service); } catch (RuntimeException ignored) { }
@@ -300,16 +311,74 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
     }
 
     private Icon conversationIcon(String title) {
-        Bitmap bitmap = Bitmap.createBitmap(108, 108, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(bitmap);
-        canvas.drawColor(0xffffd46b);
-        Paint letter = new Paint(Paint.ANTI_ALIAS_FLAG);
-        letter.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        letter.setColor(0xff392400);
-        letter.setTextAlign(Paint.Align.CENTER);
-        letter.setTextSize(45);
-        String initial = new String(Character.toChars(title.trim().codePointAt(0)));
-        canvas.drawText(initial, 54, 54 - (letter.ascent() + letter.descent()) / 2, letter);
-        return Icon.createWithAdaptiveBitmap(bitmap);
+        // The same placeholder as the app's avatars.
+        return Icon.createWithAdaptiveBitmap(Avatars.adaptive(title));
+    }
+
+    private static int callNoticeId(String callId) {
+        int hash = 19;
+        for (int i = 0; i < callId.length(); i++) hash = (31 * hash + callId.charAt(i)) & 0x7fffffff;
+        return hash;
+    }
+
+    /**
+     * When Android does not let the call service start (battery limits on some phones), the call still shows the
+     * proper way: full screen, the phone's ringtone, and Decline / Answer on the notification. Never a plain banner.
+     */
+    private boolean postCallNotice(Map<String, Object> args) {
+        String id = (String) args.get("id");
+        String payload = (String) args.get("payload");
+        Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+        if (id == null || !id.startsWith("incoming:") || payload == null || launch == null) return false;
+        String callId = id.substring("incoming:".length());
+        String title = String.valueOf(args.getOrDefault("title", "Talkie"));
+        String status = String.valueOf(args.getOrDefault("status", ""));
+        boolean video = Boolean.TRUE.equals(args.get("video"));
+        Object until = args.get("ringUntil");
+        long left = until instanceof Number number ? number.longValue() - System.currentTimeMillis() : 45_000L;
+        if (left <= 0) return false;
+        NotificationManager manager = notifications();
+        String channelId = "incoming_call_ring";
+        if (Build.VERSION.SDK_INT >= 26) {
+            android.app.NotificationChannel channel = new android.app.NotificationChannel(channelId, String.valueOf(args.getOrDefault("channel", "Calls")), NotificationManager.IMPORTANCE_HIGH);
+            channel.setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
+                    new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
+            channel.enableVibration(true);
+            channel.setVibrationPattern(new long[] {0, 800, 1000});
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            manager.createNotificationChannel(channel);
+        }
+        int immutable = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
+        Intent open = new Intent(launch).setAction("talkie.INCOMING_CALL").putExtra("payload", payload)
+                .setData(Uri.parse("talkie://incoming/" + callId + "/open"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        Intent answer = new Intent(open).setData(Uri.parse("talkie://incoming/" + callId + "/answer")).putExtra("callAction", "answer");
+        Intent decline = new Intent().setClassName(context, context.getPackageName() + ".OngoingCallService").setAction("decline")
+                .setData(Uri.parse("talkie://incoming/" + callId + "/decline")).putExtra("id", id);
+        PendingIntent openIntent = PendingIntent.getActivity(context, 801, open, immutable);
+        PendingIntent answerIntent = PendingIntent.getActivity(context, 802, answer, immutable);
+        PendingIntent declineIntent = PendingIntent.getService(context, 803, decline, immutable);
+        Bitmap face = Avatars.cached((String) args.get("avatarUrl"));
+        if (face == null) face = Avatars.placeholder(title, 128);
+        Notification.Builder builder = (Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(context, channelId) : new Notification.Builder(context))
+                .setSmallIcon(context.getResources().getIdentifier("ic_stat_talkie", "drawable", context.getPackageName()))
+                .setContentTitle(title).setContentText(status)
+                .setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true).setAutoCancel(false)
+                .setContentIntent(openIntent).setFullScreenIntent(openIntent, true)
+                .setTimeoutAfter(Math.min(left, 45_000L));
+        if (Build.VERSION.SDK_INT < 26) builder.setPriority(Notification.PRIORITY_MAX);
+        if (Build.VERSION.SDK_INT >= 31) {
+            Person caller = new Person.Builder().setName(title).setIcon(Icon.createWithBitmap(face)).setImportant(true).build();
+            builder.setStyle(Notification.CallStyle.forIncomingCall(caller, declineIntent, answerIntent).setIsVideo(video));
+        } else {
+            builder.setLargeIcon(face)
+                    .addAction(new Notification.Action.Builder(null, String.valueOf(args.getOrDefault("declineLabel", "Decline")), declineIntent).build())
+                    .addAction(new Notification.Action.Builder(null, String.valueOf(args.getOrDefault("answerLabel", "Answer")), answerIntent).build());
+        }
+        Notification notice = builder.build();
+        notice.flags |= Notification.FLAG_INSISTENT; // Rings until answered, declined or timed out.
+        manager.notify(callId, callNoticeId(callId), notice);
+        return true;
     }
 }

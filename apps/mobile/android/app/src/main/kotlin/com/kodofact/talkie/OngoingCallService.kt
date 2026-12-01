@@ -25,6 +25,8 @@ import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.ServiceCompat
+import androidx.core.graphics.drawable.IconCompat
+import com.kodofact.talkie.bubbles.Avatars
 import java.util.UUID
 
 /**
@@ -41,6 +43,8 @@ class OngoingCallService : Service() {
     private var shown: String? = null
     private var sound: String? = null
     private var silenced: String? = null
+    private var lastIntent: Intent? = null
+    private var missed: Pair<String, String>? = null
     private var ringUntil = 0L
     private var player: MediaPlayer? = null
     private var vibrating = false
@@ -56,8 +60,13 @@ class OngoingCallService : Service() {
     }
     private val ringTimeout = Runnable {
         stopSound()
-        // Nobody answered: an unanswered incoming call leaves nothing behind (the missed-call notice comes by push).
-        if (sessionId?.startsWith("incoming:") == true) finish()
+        // Nobody answered here: say so at once, like WhatsApp ("Missed voice call" from whom). The server's push
+        // notice for the same call uses the same tag and id, so the two never show twice.
+        val id = sessionId
+        if (id?.startsWith("incoming:") == true) {
+            missed?.let { (title, text) -> postMissed(id.removePrefix("incoming:"), title, text) }
+            finish()
+        }
     }
 
     val incomingId: String? get() = sessionId?.takeIf { it.startsWith("incoming:") }
@@ -79,7 +88,13 @@ class OngoingCallService : Service() {
             "end", "mute" -> {
                 if (id == sessionId) MainActivity.channel?.invokeMethod(intent.action!!, id) ?: run { if (intent.action == "end") finish() }
             }
-            "decline" -> if (id == sessionId) {
+            // From the plain call notice (the service was not running when the call came).
+            "decline" -> if (id != sessionId) {
+                rememberDeclined(this, id.removePrefix("incoming:"))
+                MainActivity.channel?.invokeMethod("decline", id)
+                cancelPushNotice(getSystemService(NotificationManager::class.java), id.removePrefix("incoming:"))
+                if (sessionId == null) stopSelf()
+            } else {
                 // Quiet at once; the app tells the server now, or on its next start if it is not running.
                 silenced = id
                 stopSound()
@@ -121,7 +136,7 @@ class OngoingCallService : Service() {
         val since = intent.getLongExtra("since", 0)
         val mediaActive = intent.getBooleanExtra("mediaActive", false)
         val muteLabel = intent.getStringExtra("muteLabel")
-        val signature = listOf(id, title, status, video, since, mediaActive, muteLabel, intent.getBooleanExtra("camera", false)).joinToString("|")
+        val signature = listOf(id, Avatars.cached(intent.getStringExtra("avatarUrl")) != null, title, status, video, since, mediaActive, muteLabel, intent.getBooleanExtra("camera", false)).joinToString("|")
 
         val immutable = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         fun open(action: String, code: Int): PendingIntent {
@@ -136,7 +151,21 @@ class OngoingCallService : Service() {
                 .setData(Uri.Builder().scheme("talkie").authority("ongoing").appendPath(id).appendPath(name).build()).putExtra("id", id)
             return PendingIntent.getService(this, 0, command, immutable)
         }
-        val person = Person.Builder().setName(title).setImportant(true).build()
+        lastIntent = intent
+        missed = intent.getStringExtra("missedText")?.let { title to it }
+        // The other person's photo, or the same initials placeholder as in the app; the photo loads in the background.
+        val avatarUrl = intent.getStringExtra("avatarUrl")
+        val photo = Avatars.cached(avatarUrl)
+        if (photo == null && avatarUrl != null) {
+            val origin = intent.getStringExtra("origin")
+            Thread {
+                if (Avatars.download(avatarUrl, origin, 128) != null) handler.post {
+                    if (sessionId == id) lastIntent?.let { shown = null; update(it) }
+                }
+            }.start()
+        }
+        val face = photo ?: Avatars.placeholder(title, 128)
+        val person = Person.Builder().setName(title).setIcon(IconCompat.createWithBitmap(face)).setImportant(true).build()
         val style = if (incoming) NotificationCompat.CallStyle.forIncomingCall(person, action("decline"), open("answer", 714))
             else NotificationCompat.CallStyle.forOngoingCall(person, action("end"))
         val builder = NotificationCompat.Builder(this, channelId)
@@ -199,6 +228,21 @@ class OngoingCallService : Service() {
         activeTypes = 0
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun postMissed(callId: String, title: String, text: String) {
+        val manager = getSystemService(NotificationManager::class.java)
+        val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return
+        val open = PendingIntent.getActivity(this, 716, launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val face = Avatars.cached(lastIntent?.getStringExtra("avatarUrl")) ?: Avatars.placeholder(title, 128)
+        val notice = NotificationCompat.Builder(this, "messages")
+            .setSmallIcon(R.drawable.ic_stat_talkie)
+            .setContentTitle(title).setContentText(text).setLargeIcon(face)
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true).setContentIntent(open)
+            .build()
+        runCatching { manager.notify(callId, 0, notice) }
     }
 
     private fun cancelPushNotice(manager: NotificationManager, id: String) {

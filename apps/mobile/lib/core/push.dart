@@ -138,6 +138,8 @@ class Push {
     final left = sentAt == null ? 45_000 : 45_000 - DateTime.now().difference(sentAt).inMilliseconds;
     if (left <= 0) return;
     final english = message.data['locale'] == 'en';
+    final video = message.data['media'] == 'video';
+    final avatar = message.data['avatarUrl'] as String?;
     // One native ringer for the whole call (WhatsApp-style): it shows the call screen and rings until answered,
     // declined or timed out, and is not restarted when the app opens.
     final ringing = await bubbleChannel.invokeMethod<bool>('ringCall', {
@@ -145,11 +147,17 @@ class Push {
       'title': (message.data['title'] as String?)?.trim().isNotEmpty == true ? message.data['title'] as String : 'Talkie',
       'status': message.data['body'] as String? ?? (english ? 'Incoming call' : 'কল আসছে'),
       'channel': english ? 'Incoming calls' : 'আসা কল',
-      'video': message.data['media'] == 'video',
+      'video': video,
       'incoming': true,
       'tone': 'incoming',
       'ringUntil': DateTime.now().millisecondsSinceEpoch + left,
       'since': 0,
+      'payload': jsonEncode(message.data),
+      if (avatar != null) 'avatarUrl': Config.asset(avatar),
+      'origin': Config.origin,
+      'missedText': english ? (video ? 'Missed video call' : 'Missed voice call') : (video ? 'মিসড ভিডিও কল' : 'মিসড ভয়েস কল'),
+      'declineLabel': english ? 'Decline' : 'কেটে দিন',
+      'answerLabel': english ? 'Answer' : 'ধরুন',
     }).catchError((Object _) => false);
     if (ringing == true) {
       await bubbleChannel.invokeMethod<bool>('launchCall', {'payload': jsonEncode(message.data)}).catchError((Object _) => false);
@@ -229,7 +237,7 @@ class Push {
         await stopRinging(callId);
         if (callId is! String || !validBubbleId(callId)) return;
         await _notifications.show(
-          id: _callNoticeId(callId),
+          id: 0,
           title: message.notification?.title,
           body: message.notification?.body,
           payload: jsonEncode(message.data),

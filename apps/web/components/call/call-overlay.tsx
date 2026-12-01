@@ -9,6 +9,7 @@ import type { CallInfo } from '@talkie/contracts';
 import { Avatar } from '@/components/ui/primitives';
 import { useI18n } from '@/lib/i18n';
 import { nameOf, useChat } from '@/lib/chat/store';
+import { AudioOutputButton } from './audio-output';
 import { accept, decline, hangUp, setMinimized, switchCamera, toggleCamera, toggleMic, toggleScreen, useCall } from '@/lib/call/engine';
 import { VideoTile } from './video-tile';
 import { RoomAudio } from './room-audio';
@@ -293,6 +294,7 @@ function ActiveCall() {
               <RefreshCcw className="size-5" />
             </Control>
           )}
+          <AudioOutputButton room={session.room} className="inline-flex size-12 items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20" />
           <Control label={session.screenOn ? t.stopShare : t.share} highlight={session.screenOn} onClick={() => void toggleScreen()} className="hidden sm:inline-flex">
             <MonitorUp className="size-5" />
           </Control>

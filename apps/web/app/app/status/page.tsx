@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { ChevronLeft, ChevronRight, Eye, Image as ImageIcon, Pause, Pencil, Play, Plus, SendHorizontal, Trash2, Type, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Heart, Image as ImageIcon, Pause, Pencil, Play, Plus, SendHorizontal, Trash2, Type, X } from 'lucide-react';
 import { Avatar, Button, IconButton } from '@/components/ui/primitives';
 import { Dialog } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
@@ -161,12 +161,19 @@ export default function StatusPage() {
                 </span>
               )}
             </span>
-            <span className="min-w-0">
+            <span className="min-w-0 flex-1">
               <span className="block font-bold">{t.myStatus}</span>
               <span className="block truncate text-sm text-muted">
                 {posting !== null ? `${t.posting} ${Math.round(posting * 100)}%` : status.mine.length ? lastSeenText(status.mine.at(-1)!.createdAt, locale).replace(/^(last seen|সর্বশেষ দেখা) ?/, '') : null}
               </span>
             </span>
+            {!!status.mine.length && (
+              <Counts
+                views={status.mine.reduce((sum, i) => sum + (i.viewCount ?? 0), 0)}
+                reactions={status.mine.reduce((sum, i) => sum + (i.reactionCount ?? 0), 0)}
+                className="text-subtle"
+              />
+            )}
           </button>
 
           {!!recent.length && <ListTitle>{t.recent}</ListTitle>}
@@ -399,7 +406,27 @@ function Viewer({ ownerId, items, start, mine, onClose, onNextOwner }: { ownerId
   const [length, setLength] = useState(DURATION);
   const [reply, setReply] = useState('');
   const [viewers, setViewers] = useState<Awaited<ReturnType<typeof statusViewers>> | null>(null);
+  const [seen, setSeen] = useState<Awaited<ReturnType<typeof statusViewers>> | null>(null);
+  const [burst, setBurst] = useState<{ emoji: string; key: number } | null>(null);
   const item = items[index];
+  const itemId = item?.id;
+
+  // My own update: who saw it, refreshed as each one opens.
+  useEffect(() => {
+    setSeen(null);
+    if (!mine || !itemId) return;
+    let live = true;
+    statusViewers(itemId).then((list) => live && setSeen(list)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [mine, itemId]);
+
+  useEffect(() => {
+    if (!burst) return;
+    const timer = setTimeout(() => setBurst(null), 1100);
+    return () => clearTimeout(timer);
+  }, [burst]);
 
   const next = useCallback(() => {
     if (index < items.length - 1) setIndex(index + 1);
@@ -521,6 +548,20 @@ function Viewer({ ownerId, items, start, mine, onClose, onNextOwner }: { ownerId
               ) : null}
             </motion.div>
           </AnimatePresence>
+          <AnimatePresence>
+            {burst && (
+              <motion.span
+                key={burst.key}
+                initial={{ scale: 0.3, opacity: 0, y: 0 }}
+                animate={{ scale: [0.3, 1.15, 1], opacity: [0, 1, 1, 0], y: [0, 0, -50] }}
+                transition={{ duration: 1, times: [0, 0.35, 1] }}
+                className="pointer-events-none absolute z-10 text-8xl"
+                aria-hidden
+              >
+                {burst.emoji}
+              </motion.span>
+            )}
+          </AnimatePresence>
           {item.kind !== 'text' && body?.text && <p className="absolute inset-x-0 bottom-24 bg-black/40 px-6 py-3 text-center text-white">{body.text}</p>}
           <button className="absolute inset-y-0 left-0 w-1/3" aria-label="Previous" onClick={() => setIndex(Math.max(0, index - 1))} />
           <button className="absolute inset-y-0 right-0 w-1/3" aria-label="Next" onClick={next} />
@@ -534,12 +575,25 @@ function Viewer({ ownerId, items, start, mine, onClose, onNextOwner }: { ownerId
             <button
               onClick={async () => {
                 setPaused(true);
-                setViewers(await statusViewers(item.id));
+                setViewers(seen ?? []);
+                setViewers(await statusViewers(item.id).catch(() => seen ?? []));
               }}
-              className="mx-auto flex items-center gap-2 rounded-full bg-black/40 px-4 py-2 text-sm font-semibold text-white"
+              aria-label={copy[locale].viewers.replace('{n}', String(item.viewCount ?? 0))}
+              className="mx-auto flex flex-col items-center gap-1 text-white"
             >
-              <Eye className="size-4" aria-hidden />
-              {copy[locale].viewers.replace('{n}', String(item.viewCount ?? 0))}
+              <ChevronUp className="size-5 text-white/70" aria-hidden />
+              <span className="flex items-center gap-2.5 rounded-full bg-black/45 py-2 pr-4 pl-2.5 text-sm font-bold backdrop-blur">
+                {!!seen?.length && (
+                  <span className="flex -space-x-2">
+                    {seen.slice(0, 3).map((viewer) => (
+                      <span key={viewer.userId} className="rounded-full ring-2 ring-black/60">
+                        <Avatar name={nameOf(chat, viewer.userId)} src={chat.profiles[viewer.userId]?.avatarUrl} size={24} />
+                      </span>
+                    ))}
+                  </span>
+                )}
+                <Counts views={item.viewCount ?? 0} reactions={item.reactionCount ?? 0} className="text-white" />
+              </span>
             </button>
           ) : (
             <div className="flex items-center gap-2">
@@ -552,8 +606,20 @@ function Viewer({ ownerId, items, start, mine, onClose, onNextOwner }: { ownerId
                 placeholder={t.reply}
                 className="h-12 flex-1 rounded-full border border-white/30 bg-black/40 px-5 text-white outline-none placeholder:text-white/60 focus:border-white"
               />
-              {['❤️', '😂', '😮'].map((emoji) => (
-                <button key={emoji} onClick={() => void reactToStatus(item.id, emoji).then(() => toast(emoji, 'success'))} className="text-2xl transition-transform hover:scale-125" aria-label={emoji}>
+              {['❤️', '😂', '😮', '😢', '👏', '🔥'].map((emoji) => (
+                <button
+                  key={emoji}
+                  onClick={() => {
+                    setBurst({ emoji, key: Date.now() });
+                    void reactToStatus(item, emoji).catch(() => toast('Error', 'error'));
+                  }}
+                  className={clsx(
+                    'inline-flex size-10 shrink-0 items-center justify-center rounded-full text-xl transition-transform hover:scale-115',
+                    item.myReaction === emoji ? 'scale-110 bg-white/30' : 'bg-black/30',
+                  )}
+                  aria-label={emoji}
+                  aria-pressed={item.myReaction === emoji}
+                >
                   {emoji}
                 </button>
               ))}
@@ -563,20 +629,59 @@ function Viewer({ ownerId, items, start, mine, onClose, onNextOwner }: { ownerId
       </div>
 
       <Dialog open={!!viewers} onClose={() => (setViewers(null), setPaused(false))} title={copy[locale].viewers.replace('{n}', String(viewers?.length ?? 0))}>
-        <ul className="space-y-2 px-5 pb-6">
-          {viewers?.map((viewer) => (
-            <li key={viewer.userId} className="flex items-center gap-3">
-              <Avatar name={nameOf(chat, viewer.userId)} src={chat.profiles[viewer.userId]?.avatarUrl} size={40} />
-              <div className="flex-1">
-                <p className="font-semibold">{nameOf(chat, viewer.userId)}</p>
-                <p className="text-xs text-muted">{timeOf(viewer.viewedAt, locale)}</p>
-              </div>
-              {viewer.reaction && <span className="text-xl">{viewer.reaction}</span>}
-            </li>
-          ))}
-        </ul>
+        {!!viewers?.some((v) => v.reaction) && (
+          <div className="flex items-center gap-2 border-b border-border px-5 pb-3">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1 text-sm font-bold text-muted">
+              <span>{[...new Set(viewers.filter((v) => v.reaction).map((v) => v.reaction))].slice(0, 3).join('')}</span>
+              {viewers.filter((v) => v.reaction).length}
+            </span>
+          </div>
+        )}
+        {viewers && !viewers.length ? (
+          <div className="flex flex-col items-center gap-3 px-5 py-10 text-muted">
+            <span className="inline-flex size-16 items-center justify-center rounded-full bg-surface-2">
+              <EyeOff className="size-7 text-subtle" aria-hidden />
+            </span>
+            <p className="font-semibold">{locale === 'bn' ? 'এখনো কেউ দেখেনি' : 'No views yet'}</p>
+          </div>
+        ) : (
+          <ul className="max-h-[60vh] overflow-y-auto px-3 py-2">
+            {viewers?.map((viewer) => (
+              <li key={viewer.userId} className="flex items-center gap-3 rounded-2xl px-2 py-2.5">
+                <span className="relative shrink-0">
+                  <Avatar name={nameOf(chat, viewer.userId)} src={chat.profiles[viewer.userId]?.avatarUrl} size={44} />
+                  {viewer.reaction && (
+                    <span className="absolute -right-1.5 -bottom-1.5 inline-flex size-6 items-center justify-center rounded-full bg-surface text-sm shadow-sm">{viewer.reaction}</span>
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{nameOf(chat, viewer.userId)}</p>
+                  <p className="text-xs font-medium text-subtle">{timeOf(viewer.viewedAt, locale)}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </Dialog>
     </motion.div>,
     document.body,
+  );
+}
+
+/** Eye and heart counts, as on WhatsApp's "My status". */
+function Counts({ views, reactions, className }: { views: number; reactions: number; className?: string }) {
+  return (
+    <span className={clsx('inline-flex shrink-0 items-center gap-2.5 text-sm font-bold tabular-nums', className)}>
+      <span className="inline-flex items-center gap-1">
+        <Eye className="size-4" aria-hidden />
+        {views}
+      </span>
+      {reactions > 0 && (
+        <span className="inline-flex items-center gap-1">
+          <Heart className="size-4 fill-[#ff5a79] text-[#ff5a79]" aria-hidden />
+          {reactions}
+        </span>
+      )}
+    </span>
   );
 }

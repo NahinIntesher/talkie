@@ -322,11 +322,30 @@ class Meeting extends ChangeNotifier {
 
   Future<void> muteAll() => api.post(_path('/mute-all'));
 
+  /// The output picked in the audio sheet (null: the phone's own speaker or earpiece, per [speakerOn]).
+  String? outputId;
+
   Future<void> toggleSpeaker() async {
     speakerOn = !speakerOn;
+    outputId = null;
     try {
       await AudioManager.instance.setSpeakerOutputPreferred(speakerOn);
     } catch (_) {}
+    _changed();
+  }
+
+  Future<void> selectOutput(MediaDevice device) async {
+    if (device.deviceId == 'speaker' || device.deviceId == 'earpiece') {
+      speakerOn = device.deviceId == 'speaker';
+      outputId = null;
+      try {
+        await AudioManager.instance.setSpeakerOutputPreferred(speakerOn);
+      } catch (_) {}
+    } else {
+      speakerOn = false;
+      outputId = device.deviceId;
+    }
+    await Hardware.instance.selectAudioOutput(device);
     _changed();
   }
 

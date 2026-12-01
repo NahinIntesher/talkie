@@ -86,7 +86,7 @@ class TalkieApp extends StatelessWidget {
       child: MultiProvider(
         providers: [
           ChangeNotifierProvider<MeetingHub>(create: (context) => MeetingHub(context.read<Chat>())),
-          ChangeNotifierProvider<Calls>(create: (context) => Calls(context.read<Chat>(), inMeeting: () => context.read<MeetingHub>().current?.room != null)),
+          ChangeNotifierProvider<Calls>(create: (context) => Calls(context.read<Chat>(), inMeeting: () => context.read<MeetingHub>().current?.room != null, t: (bn, en) => context.read<Prefs>().t(bn, en))),
           ChangeNotifierProvider<Statuses>(create: (context) => Statuses(context.read<Chat>())),
         ],
         child: app,

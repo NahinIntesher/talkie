@@ -93,7 +93,7 @@ function ChatScreen() {
           )}
         </AnimatePresence>
         <div className="min-h-0 flex-1">
-          <ConversationList activeId={activeId} onOpen={select} onNewChat={(query) => setNewChat({ open: true, query })} />
+          <ConversationList activeId={activeId} onOpen={select} onInfo={() => setInfoOpen(true)} onNewChat={(query) => setNewChat({ open: true, query })} />
         </div>
       </div>
 

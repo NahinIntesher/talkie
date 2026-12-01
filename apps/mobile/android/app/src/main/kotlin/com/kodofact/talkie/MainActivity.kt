@@ -85,8 +85,15 @@ class MainActivity : FlutterActivity() {
         // Opened for an incoming call: show over the lock screen and wake the display, like a phone call.
         if (pushId != null || serviceId?.startsWith("incoming:") == true) setCallWindow(true)
         openId = id
-        openAction = if (serviceId != null && intent.getStringExtra("callAction") == "answer") "answer" else "open"
-        if (openAction == "answer") OngoingCallService.current?.silence()
+        openAction = if (intent.getStringExtra("callAction") == "answer") "answer" else "open"
+        if (openAction == "answer") {
+            OngoingCallService.current?.silence()
+            // Answered from the plain call notice: stop its ringing at once.
+            if (pushId != null) {
+                val noticeId = pushId.fold(19) { hash, char -> (31 * hash + char.code) and 0x7fffffff }
+                getSystemService(android.app.NotificationManager::class.java).cancel(pushId, noticeId)
+            }
+        }
         if (emit && channel != null) {
             channel?.invokeMethod(openAction, id)
             openId = null
