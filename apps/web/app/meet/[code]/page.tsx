@@ -13,6 +13,7 @@ import { useI18n } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
 import { nameOf, useChat } from '@/lib/chat/store';
 import { join, leave, loadMeeting, resetMeet, setPreview, useMeet } from '@/lib/meet/engine';
+import { setTabTitle } from '@/lib/tab-title';
 
 const copy = {
   en: {
@@ -70,6 +71,13 @@ export default function MeetingPage({ params }: { params: Promise<{ code: string
   const { status } = useSession();
   const router = useRouter();
   const phase = useMeet((s) => s.phase);
+  const meetingTitle = useMeet((s) => s.meeting?.title);
+
+  // The tab names the meeting, like Google Meet: "Weekly sync | Talkie Meet" (or its code).
+  useEffect(() => {
+    setTabTitle(`${meetingTitle || code} | Talkie Meet`);
+  }, [meetingTitle, code]);
+  useEffect(() => () => setTabTitle(null), []);
 
   useEffect(() => {
     if (status === 'signed_out') router.replace(`/signin?next=${encodeURIComponent(`/meet/${code}`)}`);

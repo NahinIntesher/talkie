@@ -19,6 +19,7 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import '../screens/thread.dart';
 import 'audio_output.dart';
+import 'screen_view.dart';
 import 'calls.dart';
 
 /// Sits above every screen: the incoming-call card and the full-screen call.
@@ -675,6 +676,11 @@ class _CallScreenState extends State<_CallScreen> {
     };
 
     final name = _peerName(chat, call);
+    // Someone shares their screen: it takes the stage, in HD and zoomable.
+    final screenShare = remotes
+        .expand((r) => r.videoTrackPublications)
+        .where((pub) => pub.source == TrackSource.screenShareVideo && pub.subscribed && pub.track != null && !pub.muted)
+        .firstOrNull;
     final noVideo = remoteVideo.isEmpty;
     final external = isExternalOutput(calls.outputId);
     final audioLabel = external
@@ -712,7 +718,33 @@ class _CallScreenState extends State<_CallScreen> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (noVideo)
+          if (screenShare != null)
+            // The shared screen large, everyone else's camera (or photo) in a strip under it, as in Meet.
+            Positioned.fill(
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 120, 8, 128),
+                  child: Column(children: [
+                    Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(16), child: ColoredBox(color: Colors.black, child: SharedScreenView(publication: screenShare)))),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 88,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: remotes.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (_, i) => _PersonCard(
+                          participant: remotes[i],
+                          name: chat.nameOf(remotes[i].identity),
+                          avatarUrl: chat.profiles[remotes[i].identity]?.avatarUrl,
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            )
+          else if (noVideo)
             // Soft light in the brand's colour behind the photo, like a lit room.
             DecoratedBox(
               decoration: BoxDecoration(
@@ -880,5 +912,42 @@ class _CallScreenState extends State<_CallScreen> {
         ],
       ),
     ).animate().fadeIn(duration: 250.ms);
+  }
+}
+
+/// One person in the strip under a shared screen: their camera when it is on, otherwise their photo.
+class _PersonCard extends StatelessWidget {
+  const _PersonCard({required this.participant, required this.name, this.avatarUrl});
+  final Participant participant;
+  final String name;
+  final String? avatarUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = participant.videoTrackPublications
+        .where((pub) => pub.source == TrackSource.camera && pub.subscribed && !pub.muted && pub.track != null)
+        .firstOrNull;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: SizedBox(
+        width: 124,
+        child: Stack(fit: StackFit.expand, children: [
+          if (camera != null)
+            VideoTrackRenderer(camera.track as VideoTrack, fit: VideoViewFit.cover)
+          else
+            ColoredBox(color: const Color(0xFF1B2830), child: Center(child: Avatar(name: name, url: avatarUrl, size: 44))),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(8, 14, 8, 6),
+              decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black54])),
+              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ]),
+      ),
+    );
   }
 }

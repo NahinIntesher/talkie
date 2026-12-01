@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 
 import '../chat/chat.dart';
 import '../call/audio_output.dart';
+import '../call/screen_view.dart';
 import '../call/calls.dart';
 import '../chat/models.dart';
 import '../core/api.dart';
@@ -938,7 +939,29 @@ class _InRoomState extends State<_InRoom> {
 
     Widget stage;
     if (screen != null) {
-      stage = Padding(padding: const EdgeInsets.all(8), child: VideoTrackRenderer(screen.track as VideoTrack, fit: VideoViewFit.contain));
+      // Like Google Meet: the shared screen large, everyone's camera or card in a strip beside it
+      // (along the bottom in portrait, down the side in landscape). Long-press a card to pin that person.
+      stage = LayoutBuilder(builder: (context, box) {
+        final landscape = box.maxWidth > box.maxHeight;
+        final strip = ListView.separated(
+          scrollDirection: landscape ? Axis.vertical : Axis.horizontal,
+          padding: EdgeInsets.zero,
+          itemCount: people.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8, height: 8),
+          itemBuilder: (context, i) => SizedBox(
+            width: landscape ? null : 132,
+            height: landscape ? 96 : null,
+            child: ClipRRect(borderRadius: BorderRadius.circular(14), child: _tile(m, chat, people[i], t, compact: true)),
+          ),
+        );
+        final shared = ClipRRect(borderRadius: BorderRadius.circular(16), child: ColoredBox(color: Colors.black, child: SharedScreenView(publication: screen)));
+        return Padding(
+          padding: const EdgeInsets.all(8),
+          child: landscape
+              ? Row(children: [Expanded(child: shared), const SizedBox(width: 8), SizedBox(width: 168, child: strip)])
+              : Column(children: [Expanded(child: shared), const SizedBox(height: 8), SizedBox(height: 96, child: strip)]),
+        );
+      });
     } else if (focus != null) {
       stage = Padding(padding: const EdgeInsets.all(8), child: _tile(m, chat, focus, t));
     } else if (remotes.length == 1 && local != null) {

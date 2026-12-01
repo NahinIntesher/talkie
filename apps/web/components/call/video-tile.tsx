@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { MicOff, Hand, Pin } from 'lucide-react';
 import { Track, type Participant } from 'livekit-client';
@@ -78,6 +78,53 @@ export function VideoTile({
           <Pin className={clsx('size-4', pinned && 'fill-white')} />
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * Google Meet-style gallery: every tile the same size, as large as the space allows, never overlapping;
+ * the last row is centred. The number of columns is worked out from the space the stage really has.
+ */
+export function Gallery({ people, render }: { people: Participant[]; render: (p: Participant, compact: boolean) => ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const measure = () => setSize({ width: element.clientWidth, height: element.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const gap = 12;
+  const pad = 12;
+  const count = people.length;
+  const width = Math.max(0, size.width - pad * 2);
+  const height = Math.max(0, size.height - pad * 2);
+  // Try every column count; keep the one that gives the largest 16:9 tile that fits.
+  let best = { tileWidth: 0, columns: 1 };
+  for (let columns = 1; columns <= count; columns++) {
+    const rows = Math.ceil(count / columns);
+    const byWidth = (width - gap * (columns - 1)) / columns;
+    const byHeight = ((height - gap * (rows - 1)) / rows) * (16 / 9);
+    const tileWidth = Math.min(byWidth, byHeight);
+    if (tileWidth > best.tileWidth) best = { tileWidth, columns };
+  }
+  // Very many people on a small screen: keep tiles usable and let the stage scroll.
+  const tileWidth = Math.max(best.tileWidth, Math.min(width, 160));
+  const tileHeight = (tileWidth * 9) / 16;
+  return (
+    <div ref={box} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
+      <div className="flex min-h-full flex-wrap content-center items-center justify-center" style={{ gap, padding: pad }}>
+        {size.width > 0 &&
+          people.map((p) => (
+            <div key={p.identity} style={{ width: tileWidth, height: tileHeight }} className="[&>*]:size-full">
+              {render(p, tileWidth < 300)}
+            </div>
+          ))}
+      </div>
     </div>
   );
 }
