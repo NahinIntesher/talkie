@@ -7,6 +7,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../chat/chat.dart';
 import '../chat/models.dart';
 import '../core/api.dart';
+import 'audio_output.dart';
 import '../core/crypto.dart';
 import '../core/realtime.dart';
 import '../core/push.dart';
@@ -148,6 +149,7 @@ class Calls extends ChangeNotifier {
 
   Future<bool> _permissions(bool video) async {
     final asked = await [Permission.microphone, if (video) Permission.camera].request();
+    await askBluetoothAccess();
     return asked[Permission.microphone]?.isGranted ?? false;
   }
 
@@ -488,24 +490,15 @@ class Calls extends ChangeNotifier {
   Future<void> toggleSpeaker() async {
     speakerOn = !speakerOn;
     outputId = null;
-    try {
-      await AudioManager.instance.setSpeakerOutputPreferred(speakerOn);
-    } catch (_) {}
+    await usePhoneAudio(speakerOn);
     _changed();
   }
 
-  Future<void> selectOutput(MediaDevice device) async {
-    if (device.deviceId == 'speaker' || device.deviceId == 'earpiece') {
-      speakerOn = device.deviceId == 'speaker';
-      outputId = null;
-      try {
-        await AudioManager.instance.setSpeakerOutputPreferred(speakerOn);
-      } catch (_) {}
-    } else {
-      speakerOn = false;
-      outputId = device.deviceId;
-    }
-    await Hardware.instance.selectAudioOutput(device);
+  Future<void> selectOutput(AudioRoute route) async {
+    final phone = route.kind == 'speaker' || route.kind == 'earpiece';
+    await useAudioRoute(route);
+    speakerOn = route.kind == 'speaker';
+    outputId = phone ? null : route.kind;
     _changed();
   }
 

@@ -10,6 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../chat/chat.dart';
 import '../chat/models.dart';
+import '../call/audio_output.dart';
 import '../core/api.dart';
 
 enum MeetPhase { loading, lobby, joining, waiting, inRoom, ended, denied, removed, missing }
@@ -119,6 +120,7 @@ class Meeting extends ChangeNotifier {
     _changed();
     if (micOn && !(await Permission.microphone.request()).isGranted) micOn = false;
     if (camOn && !(await Permission.camera.request()).isGranted) camOn = false;
+    await askBluetoothAccess();
     phase = MeetPhase.joining;
     error = null;
     _changed();
@@ -464,24 +466,15 @@ class Meeting extends ChangeNotifier {
   Future<void> toggleSpeaker() async {
     speakerOn = !speakerOn;
     outputId = null;
-    try {
-      await AudioManager.instance.setSpeakerOutputPreferred(speakerOn);
-    } catch (_) {}
+    await usePhoneAudio(speakerOn);
     _changed();
   }
 
-  Future<void> selectOutput(MediaDevice device) async {
-    if (device.deviceId == 'speaker' || device.deviceId == 'earpiece') {
-      speakerOn = device.deviceId == 'speaker';
-      outputId = null;
-      try {
-        await AudioManager.instance.setSpeakerOutputPreferred(speakerOn);
-      } catch (_) {}
-    } else {
-      speakerOn = false;
-      outputId = device.deviceId;
-    }
-    await Hardware.instance.selectAudioOutput(device);
+  Future<void> selectOutput(AudioRoute route) async {
+    final phone = route.kind == 'speaker' || route.kind == 'earpiece';
+    await useAudioRoute(route);
+    speakerOn = route.kind == 'speaker';
+    outputId = phone ? null : route.kind;
     _changed();
   }
 
