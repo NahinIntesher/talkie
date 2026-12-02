@@ -47,6 +47,16 @@ class MainActivity : FlutterActivity() {
                     stopService(Intent(this, OngoingCallService::class.java))
                     result.success(null)
                 }
+                "screen" -> {
+                    OngoingCallService.sharingScreen = call.arguments == true
+                    try {
+                        OngoingCallService.current?.refreshTypes()
+                        result.success(OngoingCallService.current != null)
+                    } catch (e: RuntimeException) {
+                        OngoingCallService.sharingScreen = false
+                        result.error("foreground_service", e.message, null)
+                    }
+                }
                 "background" -> { if (!enterPip()) moveTaskToBack(true); result.success(null) }
                 "callWindow" -> { setCallWindow(call.arguments == true); result.success(null) }
                 "takeDeclined" -> result.success(OngoingCallService.takeDeclined(this))

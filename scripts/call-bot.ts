@@ -3,6 +3,7 @@
 //   npm run call-bot                      answers incoming calls automatically
 //   npm run call-bot -- --call rafiq.ahmed --video   calls that person
 //   npm run call-bot -- --meet abc-defg-hij         joins (or asks to join) a meeting
+//   npm run call-bot -- --meet abc-defg-hij --screen  …and shares a screen
 // While connected it sends a 440 Hz tone and a moving colour-bar video, and reports what it receives
 // (including whether end-to-end decryption of the other side works).
 import { readFileSync } from 'node:fs';
@@ -36,6 +37,7 @@ const { values: args } = parseArgs({
     call: { type: 'string' },
     video: { type: 'boolean', default: false },
     meet: { type: 'string' },
+    screen: { type: 'boolean', default: false },
     seconds: { type: 'string', default: '0' },
   },
 });
@@ -156,6 +158,31 @@ async function publish() {
   }, 1000 / 15);
   timers.push(frames);
   log('sending a 440 Hz tone and moving colour bars');
+  if (args.screen) {
+    // A wide "shared screen": 1280×720 slate with a moving white bar, published as screen share.
+    const sw = 1280;
+    const sh = 720;
+    const screenSource = new VideoSource(sw, sh);
+    const screenTrack = LocalVideoTrack.createVideoTrack('screen', screenSource);
+    await room.localParticipant.publishTrack(screenTrack, new TrackPublishOptions({ source: TrackSource.SOURCE_SCREENSHARE }));
+    let step = 0;
+    const screenFrames = setInterval(() => {
+      const data = new Uint8Array(sw * sh * 4);
+      const bar = (step++ * 16) % sw;
+      for (let y = 0; y < sh; y++)
+        for (let x = 0; x < sw; x++) {
+          const i = (y * sw + x) * 4;
+          const on = x >= bar && x < bar + 60;
+          data[i] = on ? 255 : 30;
+          data[i + 1] = on ? 255 : 41;
+          data[i + 2] = on ? 255 : 59;
+          data[i + 3] = 255;
+        }
+      screenSource.captureFrame(new VideoFrame(data, sw, sh, VideoBufferType.RGBA));
+    }, 1000 / 5);
+    timers.push(screenFrames);
+    log('sharing a screen too');
+  }
 }
 
 async function disconnect(reason: string) {

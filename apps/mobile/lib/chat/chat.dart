@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../core/api.dart';
+import '../core/chat_bubbles.dart';
 import '../core/crypto.dart';
 import '../core/realtime.dart';
 import '../core/session.dart';
@@ -364,6 +365,7 @@ class Chat extends ChangeNotifier {
   Future<void> open(String? conversationId) async {
     activeId = conversationId;
     if (conversationId == null) return;
+    hideChatHead(conversationId);
     final summary = reload(conversationId);
     final thread = threads[conversationId];
     if (thread?.loaded != true && conversations.containsKey(conversationId) && await _showCachedThread(conversationId)) {

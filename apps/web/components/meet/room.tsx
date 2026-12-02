@@ -14,6 +14,7 @@ import {
   LayoutGrid,
   LogOut,
   MessageSquare,
+  Maximize2,
   Minimize2,
   Mic,
   MicOff,
@@ -42,6 +43,7 @@ import { Dialog, Menu } from '@/components/ui/overlay';
 import { Gallery, VideoTile } from '@/components/call/video-tile';
 import { AudioOutputButton } from '@/components/call/audio-output';
 import Link from 'next/link';
+import type { MeetingParticipantInfo } from '@talkie/contracts';
 import { useI18n } from '@/lib/i18n';
 import { nameOf, useChat } from '@/lib/chat/store';
 import { timeOf } from '@/lib/chat/strings';
@@ -76,6 +78,17 @@ const copy = {
     tiled: 'Tiled',
     spotlight: 'Spotlight',
     sidebar: 'Sidebar',
+    adjustView: 'Adjust view',
+    fullScreen: 'Full screen',
+    presenting: 'presenting',
+    autoNote: 'Picks the best view for you',
+    tiledNote: 'Everyone in equal tiles',
+    spotlightNote: 'Only the speaker or pinned person',
+    sidebarNote: 'Speaker large, others beside',
+    tilesLabel: 'Tiles',
+    tilesNote: 'Most people shown at once',
+    hideNoVideo: 'Hide tiles without video',
+    done: 'Done',
     waiting: 'Waiting to join',
     admit: 'Admit',
     deny: 'Deny',
@@ -171,6 +184,17 @@ const copy = {
     tiled: 'টাইল',
     spotlight: 'স্পটলাইট',
     sidebar: 'সাইডবার',
+    adjustView: 'ভিউ বদলান',
+    fullScreen: 'পুরো স্ক্রিনে দেখুন',
+    presenting: 'স্ক্রিন দেখাচ্ছেন',
+    autoNote: 'আপনার জন্য সবচেয়ে ভালো ভিউ',
+    tiledNote: 'সবাই সমান টাইলে',
+    spotlightNote: 'শুধু যিনি কথা বলছেন বা পিন করা',
+    sidebarNote: 'বক্তা বড়, বাকিরা পাশে',
+    tilesLabel: 'টাইল',
+    tilesNote: 'একসাথে সর্বোচ্চ কতজন দেখাবে',
+    hideNoVideo: 'ভিডিও ছাড়া টাইল লুকান',
+    done: 'হয়ে গেছে',
     waiting: 'যোগ দেওয়ার অপেক্ষায়',
     admit: 'ঢুকতে দিন',
     deny: 'নাকচ',
@@ -256,6 +280,8 @@ export function MeetingRoom() {
   const [clock, setClock] = useState(() => new Date());
   const phone = usePhone();
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [viewOpen, setViewOpen] = useState(false);
+  useEffect(() => meet.loadView(), []);
   const canShare = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
   useEffect(() => {
     const timer = setInterval(() => setClock(new Date()), 15_000);
@@ -369,7 +395,7 @@ export function MeetingRoom() {
             items={[
               { label: state.handRaised ? t.lower : t.hand, icon: <Hand />, hidden: !phone, onSelect: () => void meet.raiseHand() },
               { label: state.screenOn ? t.stopPresent : t.present, icon: <MonitorUp />, hidden: !phone || !canShare, onSelect: () => void meet.toggleScreen() },
-              { label: t.layout, icon: <LayoutGrid />, onSelect: () => meet.setLayout(nextLayout(state.layout)) },
+              { label: t.layout, icon: <LayoutGrid />, onSelect: () => setViewOpen(true) },
               { label: `${t.blur}${state.blur ? ' ✓' : ''}`, icon: <Sparkles />, onSelect: () => void meet.toggleBlur() },
               { label: t.activities, icon: <Shapes />, onSelect: () => meet.setPanel('activities') },
               { label: t.controls, icon: <ShieldCheck />, hidden: !host, onSelect: () => meet.setPanel('controls') },
@@ -437,6 +463,8 @@ export function MeetingRoom() {
         )}
       </AnimatePresence>
 
+      <ViewDialog t={t} open={viewOpen} onClose={() => setViewOpen(false)} />
+
       <Dialog open={confirmEnd} onClose={() => setConfirmEnd(false)} title={t.endAsk}>
         <div className="space-y-5 px-5 pb-6">
           <p className="font-semibold text-muted">{t.endBody}</p>
@@ -460,6 +488,15 @@ export function MeetingRoom() {
   );
 }
 
+/** Shows the shared screen full screen and, on phones, turns it sideways. */
+async function fullScreen(element: HTMLElement) {
+  try {
+    if (document.fullscreenElement) return void (await document.exitFullscreen());
+    await element.requestFullscreen();
+    await (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {});
+  } catch {}
+}
+
 /** Phones (under 640px wide) keep the call bar to five buttons; the rest moves into More and the top bar. */
 function usePhone() {
   const [phone, setPhone] = useState(false);
@@ -473,7 +510,85 @@ function usePhone() {
   return phone;
 }
 
-const nextLayout = (layout: Layout): Layout => (({ auto: 'tiled', tiled: 'spotlight', spotlight: 'sidebar', sidebar: 'auto' }) as const)[layout];
+const LAYOUTS: Layout[] = ['auto', 'tiled', 'spotlight', 'sidebar'];
+
+/** A small drawing of each layout, like the pictures in Google Meet's "Adjust view". */
+function LayoutPicture({ layout }: { layout: Layout }) {
+  const cell = 'rounded-[3px] bg-current';
+  return (
+    <span className="grid aspect-video w-full gap-[3px] rounded-lg bg-surface-2 p-1.5 text-subtle" aria-hidden>
+      {layout === 'tiled' && (
+        <span className="grid grid-cols-3 grid-rows-2 gap-[3px]">
+          {Array.from({ length: 6 }, (_, i) => <span key={i} className={cell} />)}
+        </span>
+      )}
+      {layout === 'spotlight' && <span className={cell} />}
+      {layout === 'sidebar' && (
+        <span className="grid grid-cols-[3fr_1fr] gap-[3px]">
+          <span className={cell} />
+          <span className="grid grid-rows-3 gap-[3px]">
+            {Array.from({ length: 3 }, (_, i) => <span key={i} className={cell} />)}
+          </span>
+        </span>
+      )}
+      {layout === 'auto' && (
+        <span className="grid grid-cols-[2fr_1fr] gap-[3px]">
+          <span className={cell} />
+          <span className="grid grid-rows-2 gap-[3px]">
+            <span className={cell} />
+            <span className={clsx(cell, 'opacity-50')} />
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function ViewDialog({ t, open, onClose }: { t: T; open: boolean; onClose: () => void }) {
+  const { layout, tiles, hideNoVideo } = useMeet();
+  const notes: Record<Layout, string> = { auto: t.autoNote, tiled: t.tiledNote, spotlight: t.spotlightNote, sidebar: t.sidebarNote };
+  return (
+    <Dialog open={open} onClose={onClose} title={t.adjustView}>
+      <div className="space-y-5 px-5 pb-6">
+        <div role="radiogroup" aria-label={t.layout} className="grid grid-cols-2 gap-2.5">
+          {LAYOUTS.map((option) => (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={layout === option}
+              onClick={() => meet.setLayout(option)}
+              className={clsx(
+                'flex flex-col gap-2 rounded-2xl border-2 p-2.5 text-left transition-colors',
+                layout === option ? 'border-brand bg-brand-soft/40' : 'border-border hover:bg-surface-2',
+              )}
+            >
+              <LayoutPicture layout={option} />
+              <span className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold">{t[option]}</span>
+                {layout === option && <Check className="size-4 shrink-0 text-brand" aria-hidden />}
+              </span>
+              <span className="text-xs leading-snug font-medium text-subtle">{notes[option]}</span>
+            </button>
+          ))}
+        </div>
+        <label className="block">
+          <span className="flex items-baseline justify-between">
+            <span className="font-bold">{t.tilesLabel}</span>
+            <span className="text-sm font-bold text-brand tabular-nums">{tiles}</span>
+          </span>
+          <span className="mb-2 block text-xs font-medium text-subtle">{t.tilesNote}</span>
+          <input type="range" min={2} max={49} value={tiles} onChange={(event) => meet.setTiles(Number(event.target.value))} className="w-full accent-[var(--brand)]" />
+        </label>
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface-2 p-3">
+          <span className="text-sm font-semibold">{t.hideNoVideo}</span>
+          <Switch checked={hideNoVideo} onChange={meet.setHideNoVideo} label={t.hideNoVideo} />
+        </div>
+        <Button block onClick={onClose}>{t.done}</Button>
+      </div>
+    </Dialog>
+  );
+}
 
 function Round({ label, onClick, off, on, className, children, ...rest }: { label: string; onClick: () => void; off?: boolean; on?: boolean; className?: string; children: React.ReactNode }) {
   return (
@@ -548,7 +663,8 @@ function Reactions() {
 // ───────── Stage ─────────
 
 function Stage({ t, hands }: { t: T; hands: Set<string> }) {
-  const { room, layout, pinned, meeting, participants } = useMeet();
+  const phone = usePhone();
+  const { room, layout, pinned, meeting, participants, tiles, hideNoVideo } = useMeet();
   const chat = useChat();
   useMeet((s) => s.version);
   if (!room) return null;
@@ -556,6 +672,8 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
   const name = (p: Participant) => (p.isLocal ? t.you : p.name || nameOf(chat, p.identity));
   const avatar = (p: Participant) => chat.profiles[p.identity]?.avatarUrl;
   const presenter = everyone.find((p) => p.isScreenShareEnabled);
+  // "Hide tiles without video" keeps your own tile and anyone pinned.
+  const shown = (people: Participant[]) => (hideNoVideo ? people.filter((p) => p.isLocal || p.isCameraEnabled || p.identity === pinned) : people);
   const speaker = [...room.activeSpeakers].find((p) => !p.isLocal) ?? everyone[1] ?? everyone[0]!;
   const focus = (pinned && everyone.find((p) => p.identity === pinned)) || (layout === 'spotlight' || layout === 'sidebar' || (layout === 'auto' && everyone.length === 2) ? speaker : null);
   const isHost = meeting?.myRole !== 'participant';
@@ -585,9 +703,31 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
       </div>
     );
 
+  // Phone held upright while someone presents: the shared screen at its own shape on top
+  // (tap for full screen, which turns it sideways), everyone's cameras filling the space below.
+  if (presenter && phone) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
+        <button
+          type="button"
+          aria-label={t.fullScreen}
+          title={t.fullScreen}
+          onClick={(event) => void fullScreen(event.currentTarget)}
+          className="relative aspect-video max-h-[55%] w-full shrink-0 overflow-hidden rounded-2xl bg-black"
+        >
+          <VideoTile participant={presenter} name={`${name(presenter)} · ${t.presenting}`} source={Track.Source.ScreenShare} fit="contain" className="size-full" />
+          <span className="absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-full bg-black/55">
+            <Maximize2 className="size-4" aria-hidden />
+          </span>
+        </button>
+        <Gallery people={shown(everyone).slice(0, tiles)} render={(p, compact) => tile(p, 'shrink-0', compact)} />
+      </div>
+    );
+  }
+
   if (presenter || (focus && layout !== 'tiled')) {
     const main = presenter ? (
-      <VideoTile participant={presenter} name={`${name(presenter)} · ${t.present}`} source={Track.Source.ScreenShare} fit="contain" className="min-h-0 flex-1" />
+      <VideoTile participant={presenter} name={`${name(presenter)} · ${t.presenting}`} source={Track.Source.ScreenShare} fit="contain" className="min-h-0 flex-1" />
     ) : (
       tile(focus!, 'min-h-0 flex-1')
     );
@@ -604,14 +744,14 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
         )}
         {layout !== 'spotlight' && (
           <div className="scrollbar-thin hidden w-64 flex-col gap-3 overflow-y-auto md:flex">
-            {rest.slice(0, 12).map((p) => tile(p, 'aspect-video shrink-0', true))}
+            {shown(rest).slice(0, Math.min(tiles, 12)).map((p) => tile(p, 'aspect-video shrink-0', true))}
           </div>
         )}
       </div>
     );
   }
 
-  return <Gallery people={everyone.slice(0, 49)} render={(p, compact) => tile(p, 'shrink-0', compact)} />;
+  return <Gallery people={shown(everyone).slice(0, tiles)} render={(p, compact) => tile(p, 'shrink-0', compact)} />;
 }
 
 
@@ -652,6 +792,7 @@ function PeoplePanel({ t }: { t: T }) {
   const waiting = participants.filter((p) => p.admission === 'waiting');
   const present = participants.filter((p) => p.admission === 'admitted');
   const me = chat.me?.userId;
+  const [person, setPerson] = useState<(typeof participants)[number] | null>(null);
   return (
     <div className="space-y-5">
       {host && waiting.length > 0 && (
@@ -697,27 +838,80 @@ function PeoplePanel({ t }: { t: T }) {
               {p.role !== 'participant' && <span className="text-xs text-subtle">{p.role === 'host' ? t.host : t.cohost}</span>}
             </span>
             {p.handRaisedAt && <Hand className="size-4 text-amber-500" aria-label={t.hand} />}
-            {host && p.userId !== me && p.role !== 'host' && (
-              <Menu
-                label={t.more}
-                trigger={(props) => (
-                  <button {...props} aria-label={t.more} className="inline-flex size-8 items-center justify-center rounded-full hover:bg-surface-2">
-                    <MoreVertical className="size-4" />
-                  </button>
-                )}
-                items={[
-                  { label: t.mute, icon: <MicOff />, onSelect: () => void meet.hostAction(p.id, 'mute') },
-                  { label: t.stopVideo, icon: <VideoOff />, onSelect: () => void meet.hostAction(p.id, 'stop-video') },
-                  { label: t.lowerHand, icon: <Hand />, hidden: !p.handRaisedAt, onSelect: () => void meet.hostAction(p.id, 'lower-hand') },
-                  { label: p.role === 'cohost' ? t.removeCohost : t.makeCohost, icon: <ShieldCheck />, hidden: meeting?.myRole !== 'host', onSelect: () => void meet.setCohost(p.userId, p.role !== 'cohost') },
-                  { label: t.remove, icon: <LogOut />, danger: true, onSelect: () => void meet.hostAction(p.id, 'remove') },
-                ]}
-              />
-            )}
+            <button type="button" onClick={() => setPerson(p)} aria-label={t.more} title={t.more} className="inline-flex size-9 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text">
+              <MoreVertical className="size-4" />
+            </button>
           </div>
         ))}
       </section>
+      <PersonCard t={t} person={person} onClose={() => setPerson(null)} />
     </div>
+  );
+}
+
+/**
+ * One person's options as a card: who they are (photo, name, role, mic, camera, hand) and what
+ * you can do, with big tappable tiles. Everyone can pin; hosts also manage.
+ */
+function PersonCard({ t, person, onClose }: { t: T; person: MeetingParticipantInfo | null; onClose: () => void }) {
+  const { meeting, pinned, room } = useMeet();
+  const chat = useChat();
+  const me = chat.me?.userId;
+  if (!person) return <Dialog open={false} onClose={onClose} title=""><span /></Dialog>;
+  const live = room ? (person.userId === me ? room.localParticipant : room.remoteParticipants.get(person.userId)) : undefined;
+  const micOn = !!live?.isMicrophoneEnabled;
+  const camOn = !!live?.isCameraEnabled;
+  const host = meeting?.myRole !== 'participant' && person.userId !== me && person.role !== 'host';
+  const owner = meeting?.myRole === 'host';
+  const name = person.userId === me ? t.you : nameOf(chat, person.userId);
+  const run = (action: () => unknown) => () => {
+    onClose();
+    void action();
+  };
+  const tiles = [
+    { label: pinned === person.userId ? t.unpin : t.pin, icon: <Pin />, tone: 'bg-sky-500/12 text-sky-600 dark:text-sky-300', show: true, onClick: run(() => meet.setPinned(person.userId)) },
+    { label: t.mute, icon: <MicOff />, tone: 'bg-amber-500/14 text-amber-600 dark:text-amber-300', show: host && micOn, onClick: run(() => meet.hostAction(person.id, 'mute')) },
+    { label: t.stopVideo, icon: <VideoOff />, tone: 'bg-violet-500/12 text-violet-600 dark:text-violet-300', show: host && camOn, onClick: run(() => meet.hostAction(person.id, 'stop-video')) },
+    { label: t.lowerHand, icon: <Hand />, tone: 'bg-orange-500/12 text-orange-600 dark:text-orange-300', show: host && !!person.handRaisedAt, onClick: run(() => meet.hostAction(person.id, 'lower-hand')) },
+    { label: person.role === 'cohost' ? t.removeCohost : t.makeCohost, icon: <ShieldCheck />, tone: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300', show: host && owner, onClick: run(() => meet.setCohost(person.userId, person.role !== 'cohost')) },
+  ].filter((tile) => tile.show);
+  return (
+    <Dialog open onClose={onClose} title={name}>
+      <div className="space-y-4 px-5 pb-6">
+        <div className="flex items-center gap-4 rounded-3xl bg-surface-2 p-4">
+          <Avatar name={nameOf(chat, person.userId)} src={chat.profiles[person.userId]?.avatarUrl} size={60} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-lg font-extrabold">{name}</p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs font-bold">
+              {person.role !== 'participant' && <span className="rounded-full bg-brand-soft px-2.5 py-1 text-brand">{person.role === 'host' ? t.host : t.cohost}</span>}
+              <span className={clsx('inline-flex items-center gap-1 rounded-full px-2.5 py-1', micOn ? 'bg-success/12 text-success' : 'bg-surface-3 text-muted')}>
+                {micOn ? <Mic className="size-3.5" aria-hidden /> : <MicOff className="size-3.5" aria-hidden />}
+                {t.mic}
+              </span>
+              <span className={clsx('inline-flex items-center gap-1 rounded-full px-2.5 py-1', camOn ? 'bg-success/12 text-success' : 'bg-surface-3 text-muted')}>
+                {camOn ? <Video className="size-3.5" aria-hidden /> : <VideoOff className="size-3.5" aria-hidden />}
+                {t.cam}
+              </span>
+              {person.handRaisedAt && <span className="rounded-full bg-amber-500/15 px-2.5 py-1 text-amber-600 dark:text-amber-300">✋</span>}
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          {tiles.map((tile) => (
+            <button key={tile.label} type="button" onClick={tile.onClick} className="flex min-h-24 flex-col items-start justify-between gap-3 rounded-2xl border border-border bg-surface p-3.5 text-left transition hover:-translate-y-0.5 hover:shadow-float">
+              <span className={clsx('inline-flex size-10 items-center justify-center rounded-xl [&>svg]:size-5', tile.tone)}>{tile.icon}</span>
+              <span className="text-sm leading-snug font-bold">{tile.label}</span>
+            </button>
+          ))}
+        </div>
+        {host && (
+          <button type="button" onClick={run(() => meet.hostAction(person.id, 'remove'))} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-danger-soft px-4 py-3.5 font-bold text-danger transition hover:brightness-95">
+            <LogOut className="size-5" aria-hidden />
+            {t.remove}
+          </button>
+        )}
+      </div>
+    </Dialog>
   );
 }
 

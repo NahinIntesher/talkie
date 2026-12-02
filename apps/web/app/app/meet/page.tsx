@@ -280,7 +280,7 @@ export default function MeetPage() {
 
   return (
     <div className="scrollbar-thin h-full overflow-y-auto">
-      <div className="mx-auto grid max-w-6xl gap-8 px-4 pt-6 pb-16 sm:px-8 lg:grid-cols-[minmax(300px,380px)_1fr] lg:gap-12 lg:pt-12">
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-4 pt-6 pb-16 sm:px-8 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)] lg:gap-12 lg:pt-12">
         {/* Left: the ways in. Stays in view on wide screens. */}
         <div className="flex flex-col gap-4 lg:sticky lg:top-12 lg:self-start">
           <div className="flex items-center justify-between gap-3">
@@ -300,7 +300,7 @@ export default function MeetPage() {
                 </Button>
               )}
               items={[
-                { label: t.instant, icon: <Plus />, onSelect: () => void create({ title: '', access: 'open' }, true) },
+                { label: t.instant, icon: <Plus />, onSelect: () => void create({ title: '', access: 'open', instant: true }, true) },
                 { label: t.later, icon: <Link2 />, onSelect: () => void create({ title: '' }, false) },
                 { label: t.schedule, icon: <CalendarClock />, onSelect: () => setScheduling(true) },
               ]}
@@ -393,7 +393,7 @@ export default function MeetPage() {
                       initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: Math.min(index, 8) * 0.035 }}
-                      className="grid grid-cols-[2.75rem_1.25rem_1fr] items-stretch"
+                      className="grid grid-cols-[2.75rem_1.25rem_minmax(0,1fr)] items-stretch"
                     >
                       <span className={clsx('truncate pt-5 text-xs font-extrabold tabular-nums', live ? 'text-success' : 'text-subtle')}>{timeLabel(meeting)}</span>
                       <span className="relative flex justify-center" aria-hidden>
@@ -407,13 +407,25 @@ export default function MeetPage() {
                           onClick={() => router.push(`/meet/${meeting.code}`)}
                           onKeyDown={(event) => event.key === 'Enter' && router.push(`/meet/${meeting.code}`)}
                           className={clsx(
-                            'flex cursor-pointer items-center gap-3 rounded-2xl border p-3.5 pl-4 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)]',
+                            'flex cursor-pointer items-start gap-3.5 rounded-3xl border p-4 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)]',
                             live ? 'border-success/40 bg-success/[0.06] hover:bg-success/10' : 'border-border bg-surface hover:bg-surface-2',
                           )}
                         >
+                          <span
+                            className={clsx(
+                              'inline-flex size-11 shrink-0 items-center justify-center rounded-2xl',
+                              live ? 'bg-success text-[#04150c]' : meeting.scheduledStartAt ? 'bg-brand-soft text-brand' : 'bg-surface-2 text-muted',
+                            )}
+                            aria-hidden
+                          >
+                            {live ? <Video className="size-5" /> : meeting.scheduledStartAt ? <CalendarClock className="size-5" /> : <Link2 className="size-5" />}
+                          </span>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate font-bold">{meeting.title || meeting.code}</p>
-                            <p className={clsx('truncate text-sm font-semibold', live ? 'text-success' : 'text-subtle')}>
+                            <div className="flex items-start gap-2">
+                              <p className="line-clamp-2 min-w-0 flex-1 font-bold leading-snug break-words">{meeting.title || meeting.code}</p>
+                              {more}
+                            </div>
+                            <p className={clsx('mt-0.5 text-sm font-semibold break-words', live ? 'text-success' : 'text-subtle')}>
                               {live
                                 ? `${t.live} · ${meeting.participantCount}`
                                 : meeting.scheduledStartAt
@@ -421,27 +433,25 @@ export default function MeetPage() {
                                   : locale === 'bn' ? 'যেকোনো সময় যোগ দিন' : 'Join any time'}
                               {meeting.hostId !== chat.me?.userId && ` · ${nameOf(chat, meeting.hostId, '')}`}
                             </p>
-                          </div>
-                          {live ? (
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              <Button size="sm" className="!rounded-full !bg-success !text-[#04150c] !shadow-none" onClick={(event) => (event.stopPropagation(), router.push(`/meet/${meeting.code}`))}>
-                                {t.join}
-                              </Button>
-                              {more}
-                            </div>
-                          ) : (
-                            <div className="flex shrink-0 gap-1.5">
-                              <button type="button" aria-label={t.copy} title={t.copy} onClick={(event) => (event.stopPropagation(), copyLink(meeting.code))} className="inline-flex size-9 items-center justify-center rounded-full bg-surface-2 text-muted transition-colors hover:text-text">
+                            {meeting.title && <p className="mt-0.5 truncate font-mono text-xs text-subtle">{meeting.code}</p>}
+                            <div className="mt-3 flex flex-wrap items-center gap-2">
+                              {live && (
+                                <Button size="sm" className="!rounded-full !bg-success !text-[#04150c] !shadow-none" leading={<Video className="size-4" aria-hidden />} onClick={(event) => (event.stopPropagation(), router.push(`/meet/${meeting.code}`))}>
+                                  {t.join}
+                                </Button>
+                              )}
+                              <button type="button" onClick={(event) => (event.stopPropagation(), copyLink(meeting.code))} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-2 px-3.5 text-sm font-bold text-muted transition-colors hover:text-text">
                                 <Link2 className="size-4" aria-hidden />
+                                {t.copy}
                               </button>
                               {mine && (
-                                <button type="button" aria-label={locale === 'bn' ? 'আমন্ত্রণ' : 'Invite'} title={locale === 'bn' ? 'আমন্ত্রণ' : 'Invite'} onClick={(event) => (event.stopPropagation(), setInviting(meeting))} className="inline-flex size-9 items-center justify-center rounded-full bg-surface-2 text-muted transition-colors hover:text-text">
+                                <button type="button" onClick={(event) => (event.stopPropagation(), setInviting(meeting))} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-2 px-3.5 text-sm font-bold text-muted transition-colors hover:text-text">
                                   <UserPlus className="size-4" aria-hidden />
+                                  {locale === 'bn' ? 'আমন্ত্রণ' : 'Invite'}
                                 </button>
                               )}
-                              {more}
                             </div>
-                          )}
+                          </div>
                         </div>
                       </div>
                     </motion.li>

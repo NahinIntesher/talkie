@@ -12,6 +12,8 @@ import '../core/realtime.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import '../status/status.dart';
+import '../status/status_screen.dart';
 import 'camera_share.dart';
 import 'info.dart';
 import 'new_chat.dart';
@@ -492,7 +494,7 @@ class _ChatRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(children: [
           Stack(clipBehavior: Clip.none, children: [
-            Avatar(name: title, url: chat.avatarOf(c), size: 54, group: c.isGroup && chat.avatarOf(c) == null),
+            StatusRing(userId: c.isGroup ? null : c.peerId, child: Avatar(name: title, url: chat.avatarOf(c), size: 54, group: c.isGroup && chat.avatarOf(c) == null)),
             if (online && !selected)
               Positioned(
                 right: 1,
@@ -611,6 +613,40 @@ class _HomeMenu extends StatelessWidget {
         item('settings', LucideIcons.settings, t('সেটিংস', 'Settings')),
       ],
       child: BarButton(icon: LucideIcons.ellipsisVertical, tooltip: t('আরও', 'More')),
+    );
+  }
+}
+
+
+/// Like Messenger and WhatsApp: a coloured ring around someone who posted a status you haven't seen,
+/// grey once you've seen it all. Tapping the photo opens their status.
+class StatusRing extends StatelessWidget {
+  const StatusRing({super.key, required this.userId, required this.child});
+  final String? userId;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = userId;
+    final group = context.select<Statuses, StatusGroup?>((s) => id == null || s.muted.contains(id) ? null : s.groups.where((g) => g.ownerId == id).firstOrNull);
+    if (group == null) return child;
+    final fresh = !group.allViewed;
+    final p = context.palette;
+    return GestureDetector(
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => StatusViewer(items: group.items))),
+      child: Container(
+        padding: const EdgeInsets.all(2.5),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: fresh ? const SweepGradient(colors: [Color(0xFFF59E0B), Color(0xFFF97316), Color(0xFFEC4899), Color(0xFFF59E0B)]) : null,
+          color: fresh ? null : p.border,
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: p.bg),
+          child: child,
+        ),
+      ),
     );
   }
 }

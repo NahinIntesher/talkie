@@ -54,6 +54,7 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
         context = engine.getApplicationContext();
         channel = new MethodChannel(engine.getBinaryMessenger(), "talkie/bubbles");
         channel.setMethodCallHandler(this);
+        ChatHeads.get(context).watchApp();
     }
 
     @Override
@@ -235,6 +236,45 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                     } else {
                         result.success(false);
                     }
+                }
+                // Messenger-style chat heads (drawn over other apps; see ChatHeads).
+                case "headsStatus" -> {
+                    Map<String, Boolean> status = new HashMap<>();
+                    status.put("supported", true);
+                    status.put("permission", ChatHeads.canDraw(context));
+                    status.put("enabled", validId(device) && device.equals(ChatHeads.prefs(context).getString(ChatHeads.ENABLED_DEVICE, null)));
+                    result.success(status);
+                }
+                case "headsEnable" -> {
+                    if (validId(device)) ChatHeads.prefs(context).edit().putString(ChatHeads.ENABLED_DEVICE, device).apply();
+                    result.success(ChatHeads.canDraw(context));
+                }
+                case "headsDisable" -> {
+                    ChatHeads.prefs(context).edit().remove(ChatHeads.ENABLED_DEVICE).apply();
+                    ChatHeads.get(context).clear();
+                    result.success(null);
+                }
+                case "headsPermission" -> {
+                    if (binding != null && Build.VERSION.SDK_INT >= 23) {
+                        Intent overlay = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.getPackageName()));
+                        try {
+                            binding.getActivity().startActivity(overlay);
+                        } catch (ActivityNotFoundException missing) {
+                            binding.getActivity().startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.getPackageName())));
+                        }
+                    }
+                    result.success(null);
+                }
+                case "showHead" -> {
+                    String conversation = call.argument("conversation");
+                    boolean shown = ChatHeads.active(context, device) && validId(conversation);
+                    if (shown) ChatHeads.get(context).show(device, conversation, call.argument("title"), call.argument("text"), call.argument("avatar"));
+                    result.success(shown);
+                }
+                case "hideHead" -> {
+                    String conversation = call.argument("conversation");
+                    if (validId(conversation)) ChatHeads.get(context).hide(conversation);
+                    result.success(null);
                 }
                 case "takeOpen" -> {
                     result.success(pending);

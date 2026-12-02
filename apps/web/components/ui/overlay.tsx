@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
@@ -81,21 +81,45 @@ export interface MenuItem {
 /** A small popup menu anchored to its trigger; arrow keys move, Enter selects, Escape closes. */
 export function Menu({ trigger, items, align = 'end', label }: { trigger: (props: { onClick: () => void; 'aria-expanded': boolean; 'aria-haspopup': 'menu' }) => ReactNode; items: MenuItem[]; align?: 'start' | 'end'; label: string }) {
   const [open, setOpen] = useState(false);
-  // Near the bottom of the screen (a call's control bar) the menu opens upwards so every item stays on screen.
-  const [up, setUp] = useState(false);
+  // The list is drawn above everything (so a small video tile or a scroll area never cuts it off)
+  // and placed so it stays fully on screen: below the button, or above it near the bottom edge.
+  const [place, setPlace] = useState<{ top?: number; bottom?: number; left?: number; right?: number; up: boolean }>({ up: false });
   const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const visible = items.filter((item) => !item.hidden);
-  const toggle = () => {
+  const measure = () => {
     const rect = box.current?.getBoundingClientRect();
-    if (rect) setUp(window.innerHeight - rect.bottom < Math.min(visible.length * 44 + 24, window.innerHeight * 0.5) && rect.top > window.innerHeight - rect.bottom);
+    if (!rect) return;
+    const height = window.innerHeight;
+    const width = window.innerWidth;
+    const up = height - rect.bottom < Math.min(visible.length * 44 + 24, height * 0.5) && rect.top > height - rect.bottom;
+    const next: typeof place = { up };
+    if (up) next.bottom = height - rect.top + 6;
+    else next.top = rect.bottom + 6;
+    if (align === 'end') next.right = Math.max(8, width - rect.right);
+    else next.left = Math.max(8, rect.left);
+    setPlace(next);
+  };
+  const toggle = () => {
+    if (!open) measure();
     setOpen((value) => !value);
   };
+  // Keep the list inside the screen on narrow phones.
+  useLayoutEffect(() => {
+    if (!open || !list.current) return;
+    const rect = list.current.getBoundingClientRect();
+    const width = window.innerWidth;
+    if (rect.left < 8) setPlace((p) => ({ ...p, left: 8, right: undefined }));
+    else if (rect.right > width - 8) setPlace((p) => ({ ...p, right: 8, left: undefined }));
+  }, [open, place.up]);
   useEffect(() => {
     if (!open) return;
-    const onDown = (event: MouseEvent) => !box.current?.contains(event.target as Node) && setOpen(false);
+    const inside = (target: EventTarget | null) => box.current?.contains(target as Node) || list.current?.contains(target as Node);
+    const onDown = (event: MouseEvent | TouchEvent) => !inside(event.target) && setOpen(false);
+    const onMove = () => setOpen(false);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false);
-      const buttons = [...(box.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+      const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
       if (event.key === 'ArrowDown') {
         event.preventDefault();
@@ -106,51 +130,61 @@ export function Menu({ trigger, items, align = 'end', label }: { trigger: (props
       }
     };
     document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
     document.addEventListener('keydown', onKey);
-    setTimeout(() => box.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus(), 10);
+    window.addEventListener('resize', onMove);
+    const timer = setTimeout(() => list.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true }), 10);
     return () => {
+      clearTimeout(timer);
       document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
       document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onMove);
     };
   }, [open]);
   return (
     <div ref={box} className="relative">
       {trigger({ onClick: toggle, 'aria-expanded': open, 'aria-haspopup': 'menu' })}
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            role="menu"
-            aria-label={label}
-            initial={{ opacity: 0, scale: 0.95, y: up ? 4 : -4 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: up ? 4 : -4 }}
-            transition={{ duration: 0.12 }}
-            className={clsx(
-              'absolute z-50 max-h-[min(70dvh,34rem)] min-w-52 overflow-y-auto rounded-2xl border border-border bg-surface p-1.5 text-text shadow-float',
-              up ? 'bottom-full mb-2 origin-bottom' : 'top-full mt-1.5 origin-top',
-              align === 'end' ? 'right-0' : 'left-0',
-            )}
-          >
-            {visible.map((item) => (
-              <button
-                key={item.label}
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  item.onSelect();
-                }}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {open && (
+              <motion.div
+                ref={list}
+                role="menu"
+                aria-label={label}
+                initial={{ opacity: 0, scale: 0.95, y: place.up ? 4 : -4 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: place.up ? 4 : -4 }}
+                transition={{ duration: 0.12 }}
+                style={{ top: place.top, bottom: place.bottom, left: place.left, right: place.right }}
                 className={clsx(
-                  'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium outline-none transition-colors',
-                  item.danger ? 'text-danger hover:bg-danger-soft focus:bg-danger-soft' : 'hover:bg-surface-2 focus:bg-surface-2',
+                  'fixed z-[200] max-h-[min(70dvh,34rem)] w-max max-w-[calc(100vw-1rem)] min-w-52 overflow-y-auto rounded-2xl border border-border bg-surface p-1.5 text-text shadow-float',
+                  place.up ? 'origin-bottom' : 'origin-top',
                 )}
               >
-                {item.icon && <span className="text-muted [&>svg]:size-[1.05rem]">{item.icon}</span>}
-                {item.label}
-              </button>
-            ))}
-          </motion.div>
+                {visible.map((item) => (
+                  <button
+                    key={item.label}
+                    role="menuitem"
+                    onClick={() => {
+                      setOpen(false);
+                      item.onSelect();
+                    }}
+                    className={clsx(
+                      'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium outline-none transition-colors',
+                      item.danger ? 'text-danger hover:bg-danger-soft focus:bg-danger-soft' : 'hover:bg-surface-2 focus:bg-surface-2',
+                    )}
+                  >
+                    {item.icon && <span className="shrink-0 text-muted [&>svg]:size-[1.05rem]">{item.icon}</span>}
+                    {item.label}
+                  </button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body,
         )}
-      </AnimatePresence>
     </div>
   );
 }

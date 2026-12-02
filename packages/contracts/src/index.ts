@@ -442,6 +442,8 @@ export const createMeeting = z.object({
   scheduledEndAt: z.iso.datetime().nullable().default(null),
   access: meetingAccess.default('trusted'),
   inviteeIds: z.array(id).max(500).default([]),
+  /** Started with "Start an instant meeting": removed from the list when it ends. */
+  instant: z.boolean().default(false),
 });
 
 export const meetingControls = z

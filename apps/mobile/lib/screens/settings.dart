@@ -97,6 +97,7 @@ class SettingsScreen extends StatelessWidget {
               showMessage(context, on ? t('পুরো স্ক্রিনে কল চালু আছে', 'Full-screen calls are on') : t('অনুমতি দেওয়া হয়নি', 'Permission not given'), error: !on);
             }
           }),
+          const ChatHeadsRow(),
           const BubbleSettingsRow(),
         ]),
         _Section(children: [

@@ -166,7 +166,7 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
     for (let attempt = 0; ; attempt++) {
       try {
         await db.tx(async (tx) => {
-          await tx.run('INSERT INTO meetings (id, code, title, description, host_id, scheduled_start_at, scheduled_end_at, access) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+          await tx.run('INSERT INTO meetings (id, code, title, description, host_id, scheduled_start_at, scheduled_end_at, access, instant) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
             id,
             code(),
             input.title,
@@ -175,6 +175,7 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
             input.scheduledStartAt ? new Date(input.scheduledStartAt) : null,
             input.scheduledEndAt ? new Date(input.scheduledEndAt) : null,
             input.access,
+            input.instant && !input.scheduledStartAt ? 1 : 0,
           ]);
           await tx.run('INSERT INTO meeting_controls (meeting_id) VALUES (?)', [id]);
           for (const userId of new Set(input.inviteeIds)) if (userId !== me.userId) await tx.run('INSERT INTO meeting_invitees (meeting_id, user_id) VALUES (?, ?)', [id, userId]);
@@ -550,6 +551,9 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
       [session.id, userId],
     );
     if (result.affectedRows) await signal(session, meeting, 'left', { userId });
+    // The last person out ends the session, so the meeting stops showing as live (and an instant one leaves the list).
+    const left = await db.one<{ n: number }>("SELECT COUNT(*) AS n FROM meeting_participants WHERE session_id = ? AND admission = 'admitted'", [session.id]);
+    if (Number(left?.n ?? 0) === 0) await endSession(meeting, session);
   };
 
   app.post('/meet/meetings/:code/leave', auth, async (request) => {
@@ -607,7 +611,8 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
       );
       await tx.run('UPDATE meeting_sessions SET ended_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND ended_at IS NULL', [session.id]);
       await tx.run('UPDATE breakout_rooms SET closed_at = COALESCE(closed_at, CURRENT_TIMESTAMP(3)) WHERE session_id = ?', [session.id]);
-      await tx.run("UPDATE meetings SET status = IF(scheduled_start_at IS NULL, 'ended', 'ended') WHERE id = ?", [meeting.id]);
+      // An instant meeting was a one-off: it leaves everyone's list. Links and scheduled meetings stay.
+      await tx.run("UPDATE meetings SET status = IF(instant = 1, 'cancelled', 'ended') WHERE id = ?", [meeting.id]);
       await emit(tx, ctx, 'meeting.updated', meeting.id, recipients, { meetingId: meeting.id, code: meeting.code, sessionId: session.id, change: 'ended' });
     });
     ctx.relay.kick();
