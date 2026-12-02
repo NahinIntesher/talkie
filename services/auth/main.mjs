@@ -974,7 +974,9 @@ var createMeeting = z3.object({
   scheduledStartAt: z3.iso.datetime().nullable().default(null),
   scheduledEndAt: z3.iso.datetime().nullable().default(null),
   access: meetingAccess.default("trusted"),
-  inviteeIds: z3.array(id).max(500).default([])
+  inviteeIds: z3.array(id).max(500).default([]),
+  /** Started with "Start an instant meeting": removed from the list when it ends. */
+  instant: z3.boolean().default(false)
 });
 var meetingControls = z3.object({
   hostManagement: z3.boolean(),

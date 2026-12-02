@@ -900,7 +900,9 @@ var createMeeting = z2.object({
   scheduledStartAt: z2.iso.datetime().nullable().default(null),
   scheduledEndAt: z2.iso.datetime().nullable().default(null),
   access: meetingAccess.default("trusted"),
-  inviteeIds: z2.array(id).max(500).default([])
+  inviteeIds: z2.array(id).max(500).default([]),
+  /** Started with "Start an instant meeting": removed from the list when it ends. */
+  instant: z2.boolean().default(false)
 });
 var meetingControls = z2.object({
   hostManagement: z2.boolean(),

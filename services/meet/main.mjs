@@ -1087,7 +1087,9 @@ var createMeeting = z2.object({
   scheduledStartAt: z2.iso.datetime().nullable().default(null),
   scheduledEndAt: z2.iso.datetime().nullable().default(null),
   access: meetingAccess.default("trusted"),
-  inviteeIds: z2.array(id).max(500).default([])
+  inviteeIds: z2.array(id).max(500).default([]),
+  /** Started with "Start an instant meeting": removed from the list when it ends. */
+  instant: z2.boolean().default(false)
 });
 var meetingControls = z2.object({
   hostManagement: z2.boolean(),
@@ -1582,7 +1584,7 @@ function registerMeetingRoutes(app, ctx2, hooks = {}) {
     for (let attempt = 0; ; attempt++) {
       try {
         await db2.tx(async (tx) => {
-          await tx.run("INSERT INTO meetings (id, code, title, description, host_id, scheduled_start_at, scheduled_end_at, access) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+          await tx.run("INSERT INTO meetings (id, code, title, description, host_id, scheduled_start_at, scheduled_end_at, access, instant) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [
             id2,
             code(),
             input.title,
@@ -1590,7 +1592,8 @@ function registerMeetingRoutes(app, ctx2, hooks = {}) {
             me.userId,
             input.scheduledStartAt ? new Date(input.scheduledStartAt) : null,
             input.scheduledEndAt ? new Date(input.scheduledEndAt) : null,
-            input.access
+            input.access,
+            input.instant && !input.scheduledStartAt ? 1 : 0
           ]);
           await tx.run("INSERT INTO meeting_controls (meeting_id) VALUES (?)", [id2]);
           for (const userId of new Set(input.inviteeIds)) if (userId !== me.userId) await tx.run("INSERT INTO meeting_invitees (meeting_id, user_id) VALUES (?, ?)", [id2, userId]);
@@ -1937,6 +1940,8 @@ function registerMeetingRoutes(app, ctx2, hooks = {}) {
       [session.id, userId]
     );
     if (result.affectedRows) await signal(session, meeting, "left", { userId });
+    const left = await db2.one("SELECT COUNT(*) AS n FROM meeting_participants WHERE session_id = ? AND admission = 'admitted'", [session.id]);
+    if (Number(left?.n ?? 0) === 0) await endSession(meeting, session);
   };
   app.post("/meet/meetings/:code/leave", auth, async (request) => {
     const me = caller(request);
@@ -1985,7 +1990,7 @@ function registerMeetingRoutes(app, ctx2, hooks = {}) {
       );
       await tx.run("UPDATE meeting_sessions SET ended_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND ended_at IS NULL", [session.id]);
       await tx.run("UPDATE breakout_rooms SET closed_at = COALESCE(closed_at, CURRENT_TIMESTAMP(3)) WHERE session_id = ?", [session.id]);
-      await tx.run("UPDATE meetings SET status = IF(scheduled_start_at IS NULL, 'ended', 'ended') WHERE id = ?", [meeting.id]);
+      await tx.run("UPDATE meetings SET status = IF(instant = 1, 'cancelled', 'ended') WHERE id = ?", [meeting.id]);
       await emit(tx, ctx2, "meeting.updated", meeting.id, recipients, { meetingId: meeting.id, code: meeting.code, sessionId: session.id, change: "ended" });
     });
     ctx2.relay.kick();
