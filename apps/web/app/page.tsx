@@ -138,19 +138,18 @@ export default function Landing() {
         <motion.h2 {...rise} className="mx-auto max-w-3xl text-center text-3xl font-extrabold tracking-tight sm:text-4xl text-balance">
           {t.features.heading}
         </motion.h2>
-        <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-12 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
           {features.map((feature, index) => (
             <motion.article
               key={feature.title}
               {...rise}
               transition={{ delay: index * 0.06 }}
-              className="group rounded-3xl border border-border bg-surface p-7 shadow-soft transition-all duration-300 hover:-translate-y-1 hover:shadow-float"
+              className="group flex flex-col items-start gap-4 rounded-3xl border border-border bg-surface p-5 shadow-soft transition-all duration-300 hover:-translate-y-1 hover:shadow-float sm:flex-row sm:items-center sm:p-7"
             >
               <span className={`inline-flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br ${feature.tone} text-white shadow-card transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3`}>
                 <feature.icon className="size-6" aria-hidden />
               </span>
-              <h3 className="mt-5 text-lg font-bold">{feature.title}</h3>
-              <p className="mt-2 leading-relaxed text-muted">{feature.body}</p>
+              <h3 className="text-base font-bold text-balance sm:text-lg">{feature.title}</h3>
             </motion.article>
           ))}
         </div>
@@ -167,7 +166,6 @@ export default function Landing() {
                 <Video className="size-4" aria-hidden /> {t.features.meet.title}
               </span>
               <h2 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-4xl text-balance">{t.brand.tagline}</h2>
-              <p className="mt-4 text-lg leading-relaxed text-white/70">{t.features.meet.body}</p>
             </div>
             <MeetingPreview />
           </div>
@@ -182,7 +180,6 @@ export default function Landing() {
               <Lock className="size-7" aria-hidden />
             </span>
             <h2 className="mt-6 text-3xl font-extrabold tracking-tight sm:text-4xl text-balance">{t.security.heading}</h2>
-            <p className="mt-4 text-lg leading-relaxed text-muted">{t.security.body}</p>
           </motion.div>
           <ul className="grid gap-3">
             {t.security.points.map((point, index) => (
@@ -207,15 +204,6 @@ export default function Landing() {
                 <Smartphone className="size-6" aria-hidden />
               </span>
               <h2 className="mt-5 text-3xl font-extrabold tracking-tight text-balance">{t.android.title}</h2>
-              <p className="mt-3 max-w-xl text-lg text-muted">{t.android.body}</p>
-              <ul className="mt-5 grid gap-2.5">
-                {t.android.points.map((point) => (
-                  <li key={point} className="flex items-start gap-2 text-sm font-semibold text-text">
-                    <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
-                    {point}
-                  </li>
-                ))}
-              </ul>
             </div>
             <div className="flex flex-col gap-3">
               <StoreButtons className="sm:gap-x-4 sm:gap-y-4" />
@@ -228,7 +216,6 @@ export default function Landing() {
         <motion.div {...rise} className="bg-brand-gradient relative overflow-hidden rounded-[2rem] px-6 py-14 text-center text-on-brand shadow-float sm:px-12">
           <div className="grid-fade pointer-events-none absolute inset-0 opacity-20" aria-hidden />
           <h2 className="relative text-3xl font-extrabold tracking-tight sm:text-4xl text-balance">{t.cta.title}</h2>
-          <p className="relative mx-auto mt-3 max-w-md text-lg font-semibold text-balance text-on-brand/80">{t.cta.body}</p>
           <Link href="/signin" className="relative mt-8 inline-block">
             <Button size="lg" variant="secondary" className="!bg-white !text-[#3730a3] hover:!bg-white/90" trailing={<ArrowRight className="size-5" aria-hidden />}>
               {t.cta.button}
