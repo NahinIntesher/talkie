@@ -24,6 +24,69 @@ class _CallsScreenState extends State<CallsScreen> with WidgetsBindingObserver {
   List<Json>? calls;
   late final void Function() stopUpdates;
   bool loadFailed = false;
+  bool searching = false;
+  bool missedOnly = false;
+  final search = TextEditingController();
+
+  Future<void> _callChat(BuildContext context, String id, bool video) async {
+    final chat = context.read<Chat>();
+    final callEngine = context.read<Calls>();
+    final t = context.read<Prefs>().t;
+    if (chat.conversations[id] == null && await chat.reload(id) == null) {
+      if (context.mounted) showMessage(context, t('চ্যাটটি পাওয়া যাচ্ছে না', 'This chat is unavailable'), error: true);
+      return;
+    }
+    if (!context.mounted) return;
+    final error = await callEngine.start(id, video);
+    if (error != null && context.mounted) showMessage(context, error, error: true);
+  }
+
+  /// New call: pick a chat, then voice or video.
+  void _newCall(BuildContext context) {
+    final p = context.palette;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: p.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (sheet) {
+        final chat = sheet.watch<Chat>();
+        final t = sheet.watch<Prefs>().t;
+        final list = chat.ordered(archived: false).where((c) => c.active).toList();
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.65,
+          minChildSize: 0.4,
+          maxChildSize: 0.95,
+          builder: (_, controller) => ListView(controller: controller, padding: const EdgeInsets.only(bottom: 16), children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(t('নতুন কল', 'New call'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            ),
+            for (final c in list)
+              ListTile(
+                contentPadding: const EdgeInsets.only(left: 20, right: 12),
+                leading: Avatar(name: chat.titleOf(c), url: chat.avatarOf(c), size: 46, group: c.isGroup && chat.avatarOf(c) == null),
+                title: Text(chat.titleOf(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  for (final video in [false, true])
+                    IconButton(
+                      tooltip: video ? t('ভিডিও কল', 'Video call') : t('ভয়েস কল', 'Voice call'),
+                      icon: Icon(video ? LucideIcons.video : LucideIcons.phone, size: 21, color: p.brand),
+                      onPressed: () {
+                        Navigator.of(sheet).pop();
+                        _callChat(context, c.id, video);
+                      },
+                    ),
+                ]),
+              ),
+          ]),
+        );
+      },
+    );
+  }
 
   @override
   void initState() {
@@ -37,6 +100,7 @@ class _CallsScreenState extends State<CallsScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     stopUpdates();
+    search.dispose();
     super.dispose();
   }
 
@@ -137,29 +201,102 @@ class _CallsScreenState extends State<CallsScreen> with WidgetsBindingObserver {
     final prefs = context.watch<Prefs>();
     final t = prefs.t;
     final p = context.palette;
+    final query = search.text.trim().toLowerCase();
+    String nameFor(Json call) {
+      final conversation = chat.conversations[call['conversationId']];
+      final others = (call['participants'] as List).map((x) => x['userId'] as String).where((u) => u != chat.me).toList();
+      return conversation != null ? chat.titleOf(conversation) : (others.isEmpty ? '…' : chat.nameOf(others.first));
+    }
+    bool isMissed(Json call) => call['initiatorId'] != chat.me && (call['participants'] as List).any((x) => x['userId'] == chat.me && x['state'] == 'missed');
+    final shown = calls?.where((c) => (!missedOnly || isMissed(c)) && (query.isEmpty || nameFor(c).toLowerCase().contains(query))).toList();
     return Scaffold(
-      appBar: AppBar(title: Text(t('কল', 'Calls')), titleSpacing: 20),
+      appBar: searching
+          ? AppBar(
+              leading: IconButton(
+                tooltip: t('বন্ধ করুন', 'Close'),
+                icon: const Icon(LucideIcons.arrowLeft),
+                onPressed: () => setState(() {
+                  searching = false;
+                  search.clear();
+                }),
+              ),
+              titleSpacing: 0,
+              title: TextField(
+                controller: search,
+                autofocus: true,
+                onChanged: (_) => setState(() {}),
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                decoration: InputDecoration(hintText: t('খুঁজুন', 'Search'), filled: false, border: InputBorder.none, focusedBorder: InputBorder.none, enabledBorder: InputBorder.none),
+              ),
+            )
+          : AppBar(title: Text(missedOnly ? t('মিসড কল', 'Missed calls') : t('কল', 'Calls')), titleSpacing: 20, actions: [
+              BarButton(icon: LucideIcons.search, tooltip: t('খুঁজুন', 'Search'), onPressed: () => setState(() => searching = true)),
+              PopupMenuButton<String>(
+                tooltip: t('আরও', 'More'),
+                position: PopupMenuPosition.under,
+                offset: const Offset(0, 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                color: p.surface,
+                onSelected: (action) {
+                  if (action == 'missed') setState(() => missedOnly = !missedOnly);
+                  if (action == 'link') createLink();
+                },
+                itemBuilder: (_) => [
+                  for (final (value, icon, label) in [
+                    ('missed', missedOnly ? LucideIcons.phone : LucideIcons.phoneMissed, missedOnly ? t('সব কল', 'All calls') : t('মিসড কল', 'Missed calls')),
+                    ('link', LucideIcons.link, t('কল লিংক তৈরি করুন', 'Create call link')),
+                  ])
+                    PopupMenuItem(
+                      value: value,
+                      child: Row(children: [
+                        Icon(icon, size: 19, color: p.muted),
+                        const SizedBox(width: 14),
+                        Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: p.text)),
+                      ]),
+                    ),
+                ],
+                child: BarButton(icon: LucideIcons.ellipsisVertical, tooltip: t('আরও', 'More')),
+              ),
+              const SizedBox(width: 12),
+            ]),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'new-call',
+        tooltip: t('নতুন কল', 'New call'),
+        onPressed: () => _newCall(context),
+        backgroundColor: Palette.fill[1],
+        foregroundColor: Palette.onBrand,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: const Icon(LucideIcons.phoneCall),
+      ),
       body: RefreshIndicator(
         onRefresh: load,
         child: loadFailed && calls == null
             ? Center(child: TextButton(onPressed: load, child: Text(t('কল আবার লোড করুন', 'Retry loading calls'))))
             : calls == null
             ? const Center(child: CircularProgressIndicator())
-            : calls!.isEmpty
+            : shown!.isEmpty
                 ? ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(top: 8), children: [
-                    _linkCard(context),
+                    if (!searching) _linkCard(context),
                     const SizedBox(height: 120),
                     Center(child: CircleAvatar(radius: 42, backgroundColor: p.brandSoft, child: Icon(LucideIcons.phone, color: p.brand, size: 34))),
                     const SizedBox(height: 16),
-                    Center(child: Text(t('কোনো কল নেই', 'No calls yet'), style: Theme.of(context).textTheme.titleMedium)),
+                    Center(child: Text(query.isNotEmpty || missedOnly ? t('কিছু পাওয়া যায়নি', 'Nothing found') : t('কোনো কল নেই', 'No calls yet'), style: Theme.of(context).textTheme.titleMedium)),
                   ])
                 : ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.only(top: 8, bottom: 24),
-                    itemCount: calls!.length + 1,
+                    padding: const EdgeInsets.only(top: 8, bottom: 96),
+                    itemCount: shown.length + 1,
                     itemBuilder: (context, index) {
-                      if (index == 0) return _linkCard(context);
-                      final call = calls![index - 1];
+                      if (index == 0) {
+                        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          if (!searching) _linkCard(context),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+                            child: Text(t('সাম্প্রতিক', 'Recent'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.subtle)),
+                          ),
+                        ]);
+                      }
+                      final call = shown[index - 1];
                       final outgoing = call['initiatorId'] == chat.me;
                       final others = (call['participants'] as List).map((x) => x['userId'] as String).where((u) => u != chat.me).toList();
                       final conversation = chat.conversations[call['conversationId']];
@@ -180,7 +317,7 @@ class _CallsScreenState extends State<CallsScreen> with WidgetsBindingObserver {
                           const SizedBox(width: 4),
                           Flexible(
                             child: Text(
-                              '${listTime(time, prefs)}, ${clock(time, prefs)}${length != null ? ' · ${digits(duration(length), prefs)}' : ''}',
+                              '${missed ? t('মিসড', 'Missed') : outgoing ? t('আউটগোয়িং', 'Outgoing') : t('ইনকামিং', 'Incoming')} · ${listTime(time, prefs)}, ${clock(time, prefs)}${length != null ? ' · ${digits(duration(length), prefs)}' : ''}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: p.subtle, fontWeight: FontWeight.w600),
@@ -193,17 +330,7 @@ class _CallsScreenState extends State<CallsScreen> with WidgetsBindingObserver {
                                 tooltip: video ? t('ভিডিও কল', 'Video call') : t('ভয়েস কল', 'Voice call'),
                                 style: IconButton.styleFrom(backgroundColor: p.brandSoft, foregroundColor: p.brand),
                                 icon: Icon(video ? LucideIcons.video : LucideIcons.phone, size: 19),
-                                onPressed: () async {
-                                  final callEngine = context.read<Calls>();
-                                  final id = call['conversationId'] as String;
-                                  if (conversation == null && await chat.reload(id) == null) {
-                                    if (context.mounted) showMessage(context, t('চ্যাটটি পাওয়া যাচ্ছে না', 'This chat is unavailable'), error: true);
-                                    return;
-                                  }
-                                  if (!context.mounted) return;
-                                  final error = await callEngine.start(id, video);
-                                  if (error != null && context.mounted) showMessage(context, error, error: true);
-                                },
+                                onPressed: () => _callChat(context, call['conversationId'] as String, video),
                               ),
                       );
                     },

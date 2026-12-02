@@ -44,24 +44,14 @@ class StatusScreen extends StatelessWidget {
         );
 
     return Scaffold(
-      appBar: AppBar(title: Text(t('স্ট্যাটাস', 'Status')), titleSpacing: 20),
-      floatingActionButton: Column(mainAxisSize: MainAxisSize.min, children: [
-        FloatingActionButton.small(
-          heroTag: 'text-status',
-          backgroundColor: p.surface3,
-          foregroundColor: p.text,
+      appBar: AppBar(title: Text(t('স্ট্যাটাস', 'Status')), titleSpacing: 20, actions: [
+        BarButton(
+          icon: LucideIcons.pencil,
+          tooltip: t('লেখা স্ট্যাটাস', 'Text status'),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const _TextComposer())),
-          child: const Icon(LucideIcons.pencil),
         ),
-        const SizedBox(height: 12),
-        FloatingActionButton(
-          heroTag: 'media-status',
-          backgroundColor: Palette.fill[1],
-          foregroundColor: Palette.onBrand,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          onPressed: () => _pickMedia(context),
-          child: const Icon(LucideIcons.camera),
-        ),
+        BarButton(icon: LucideIcons.camera, tooltip: t('ছবি বা ভিডিও', 'Photo or video'), onPressed: () => _pickMedia(context)),
+        const SizedBox(width: 12),
       ]),
       body: RefreshIndicator(
         onRefresh: statuses.load,
@@ -113,7 +103,23 @@ class StatusScreen extends StatelessWidget {
             ),
           ),
           if (recent.isNotEmpty) _Header(t('সাম্প্রতিক', 'Recent')),
-          ...recent.map(row),
+          // New updates as tall preview cards, like the stories rail in WhatsApp.
+          if (recent.isNotEmpty)
+            SizedBox(
+              height: 168,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                itemCount: recent.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (_, i) => _StoryCard(
+                  group: recent[i],
+                  name: chat.nameOf(recent[i].ownerId),
+                  avatarUrl: chat.profiles[recent[i].ownerId]?.avatarUrl,
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => StatusViewer(items: recent[i].items))),
+                ),
+              ),
+            ),
           if (viewed.isNotEmpty) _Header(t('দেখা হয়েছে', 'Viewed')),
           ...viewed.map(row),
         ]),
@@ -122,10 +128,16 @@ class StatusScreen extends StatelessWidget {
   }
 
   static Future<void> _pickMedia(BuildContext context) async {
+    final picked = await ImagePicker().pickMedia(maxWidth: 2560, maxHeight: 2560, imageQuality: 86);
+    if (picked == null || !context.mounted) return;
+    await postStatusMedia(context, picked);
+  }
+}
+
+/// Posts a picked photo or video as the user's status.
+Future<void> postStatusMedia(BuildContext context, XFile picked) async {
     final statuses = context.read<Statuses>();
     final t = context.read<Prefs>().t;
-    final picked = await ImagePicker().pickMedia(maxWidth: 2560, maxHeight: 2560, imageQuality: 86);
-    if (picked == null) return;
     final mime = lookupMimeType(picked.path) ?? 'image/jpeg';
     final video = mime.startsWith('video/');
     final bytes = await picked.readAsBytes();
@@ -151,7 +163,6 @@ class StatusScreen extends StatelessWidget {
     } catch (err) {
       if (context.mounted) showMessage(context, '$err', error: true);
     }
-  }
 }
 
 void _posted(BuildContext context, int count) {
@@ -159,6 +170,64 @@ void _posted(BuildContext context, int count) {
   showMessage(context, count == 0
       ? t('স্ট্যাটাস শুধু আপনি দেখতে পাবেন। প্রাইভেসি সেটিংস দেখুন।', 'Only you can see this status. Check your privacy settings.')
       : t('$count জনের সাথে শেয়ার হয়েছে', 'Shared with $count people'));
+}
+
+/// A tall preview card for a status that has not been seen yet.
+class _StoryCard extends StatelessWidget {
+  const _StoryCard({required this.group, required this.name, required this.avatarUrl, required this.onTap});
+  final StatusGroup group;
+  final String name;
+  final String? avatarUrl;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final item = group.items.firstWhere((i) => !i.viewed, orElse: () => group.items.last);
+    final body = item.body ?? const {};
+    final attachment = body['attachment'] as Map<String, dynamic>?;
+    final thumb = Media.thumbBytes(attachment?['thumb'] as String?);
+    final bgHex = (body['background'] as String? ?? '#d97706').replaceFirst('#', '');
+    final bg = Color(int.tryParse('ff$bgHex', radix: 16) ?? 0xFFD97706);
+    final text = body['text'] as String? ?? '';
+    return SizedBox(
+      width: 104,
+      child: Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Stack(fit: StackFit.expand, children: [
+            if (thumb != null) Image.memory(thumb, fit: BoxFit.cover, gaplessPlayback: true),
+            if (thumb == null && text.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 44, 10, 34),
+                child: Center(child: Text(text, maxLines: 4, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800))),
+              ),
+            const DecoratedBox(
+              decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.center, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0x99000000)])),
+            ),
+            Positioned(
+              top: 8,
+              left: 8,
+              child: Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: p.brand, width: 2.5)),
+                child: Avatar(name: name, url: avatarUrl, size: 30),
+              ),
+            ),
+            Positioned(
+              left: 9,
+              right: 9,
+              bottom: 9,
+              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800)),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 class _Header extends StatelessWidget {
