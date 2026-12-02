@@ -11,6 +11,8 @@ import { useI18n } from '@/lib/i18n';
 import { conversationTitle, nameOf, orderedConversations, useChat, type ChatState } from '@/lib/chat/store';
 import { chatStrings, listTime } from '@/lib/chat/strings';
 import { previewText } from './text';
+import { useStatus } from '@/lib/chat/status';
+import { useRouter } from 'next/navigation';
 import { CHAT_SEARCH_ID } from '@/components/ui/shortcuts';
 
 type Filter = 'all' | 'unread' | 'groups' | 'archived';
@@ -286,7 +288,9 @@ const Row = memo(function Row({
             <Users className="size-6" aria-hidden />
           </span>
         ) : (
-          <Avatar name={title} src={conversation.group?.avatarUrl ?? peer?.avatarUrl} size={52} />
+          <StatusRing peerId={conversation.kind === 'group' ? null : conversation.peerId ?? null}>
+            <Avatar name={title} src={conversation.group?.avatarUrl ?? peer?.avatarUrl} size={52} />
+          </StatusRing>
         )}
         {online && !selected && <span className="absolute right-0.5 bottom-0.5 size-3.5 rounded-full border-[2.5px] border-surface bg-success" aria-label={s.online} />}
         <AnimatePresence>
@@ -390,5 +394,36 @@ function ListSkeleton() {
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * Like Messenger and WhatsApp: a coloured ring around someone who posted a status you haven't seen,
+ * grey once you've seen it all. Tapping the photo opens their status.
+ */
+function StatusRing({ peerId, children }: { peerId: string | null; children: React.ReactNode }) {
+  const router = useRouter();
+  const ring = useStatus((state) => {
+    if (!peerId || state.muted.includes(peerId)) return null;
+    const group = state.groups.find((g) => g.ownerId === peerId);
+    return group ? (group.allViewed ? 'seen' : 'new') : null;
+  });
+  if (!ring) return <>{children}</>;
+  return (
+    <span
+      role="button"
+      tabIndex={-1}
+      aria-label={ring === 'new' ? 'New status' : 'Status'}
+      onClick={(event) => {
+        event.stopPropagation();
+        router.push(`/app/status?u=${peerId}`);
+      }}
+      className={clsx(
+        'relative -m-[3px] inline-flex rounded-full p-[3px] transition-transform active:scale-95',
+        ring === 'new' ? 'bg-[conic-gradient(from_200deg,#f59e0b,#f97316,#ec4899,#f59e0b)]' : 'bg-slate-300 dark:bg-slate-600',
+      )}
+    >
+      <span className="inline-flex rounded-full bg-surface p-[2px]">{children}</span>
+    </span>
   );
 }

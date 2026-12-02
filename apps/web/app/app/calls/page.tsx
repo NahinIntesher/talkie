@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
-import { ChevronRight, Copy, Link2, Loader2, MoreVertical, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Trash2, Users, Video } from 'lucide-react';
+import { MoreVertical, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Trash2, Users, Video } from 'lucide-react';
 import type { CallInfo } from '@talkie/contracts';
 import { Avatar, Button } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
@@ -16,8 +16,6 @@ import { conversationTitle, nameOf, useChat } from '@/lib/chat/store';
 import { dayLabel, timeOf } from '@/lib/chat/strings';
 import { startCall, useCall } from '@/lib/call/engine';
 import { realtime } from '@/lib/realtime';
-import { AccessPicker } from '@/components/meet/access-picker';
-import type { MeetingInfo } from '@talkie/contracts';
 
 const copy = {
   en: { title: 'Calls', recent: 'Recent', empty: 'No calls yet', missed: 'Missed', incoming: 'Incoming', outgoing: 'Outgoing', all: 'All', voice: 'Voice call', video: 'Video call', more: 'More', remove: 'Delete from call log', clear: 'Clear call log', clearAsk: 'Clear your call log?', cancel: 'Cancel', clearYes: 'Clear' },
@@ -34,9 +32,6 @@ export default function CallsPage() {
   const [filter, setFilter] = useState<'all' | 'missed'>('all');
   const [loadFailed, setLoadFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [linking, setLinking] = useState(false);
-  const [link, setLink] = useState<string | null>(null);
-  const [linkMeeting, setLinkMeeting] = useState<{ code: string; access: MeetingInfo['access'] } | null>(null);
   const [clearing, setClearing] = useState(false);
   // Deleting only hides calls from my own log; the other person keeps theirs.
   const hide = async (body: { ids?: string[]; all?: boolean }) => {
@@ -48,19 +43,6 @@ export default function CallsPage() {
     }
   };
 
-  /** "Create call link": a meeting link anyone invited can open, ready to copy. */
-  const createLink = async () => {
-    setLinking(true);
-    try {
-      const { meeting } = await api<{ meeting: { code: string; access: MeetingInfo['access'] } }>('/meet/meetings', { method: 'POST', body: { title: '', access: 'trusted' } });
-      setLinkMeeting({ code: meeting.code, access: meeting.access });
-      setLink(`${window.location.origin}/meet/${meeting.code}`);
-    } catch {
-      toast(locale === 'bn' ? 'লিংক তৈরি করা যায়নি' : 'Couldn’t create the link', 'error');
-    } finally {
-      setLinking(false);
-    }
-  };
 
   useEffect(() => {
     if (!chat.ready) return;
@@ -117,17 +99,6 @@ export default function CallsPage() {
           ))}
         </div>
         <div className="scrollbar-thin flex-1 overflow-y-auto px-2 pb-4">
-          <button
-            onClick={() => void createLink()}
-            disabled={linking}
-            className="mx-1 mb-2 flex w-[calc(100%-0.5rem)] items-center gap-3.5 rounded-2xl border border-border bg-bg/40 p-3.5 text-left transition-colors hover:bg-surface-2"
-          >
-            <span className="bg-brand-gradient inline-flex size-11 shrink-0 items-center justify-center rounded-[0.9rem] text-on-brand">
-              {linking ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Link2 className="size-5" aria-hidden />}
-            </span>
-            <span className="min-w-0 flex-1 truncate font-bold">{locale === 'bn' ? 'কল লিংক তৈরি করুন' : 'Create call link'}</span>
-            <ChevronRight className="size-4 shrink-0 text-subtle" aria-hidden />
-          </button>
           {loadFailed && <button className="block mx-auto mt-6 text-brand" onClick={() => { setLoadFailed(false); setRetry((value) => value + 1); }}>
             {locale === 'bn' ? 'কল আবার লোড করুন' : 'Retry loading calls'}
           </button>}
@@ -202,31 +173,6 @@ export default function CallsPage() {
         <div className="grid grid-cols-2 gap-3 px-5 pb-6">
           <Button variant="secondary" block onClick={() => setClearing(false)}>{t.cancel}</Button>
           <Button block variant="danger" onClick={() => { setClearing(false); void hide({ all: true }); }}>{t.clearYes}</Button>
-        </div>
-      </Dialog>
-      <Dialog open={!!link} onClose={() => setLink(null)} title={locale === 'bn' ? 'কল লিংক' : 'Call link'}>
-        <div className="space-y-4 px-5 pb-6">
-          <div className="flex items-center gap-2 rounded-2xl bg-surface-2 p-2 pl-4">
-            <span className="min-w-0 flex-1 truncate font-mono text-sm">{link}</span>
-            <Button
-              size="sm"
-              variant="secondary"
-              leading={<Copy className="size-4" aria-hidden />}
-              onClick={() => void navigator.clipboard.writeText(link ?? '').then(() => toast(locale === 'bn' ? 'লিংক কপি হয়েছে' : 'Link copied', 'success'))}
-            >
-              {locale === 'bn' ? 'কপি' : 'Copy'}
-            </Button>
-          </div>
-          {linkMeeting && (
-            <AccessPicker
-              value={linkMeeting.access}
-              onChange={(access) =>
-                void api(`/meet/meetings/${linkMeeting.code}`, { method: 'PATCH', body: { access } })
-                  .then(() => setLinkMeeting({ ...linkMeeting, access }))
-                  .catch(() => toast(locale === 'bn' ? 'কিছু একটা সমস্যা হয়েছে' : 'Something went wrong', 'error'))
-              }
-            />
-          )}
         </div>
       </Dialog>
     </div>

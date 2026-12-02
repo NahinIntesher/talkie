@@ -346,8 +346,15 @@ class Push {
     bool group = false, bool stack = false}) async {
     if (title.trim().isEmpty) title = 'Talkie';
     final state = await bubbleStatus(device);
-    final bubble = state.enabled && state.supported;
+    // Chat heads (Messenger-style, over other apps) take the place of Android's own bubbles when on.
+    final headState = expand ? null : await chatHeadStatus(device);
+    final heads = headState != null && headState.enabled && headState.permission;
+    final bubble = !heads && state.enabled && state.supported;
     final avatar = await _avatarBytes(avatarUrl);
+    if (heads) {
+      await showChatHead(device: device, conversation: conversation, title: title,
+        text: group && senderName != null ? '$senderName: ${body ?? ''}' : body, avatar: avatar);
+    }
     var id = 0;
     for (final digit in conversation.codeUnits) {
       id = (31 * id + digit) & 0x7fffffff;

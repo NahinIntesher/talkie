@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show Helper;
 import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -40,6 +43,15 @@ class Meeting extends ChangeNotifier {
   bool handRaised = false;
   bool frontCamera = true;
   bool speakerOn = true;
+  bool screenOn = false;
+
+  /// How the call is laid out, like Google Meet's "Adjust view": auto, tiled, spotlight or sidebar.
+  /// Remembered on this phone.
+  String layout = 'auto';
+  int tiles = 9;
+  bool hideNoVideo = false;
+  static const _store = FlutterSecureStorage();
+  static const _native = MethodChannel('talkie/ongoing');
 
   /// Chat messages from others that arrived while the chat panel was closed.
   int unreadChat = 0;
@@ -52,6 +64,16 @@ class Meeting extends ChangeNotifier {
   String _path([String suffix = '']) => '/meet/meetings/$code$suffix';
   bool get isHost => meeting?['myRole'] == 'host' || meeting?['myRole'] == 'cohost';
   List<Json> get waiting => participants.where((p) => p['admission'] == 'waiting').toList();
+
+  /// What went wrong, in words a person understands (never a raw network trace).
+  static String _friendly(Object e) {
+    if (e is ApiError) return e.message;
+    final text = '$e';
+    if (text.contains('SocketException') || text.contains('ClientException') || text.contains('Connection') || text.contains('Timeout')) {
+      return 'network';
+    }
+    return text.length > 160 ? 'failed' : text;
+  }
 
   void _changed() {
     if (!_disposed) notifyListeners();
@@ -112,7 +134,7 @@ class Meeting extends ChangeNotifier {
       }
     } catch (e) {
       phase = MeetPhase.lobby;
-      error = '$e';
+      error = _friendly(e);
     }
     _changed();
   }
@@ -142,6 +164,12 @@ class Meeting extends ChangeNotifier {
           if (e.topic == 'talkie' && data['type'] == 'host-message' && data['text'] != null) _notice('${data['text']}');
         } catch (_) {}
       })
+      ..on<LocalTrackUnpublishedEvent>((e) {
+        if (e.publication.source == TrackSource.screenShareVideo && screenOn) {
+          screenOn = false;
+          if (defaultTargetPlatform == TargetPlatform.android) unawaited(_native.invokeMethod<bool>('screen', false).catchError((Object _) => false));
+        }
+      })
       ..on<RoomDisconnectedEvent>((_) {
         if (phase == MeetPhase.inRoom && room == r) {
           phase = MeetPhase.ended;
@@ -160,6 +188,7 @@ class Meeting extends ChangeNotifier {
     room = r;
     startedAt = DateTime.now();
     phase = MeetPhase.inRoom;
+    unawaited(loadView());
     _changed();
     unawaited(() async {
       if (micOn) {
@@ -234,7 +263,7 @@ class Meeting extends ChangeNotifier {
       } catch (e) {
         if (!_disposed && phase == MeetPhase.waiting) {
           phase = MeetPhase.lobby;
-          error = '$e';
+          error = _friendly(e);
         }
       }
     } else if (state == 'denied') {
@@ -275,6 +304,56 @@ class Meeting extends ChangeNotifier {
       micOn = next;
     } catch (_) {}
     _changed();
+  }
+
+  Future<void> loadView() async {
+    try {
+      final saved = jsonDecode(await _store.read(key: 'talkie.meet.view') ?? '{}') as Map<String, dynamic>;
+      layout = const ['auto', 'tiled', 'spotlight', 'sidebar'].contains(saved['layout']) ? saved['layout'] as String : 'auto';
+      tiles = ((saved['tiles'] as num?)?.toInt() ?? 9).clamp(2, 49);
+      hideNoVideo = saved['hideNoVideo'] == true;
+      _changed();
+    } catch (_) {}
+  }
+
+  void setView({String? layout, int? tiles, bool? hideNoVideo}) {
+    if (layout != null) this.layout = layout;
+    if (tiles != null) this.tiles = tiles;
+    if (hideNoVideo != null) this.hideNoVideo = hideNoVideo;
+    _changed();
+    unawaited(_store.write(key: 'talkie.meet.view', value: jsonEncode({'layout': this.layout, 'tiles': this.tiles, 'hideNoVideo': this.hideNoVideo})).catchError((Object _) {}));
+  }
+
+  /// Shares this phone's screen. Android asks the person first, then the ongoing-call service
+  /// is told a screen is being captured (Android 14 requires that before capture starts).
+  Future<String?> toggleScreen() async {
+    final me = room?.localParticipant;
+    if (me == null) return null;
+    final android = defaultTargetPlatform == TargetPlatform.android;
+    if (screenOn) {
+      try {
+        await me.setScreenShareEnabled(false);
+      } catch (_) {}
+      screenOn = false;
+      if (android) unawaited(_native.invokeMethod<bool>('screen', false).catchError((Object _) => false));
+      _changed();
+      return null;
+    }
+    try {
+      if (android) {
+        if (!await Helper.requestCapturePermission()) return null;
+        await _native.invokeMethod<bool>('screen', true);
+      }
+      await me.setScreenShareEnabled(true, captureScreenAudio: false);
+      screenOn = true;
+      _changed();
+      return null;
+    } catch (error) {
+      if (android) unawaited(_native.invokeMethod<bool>('screen', false).catchError((Object _) => false));
+      screenOn = false;
+      _changed();
+      return '$error';
+    }
   }
 
   Future<void> toggleCam() async {

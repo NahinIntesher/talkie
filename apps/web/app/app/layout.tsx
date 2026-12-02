@@ -13,6 +13,7 @@ import { api } from '@/lib/api';
 import { conversationTitle, useChat } from '@/lib/chat/store';
 import { useCall } from '@/lib/call/engine';
 import { setTabTitle } from '@/lib/tab-title';
+import { loadStatus, watchStatus } from '@/lib/chat/status';
 import { adminStrings } from '@/lib/admin/strings';
 import { Shortcuts } from '@/components/ui/shortcuts';
 
@@ -28,6 +29,14 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (status === 'signed_out') router.replace('/signin');
   }, [status, router]);
+
+  // Statuses are kept fresh everywhere, so the Chats list can ring people who posted one.
+  const chatReady = useChat((state) => state.ready);
+  useEffect(() => {
+    if (!chatReady) return;
+    void loadStatus().catch(() => {});
+    return watchStatus();
+  }, [chatReady]);
 
 
   const unread = useChat((state) => Object.values(state.conversations).filter((c) => !c.archived && (c.unreadCount > 0 || c.markedUnread) && !c.mutedUntil).length);

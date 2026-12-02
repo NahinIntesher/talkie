@@ -206,6 +206,8 @@ class OngoingCallService : Service() {
             if (intent.getBooleanExtra("camera", false) && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
                 types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
         }
+        if (Build.VERSION.SDK_INT >= 29 && mediaActive && sharingScreen)
+            types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         try {
             if (types != activeTypes) {
                 ServiceCompat.startForeground(this, NOTICE, notification, types)
@@ -229,6 +231,11 @@ class OngoingCallService : Service() {
     }
 
     /** Answer was tapped: quiet at once, while the app connects the call. */
+    /** Re-shows the current notice so the service's types follow [sharingScreen]. */
+    fun refreshTypes() {
+        lastIntent?.let { shown = null; update(it) }
+    }
+
     fun silence() {
         silenced = sessionId
         stopSound()
@@ -239,6 +246,7 @@ class OngoingCallService : Service() {
     /** Stops whatever is showing and ends the service. */
     fun finish() {
         stopSound()
+        sharingScreen = false
         sessionId = null
         shown = null
         activeTypes = 0
@@ -355,6 +363,9 @@ class OngoingCallService : Service() {
 
         var current: OngoingCallService? = null
             private set
+
+        /** The person is sharing their screen: Android needs the service to say so before capture starts. */
+        var sharingScreen = false
 
         fun rememberDeclined(context: Context, callId: String) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("declined", callId).apply()

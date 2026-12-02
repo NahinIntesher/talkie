@@ -26,7 +26,6 @@ import {
   STATUS_FONTS,
   statusViewers,
   useStatus,
-  watchStatus,
   type StatusItem,
 } from '@/lib/chat/status';
 
@@ -92,8 +91,24 @@ export default function StatusPage() {
   useEffect(() => {
     if (!chat.ready) return;
     void loadStatus().then(() => setLoadFailed(false), () => setLoadFailed(true));
-    return watchStatus();
   }, [chat.ready]);
+
+  // Opened from a ringed photo in Chats: go straight to that person's status.
+  // Read after mount: on a client-side move the address bar changes only once the page has rendered.
+  const wanted = useRef<string | null | undefined>(undefined);
+  const [askedFor, setAskedFor] = useState<string | null>(null);
+  useEffect(() => {
+    wanted.current = new URLSearchParams(window.location.search).get('u');
+    setAskedFor(wanted.current);
+  }, []);
+  useEffect(() => {
+    const ownerId = wanted.current;
+    if (!ownerId || !status.loaded) return;
+    wanted.current = null;
+    window.history.replaceState(null, '', '/app/status');
+    const group = status.groups.find((g) => g.ownerId === ownerId);
+    if (group) setViewing({ ownerId, index: Math.max(0, group.items.findIndex((i) => !i.viewed)) });
+  }, [status.loaded, status.groups, askedFor]);
 
   const recent = status.groups.filter((g) => !g.allViewed && !status.muted.includes(g.ownerId));
   const seen = status.groups.filter((g) => g.allViewed && !status.muted.includes(g.ownerId));

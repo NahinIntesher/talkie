@@ -204,10 +204,10 @@ class _MeetScreenState extends State<MeetScreen> {
     context.read<MeetingHub>().open(Navigator.of(context), meetingCode).then((_) => load());
   }
 
-  Future<String?> _create() async {
+  Future<String?> _create({bool instant = false}) async {
     setState(() => busy = true);
     try {
-      final r = await api.post('/meet/meetings', {'title': '', 'access': 'trusted'});
+      final r = await api.post('/meet/meetings', {'title': '', 'access': 'trusted', 'instant': instant});
       return r['meeting']['code'] as String;
     } catch (err) {
       if (mounted) showMessage(context, '$err', error: true);
@@ -230,7 +230,7 @@ class _MeetScreenState extends State<MeetScreen> {
       ),
     );
     if (choice == null || !mounted) return;
-    final meetingCode = await _create();
+    final meetingCode = await _create(instant: choice == 'now');
     if (meetingCode == null || !mounted) return;
     if (choice == 'now') {
       open(meetingCode);
@@ -509,6 +509,23 @@ class _MeetScreenState extends State<MeetScreen> {
           icon: Icon(icon, size: 17),
         );
 
+    Widget labelled(IconData icon, String label, VoidCallback onTap) => Material(
+          color: p.surface2,
+          shape: const StadiumBorder(),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 15, color: p.muted),
+                const SizedBox(width: 6),
+                Text(label, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: p.muted)),
+              ]),
+            ),
+          ),
+        );
+
     // One row of the day's timeline: a slim time column, the line, then the meeting.
     Widget slot(Json m, int index) {
       final live = m['status'] == 'live';
@@ -566,27 +583,44 @@ class _MeetScreenState extends State<MeetScreen> {
                   onTap: () => open(m['code'] as String),
                   onLongPress: () => _options(m),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-                    child: Row(children: [
+                    padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+                    // The full name on up to two lines, what and when under it, then clear labelled actions.
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: live ? p.success : (when != null ? p.brandSoft : p.surface2),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Icon(
+                          live ? LucideIcons.video : (when != null ? LucideIcons.calendarClock : LucideIcons.link),
+                          size: 20,
+                          color: live ? const Color(0xFF04150C) : (when != null ? p.brand : p.muted),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                          Text(_title(m), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: p.text)),
+                          Text(_title(m), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, height: 1.25, color: p.text)),
                           const SizedBox(height: 3),
-                          Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: live ? p.success : p.subtle, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                          if ((m['title'] as String?)?.isNotEmpty == true) ...[
+                            const SizedBox(height: 2),
+                            Text(m['code'] as String, maxLines: 1, style: TextStyle(color: p.subtle, fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 0.3)),
+                          ],
+                          const SizedBox(height: 10),
+                          Wrap(spacing: 8, runSpacing: 8, children: [
+                            if (live) pill(t('যোগ দিন', 'Join'), () => open(m['code'] as String), color: p.success, text: const Color(0xFF04150C)),
+                            labelled(LucideIcons.link, t('লিংক কপি', 'Copy link'), () {
+                              Clipboard.setData(ClipboardData(text: '${Config.origin}/meet/${m['code']}'));
+                              showMessage(context, t('লিংক কপি হয়েছে', 'Link copied'));
+                            }),
+                            if (mine) labelled(LucideIcons.userPlus, t('আমন্ত্রণ', 'Invite'), () => invite(m['code'] as String)),
+                          ]),
                         ]),
                       ),
-                      const SizedBox(width: 8),
-                      if (live)
-                        pill(t('যোগ দিন', 'Join'), () => open(m['code'] as String), color: p.success, text: const Color(0xFF04150C))
-                      else ...[
-                        iconAction(LucideIcons.link, t('লিংক কপি', 'Copy link'), () {
-                          Clipboard.setData(ClipboardData(text: '${Config.origin}/meet/${m['code']}'));
-                          showMessage(context, t('লিংক কপি হয়েছে', 'Link copied'));
-                        }),
-                        if (mine) ...[const SizedBox(width: 6), iconAction(LucideIcons.userPlus, t('আমন্ত্রণ', 'Invite'), () => invite(m['code'] as String))],
-                      ],
-                      const SizedBox(width: 6),
                       iconAction(LucideIcons.ellipsisVertical, t('আরও', 'More'), () => _options(m)),
                     ]),
                   ),
@@ -1009,7 +1043,13 @@ class _LobbyState extends State<_Lobby> {
               ]),
             ),
           ),
-          if (m.error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(m.error!, textAlign: TextAlign.center, style: TextStyle(color: context.palette.danger))),
+          if (m.error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(
+                switch (m.error) {
+                  'network' => t('সংযোগ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।', 'Couldn’t connect. Check your internet and try again.'),
+                  'failed' => t('মিটিংয়ে ঢোকা যায়নি। আবার চেষ্টা করুন।', 'Couldn’t join the meeting. Please try again.'),
+                  _ => m.error!,
+                },
+                textAlign: TextAlign.center, style: TextStyle(color: context.palette.danger))),
           const SizedBox(height: 16),
           GradientButton(
             label: t('এখনই যোগ দিন', 'Join now'),
@@ -1074,17 +1114,21 @@ class _InRoomState extends State<_InRoom> {
   bool _handUp(Meeting m, Participant person) =>
       m.participants.any((p) => p['userId'] == person.identity && p['admission'] == 'admitted' && p['handRaisedAt'] != null);
 
-  /// Google Meet's options for one person: pin for me, and for hosts mute, camera off, lower hand,
-  /// co-host and remove.
-  Future<void> _personOptions(Meeting m, Chat chat, Participant person, String Function(String, String) t) async {
+  /// One person's options as a card, like Google Meet: who they are (photo, name, role, mic,
+  /// camera, hand) and what you can do, as big tiles. Everyone can pin; hosts also manage.
+  Future<void> _personOptions(Meeting m, Chat chat, String identity, String Function(String, String) t) async {
     HapticFeedback.selectionClick();
-    final p = context.palette;
-    final me = person is LocalParticipant;
-    final record = m.participants.where((x) => x['userId'] == person.identity && x['admission'] == 'admitted').firstOrNull;
+    final room = m.room;
+    final Participant? person = room == null ? null : (room.localParticipant?.identity == identity ? room.localParticipant : room.remoteParticipants.values.where((r) => r.identity == identity).firstOrNull);
+    final me = identity == chat.me;
+    final record = m.participants.where((x) => x['userId'] == identity && x['admission'] == 'admitted').firstOrNull;
     final role = record?['role'] as String?;
-    final host = m.isHost && !me && record != null;
+    final host = m.isHost && !me && record != null && role != 'host';
     final owner = m.meeting?['myRole'] == 'host';
-    final isPinned = pinned == person.identity;
+    final isPinned = pinned == identity;
+    final micOn = person?.isMicrophoneEnabled() ?? false;
+    final camOn = person?.isCameraEnabled() ?? false;
+    final name = me ? t('আপনি', 'You') : chat.nameOf(identity);
     Future<void> run(Future<void> Function() action) async {
       try {
         await action();
@@ -1093,63 +1137,207 @@ class _InRoomState extends State<_InRoom> {
       }
     }
 
-    Widget option(IconData icon, String label, VoidCallback onTap, {bool danger = false}) => ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-          leading: Icon(icon, color: danger ? p.danger : p.muted),
-          title: Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: danger ? p.danger : p.text)),
-          onTap: onTap,
-        );
-
     await showModalBottomSheet<void>(
       context: context,
-      builder: (sheet) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-            leading: Avatar(name: _avatarName(person, chat), url: _avatarUrl(person, chat), size: 44),
-            title: Text(_name(person, chat, t), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(sheet).textTheme.titleMedium),
-            subtitle: role == 'host' || role == 'cohost' ? Text(role == 'host' ? t('হোস্ট', 'Host') : t('কো-হোস্ট', 'Co-host')) : null,
+      isScrollControlled: true,
+      builder: (sheet) {
+        final p = sheet.palette;
+        Widget chip(IconData? icon, String label, Color bg, Color fg) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 4)],
+                Text(label, style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 12)),
+              ]),
+            );
+        Widget tile(IconData icon, String label, Color tone, VoidCallback onTap) => Material(
+              color: p.surface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: p.border)),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  Navigator.pop(sheet);
+                  onTap();
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(color: tone.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
+                      child: Icon(icon, size: 20, color: tone),
+                    ),
+                    Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, height: 1.2, color: p.text)),
+                  ]),
+                ),
+              ),
+            );
+        final tiles = [
+          tile(isPinned ? LucideIcons.pinOff : LucideIcons.pin, isPinned ? t('পিন সরান', 'Unpin') : t('আমার জন্য পিন করুন', 'Pin for me'), const Color(0xFF0EA5E9),
+              () => setState(() => pinned = isPinned ? null : identity)),
+          if (host && micOn) tile(LucideIcons.micOff, t('মিউট করুন', 'Mute'), const Color(0xFFF59E0B), () => run(() => m.manage(record['id'] as String, 'mute'))),
+          if (host && camOn) tile(LucideIcons.videoOff, t('ক্যামেরা বন্ধ করুন', 'Turn off camera'), const Color(0xFF8B5CF6), () => run(() => m.manage(record['id'] as String, 'stop-video'))),
+          if (host && record['handRaisedAt'] != null) tile(LucideIcons.hand, t('হাত নামান', 'Lower hand'), const Color(0xFFF97316), () => run(() => m.manage(record['id'] as String, 'lower-hand'))),
+          if (host && owner)
+            tile(LucideIcons.shieldCheck, role == 'cohost' ? t('কো-হোস্ট থেকে সরান', 'Remove co-host') : t('কো-হোস্ট বানান', 'Make co-host'), const Color(0xFF10B981),
+                () => run(() => m.setCohost(identity, role != 'cohost'))),
+        ];
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(22)),
+                child: Row(children: [
+                  Avatar(
+                    name: me ? (chat.session.user?['displayName'] as String? ?? '') : chat.nameOf(identity),
+                    url: me ? (chat.session.user?['avatarUrl'] as String?) : chat.profiles[identity]?.avatarUrl,
+                    size: 58,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: p.text)),
+                      const SizedBox(height: 6),
+                      Wrap(spacing: 6, runSpacing: 6, children: [
+                        if (role == 'host' || role == 'cohost') chip(null, role == 'host' ? t('হোস্ট', 'Host') : t('কো-হোস্ট', 'Co-host'), p.brandSoft, p.brand),
+                        chip(micOn ? LucideIcons.mic : LucideIcons.micOff, t('মাইক', 'Mic'), micOn ? p.success.withValues(alpha: 0.14) : p.surface3, micOn ? p.success : p.muted),
+                        chip(camOn ? LucideIcons.video : LucideIcons.videoOff, t('ক্যামেরা', 'Camera'), camOn ? p.success.withValues(alpha: 0.14) : p.surface3, camOn ? p.success : p.muted),
+                        if (record?['handRaisedAt'] != null) chip(null, '✋', const Color(0x26F59E0B), const Color(0xFFD97706)),
+                      ]),
+                    ]),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 12),
+              GridView.count(
+                crossAxisCount: 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.55,
+                children: tiles,
+              ),
+              if (host) ...[
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.danger.withValues(alpha: 0.12),
+                    foregroundColor: p.danger,
+                    minimumSize: const Size.fromHeight(50),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    textStyle: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  icon: const Icon(LucideIcons.userMinus, size: 19),
+                  label: Text(t('মিটিং থেকে সরান', 'Remove from meeting')),
+                  onPressed: () {
+                    Navigator.pop(sheet);
+                    run(() => m.manage(record['id'] as String, 'remove'));
+                  },
+                ),
+              ],
+            ]),
           ),
-          const Divider(),
-          option(isPinned ? LucideIcons.pinOff : LucideIcons.pin, isPinned ? t('পিন সরান', 'Unpin') : t('আমার জন্য পিন করুন', 'Pin for me'), () {
-            Navigator.pop(sheet);
-            setState(() => pinned = isPinned ? null : person.identity);
-          }),
-          if (host) ...[
-            if (person.isMicrophoneEnabled())
-              option(LucideIcons.micOff, t('মিউট করুন', 'Mute'), () {
-                Navigator.pop(sheet);
-                run(() => m.manage(record['id'] as String, 'mute'));
-              }),
-            if (person.isCameraEnabled())
-              option(LucideIcons.videoOff, t('ক্যামেরা বন্ধ করুন', 'Turn off camera'), () {
-                Navigator.pop(sheet);
-                run(() => m.manage(record['id'] as String, 'stop-video'));
-              }),
-            if (record['handRaisedAt'] != null)
-              option(LucideIcons.hand, t('হাত নামান', 'Lower hand'), () {
-                Navigator.pop(sheet);
-                run(() => m.manage(record['id'] as String, 'lower-hand'));
-              }),
-            if (owner && role != 'host')
-              option(LucideIcons.shieldCheck, role == 'cohost' ? t('কো-হোস্ট থেকে সরান', 'Remove co-host') : t('কো-হোস্ট বানান', 'Make co-host'), () {
-                Navigator.pop(sheet);
-                run(() => m.setCohost(person.identity, role != 'cohost'));
-              }),
-            if (role != 'host')
-              option(LucideIcons.userMinus, t('মিটিং থেকে সরান', 'Remove from meeting'), () {
-                Navigator.pop(sheet);
-                run(() => m.manage(record['id'] as String, 'remove'));
-              }, danger: true),
-          ],
-          const SizedBox(height: 8),
-        ]),
+        );
+      },
+    );
+  }
+
+  /// Everyone in equal tiles, as big as the screen allows. Tiles may be anywhere from 16:9 to 3:4,
+  /// so on a phone held upright cameras fill the space instead of thin, cropped strips.
+  Widget _grid(Meeting m, Chat chat, List<Participant> people, String Function(String, String) t, {EdgeInsets padding = const EdgeInsets.all(8)}) =>
+      LayoutBuilder(builder: (context, box) {
+        const gap = 8.0;
+        final width = box.maxWidth - padding.horizontal;
+        final height = box.maxHeight - padding.vertical;
+        final count = people.isEmpty ? 1 : people.length;
+        var best = (w: 0.0, h: 0.0);
+        for (var columns = 1; columns <= count; columns++) {
+          final rows = (count / columns).ceil();
+          final cellW = (width - gap * (columns - 1)) / columns;
+          final cellH = (height - gap * (rows - 1)) / rows;
+          if (cellW <= 0 || cellH <= 0) continue;
+          final ratio = (cellW / cellH).clamp(3 / 4, 16 / 9);
+          final w = cellW < cellH * ratio ? cellW : cellH * ratio;
+          final h = w / ratio;
+          if (w * h > best.w * best.h) best = (w: w, h: h);
+        }
+        // Very many people: keep tiles usable and let the grid scroll.
+        final w = best.w < 120 ? (width < 120 ? width : 120.0) : best.w;
+        final h = best.w < 120 ? w * 4 / 3 : best.h;
+        return SingleChildScrollView(
+          padding: padding,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: height),
+            child: Center(
+              child: Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                alignment: WrapAlignment.center,
+                children: [for (final p in people) SizedBox(width: w, height: h, child: _tile(m, chat, p, t, compact: w < 220))],
+              ),
+            ),
+          ),
+        );
+      });
+
+  /// Your own picture in a corner you can drag, like Meet and WhatsApp.
+  Widget _selfCorner(Meeting m, Chat chat, Participant local, String Function(String, String) t, BoxConstraints box) {
+    const w = 104.0, h = 148.0;
+    final maxX = box.maxWidth - w - 14;
+    final maxY = box.maxHeight - h - 14;
+    final pos = selfOffset ?? Offset(maxX, maxY);
+    final visible = Offset(pos.dx.clamp(14.0, maxX < 14 ? 14.0 : maxX), pos.dy.clamp(14.0, maxY < 14 ? 14.0 : maxY));
+    return Positioned(
+      left: visible.dx,
+      top: visible.dy,
+      width: w,
+      height: h,
+      child: GestureDetector(
+        onPanUpdate: (event) => setState(() => selfOffset = visible + event.delta),
+        child: Material(elevation: 8, borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, child: _tile(m, chat, local, t, compact: true)),
       ),
     );
   }
 
+  /// The shared screen on its own, turned sideways to fill the phone. Pinch to zoom; Back returns.
+  Future<void> _fullScreen(BuildContext context, TrackPublication screen) async {
+    await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    if (!context.mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (page) => Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(children: [
+          Positioned.fill(child: SharedScreenView(publication: screen)),
+          Positioned(
+            top: 12,
+            right: 12,
+            child: SafeArea(
+              child: Material(
+                color: Colors.black54,
+                shape: const CircleBorder(),
+                child: IconButton(
+                  icon: const Icon(LucideIcons.minimize2, color: Colors.white),
+                  onPressed: () => Navigator.pop(page),
+                ),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    ));
+    await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+
   Widget _tile(Meeting m, Chat chat, Participant person, String Function(String, String) t, {bool compact = false}) => GestureDetector(
-        onLongPress: () => _personOptions(m, chat, person, t),
+        onLongPress: () => _personOptions(m, chat, person.identity, t),
+        onDoubleTap: () => setState(() => pinned = pinned == person.identity ? null : person.identity),
         child: _Tile(
           participant: person,
           name: _name(person, chat, t),
@@ -1181,68 +1369,106 @@ class _InRoomState extends State<_InRoom> {
     final waiting = m.waiting;
     final title = (m.meeting?['title'] as String?)?.isNotEmpty == true ? m.meeting!['title'] as String : m.code;
 
+    // Speaker for spotlight and sidebar: whoever is talking, else the first other person.
+    final speaker = room.activeSpeakers.where((p) => p is! LocalParticipant).firstOrNull ?? remotes.firstOrNull ?? local;
+    // "Hide tiles without video" keeps your own tile and anyone pinned.
+    final shown = [
+      for (final p in people)
+        if (!m.hideNoVideo || p is LocalParticipant || p.identity == pinned || p.isCameraEnabled()) p,
+    ].take(m.tiles).toList();
+
     Widget stage;
     if (screen != null) {
-      // Like Google Meet: the shared screen large, everyone's camera or card in a strip beside it
-      // (along the bottom in portrait, down the side in landscape). Long-press a card to pin that person.
+      // Like Google Meet: the shared screen at its own shape, the cameras filling the rest.
+      // On a phone held upright that is the screen on top and the people below; tap it for full screen.
+      final dims = screen.dimensions;
+      final ratio = dims != null && dims.width > 0 && dims.height > 0 ? dims.width / dims.height : 16 / 9;
       stage = LayoutBuilder(builder: (context, box) {
         final landscape = box.maxWidth > box.maxHeight;
-        final strip = ListView.separated(
-          scrollDirection: landscape ? Axis.vertical : Axis.horizontal,
-          padding: EdgeInsets.zero,
-          itemCount: people.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 8, height: 8),
-          itemBuilder: (context, i) => SizedBox(
-            width: landscape ? null : 132,
-            height: landscape ? 96 : null,
-            child: ClipRRect(borderRadius: BorderRadius.circular(14), child: _tile(m, chat, people[i], t, compact: true)),
-          ),
-        );
-        final shared = ClipRRect(borderRadius: BorderRadius.circular(16), child: ColoredBox(color: Colors.black, child: SharedScreenView(publication: screen)));
-        return Padding(
-          padding: const EdgeInsets.all(8),
-          child: landscape
-              ? Row(children: [Expanded(child: shared), const SizedBox(width: 8), SizedBox(width: 168, child: strip)])
-              : Column(children: [Expanded(child: shared), const SizedBox(height: 8), SizedBox(height: 96, child: strip)]),
-        );
-      });
-    } else if (focus != null) {
-      stage = Padding(padding: const EdgeInsets.all(8), child: _tile(m, chat, focus, t));
-    } else if (remotes.length == 1 && local != null) {
-      // Two people, like Meet and WhatsApp on a phone: the other person fills the screen, you float in a corner.
-      stage = LayoutBuilder(builder: (context, box) {
-        const w = 110.0, h = 160.0;
-        final maxX = box.maxWidth - w - 12;
-        final maxY = box.maxHeight - h - 12;
-        final pos = selfOffset ?? Offset(maxX, maxY);
-        final visible = Offset(pos.dx.clamp(12.0, maxX), pos.dy.clamp(12.0, maxY));
-        return Stack(children: [
-          Positioned.fill(child: Padding(padding: const EdgeInsets.all(8), child: _tile(m, chat, remotes.first, t))),
-          Positioned(
-            left: visible.dx,
-            top: visible.dy,
-            width: w,
-            height: h,
-            child: GestureDetector(
-              onPanUpdate: (event) => setState(() => selfOffset = visible + event.delta),
-              child: Material(elevation: 8, borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, child: _tile(m, chat, local, t, compact: true)),
+        final shared = GestureDetector(
+          onTap: () => _fullScreen(context, screen),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: ColoredBox(
+              color: Colors.black,
+              child: Stack(fit: StackFit.expand, children: [
+                SharedScreenView(publication: screen),
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: Material(
+                    color: Colors.black54,
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      tooltip: t('পুরো স্ক্রিন', 'Full screen'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(LucideIcons.maximize2, color: Colors.white, size: 18),
+                      onPressed: () => _fullScreen(context, screen),
+                    ),
+                  ),
+                ),
+              ]),
             ),
           ),
-        ]);
-      });
-    } else {
-      final columns = people.length <= 2 ? 1 : (people.length <= 6 ? 2 : 3);
-      final rows = (people.length / columns).ceil().clamp(1, 4);
-      stage = LayoutBuilder(
-        builder: (context, box) => GridView.count(
-          crossAxisCount: columns,
+        );
+        if (landscape) {
+          final strip = ListView.separated(
+            padding: EdgeInsets.zero,
+            itemCount: shown.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, i) => SizedBox(height: 110, child: _tile(m, chat, shown[i], t, compact: true)),
+          );
+          return Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(children: [Expanded(child: shared), const SizedBox(width: 8), SizedBox(width: 180, child: strip)]),
+          );
+        }
+        final screenHeight = (box.maxWidth - 16) / ratio;
+        return Padding(
           padding: const EdgeInsets.all(8),
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          childAspectRatio: ((box.maxWidth - 16 - 8 * (columns - 1)) / columns) / ((box.maxHeight - 16 - 8 * (rows - 1)) / rows),
-          children: [for (final person in people) _tile(m, chat, person, t, compact: people.length > 4)],
-        ),
-      );
+          child: Column(children: [
+            SizedBox(height: screenHeight.clamp(120.0, box.maxHeight * 0.6), width: double.infinity, child: shared),
+            const SizedBox(height: 8),
+            Expanded(child: _grid(m, chat, shown, t, padding: EdgeInsets.zero)),
+          ]),
+        );
+      });
+    } else if (focus != null || m.layout == 'spotlight' || (m.layout == 'sidebar' && people.length > 1)) {
+      final main = focus ?? speaker!;
+      final others = shown.where((p) => p != main).toList();
+      stage = LayoutBuilder(builder: (context, box) {
+        final landscape = box.maxWidth > box.maxHeight;
+        final big = Padding(padding: const EdgeInsets.all(8), child: _tile(m, chat, main, t));
+        if (m.layout != 'sidebar' || others.isEmpty) {
+          // Spotlight or a pinned person: them large, yourself in a corner you can drag.
+          return Stack(children: [
+            Positioned.fill(child: big),
+            if (main is! LocalParticipant && local != null) _selfCorner(m, chat, local, t, box),
+          ]);
+        }
+        final strip = ListView.separated(
+          scrollDirection: landscape ? Axis.vertical : Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+          itemCount: others.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8, height: 8),
+          itemBuilder: (context, i) => SizedBox(
+            width: landscape ? null : 112,
+            height: landscape ? 100 : null,
+            child: _tile(m, chat, others[i], t, compact: true),
+          ),
+        );
+        return landscape
+            ? Row(children: [Expanded(child: big), SizedBox(width: 170, child: Padding(padding: const EdgeInsets.only(top: 8), child: strip))])
+            : Column(children: [Expanded(child: big), SizedBox(height: 150, child: strip)]);
+      });
+    } else if (m.layout == 'auto' && remotes.length == 1 && local != null && !m.hideNoVideo) {
+      // Two people, like Meet and WhatsApp on a phone: the other person fills the screen, you float in a corner.
+      stage = LayoutBuilder(builder: (context, box) => Stack(children: [
+            Positioned.fill(child: Padding(padding: const EdgeInsets.all(8), child: _tile(m, chat, remotes.first, t))),
+            _selfCorner(m, chat, local, t, box),
+          ]));
+    } else {
+      stage = _grid(m, chat, shown, t);
     }
 
     return SafeArea(
@@ -1423,6 +1649,90 @@ class _InRoomState extends State<_InRoom> {
     }
   }
 
+  /// Google Meet's "Adjust view": four layouts with a small picture of each, how many tiles, and
+  /// whether to hide people without video. Remembered on this phone.
+  void _layoutSheet(BuildContext context, Meeting m) {
+    final t = context.read<Prefs>().t;
+    final prefs = context.read<Prefs>();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => ChangeNotifierProvider.value(
+        value: m,
+        child: Consumer<Meeting>(builder: (sheet, m, _) {
+          final p = sheet.palette;
+          final options = [
+            ('auto', t('অটো', 'Auto'), t('আপনার জন্য সবচেয়ে ভালো ভিউ', 'Picks the best view for you')),
+            ('tiled', t('টাইল', 'Tiled'), t('সবাই সমান টাইলে', 'Everyone in equal tiles')),
+            ('spotlight', t('স্পটলাইট', 'Spotlight'), t('শুধু যিনি কথা বলছেন বা পিন করা', 'Only the speaker or pinned person')),
+            ('sidebar', t('সাইডবার', 'Sidebar'), t('বক্তা বড়, বাকিরা পাশে', 'Speaker large, others beside')),
+          ];
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                Text(t('ভিউ বদলান', 'Adjust view'), style: Theme.of(sheet).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 14),
+                GridView.count(
+                  crossAxisCount: 2,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 0.98,
+                  children: [
+                    for (final (id, name, note) in options)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          m.setView(layout: id);
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(18),
+                            color: m.layout == id ? p.brandSoft : null,
+                            border: Border.all(color: m.layout == id ? p.brand : p.border, width: 2),
+                          ),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            AspectRatio(aspectRatio: 16 / 9, child: _LayoutPicture(layout: id)),
+                            const SizedBox(height: 8),
+                            Row(children: [
+                              Expanded(child: Text(name, style: const TextStyle(fontWeight: FontWeight.w800))),
+                              if (m.layout == id) Icon(LucideIcons.check, size: 18, color: p.brand),
+                            ]),
+                            const SizedBox(height: 2),
+                            Text(note, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.subtle, fontWeight: FontWeight.w600)),
+                          ]),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Row(children: [
+                  Expanded(child: Text(t('টাইল', 'Tiles'), style: const TextStyle(fontWeight: FontWeight.w800))),
+                  Text(digits('${m.tiles}', prefs), style: TextStyle(fontWeight: FontWeight.w800, color: p.brand)),
+                ]),
+                Text(t('একসাথে সর্বোচ্চ কতজন দেখাবে', 'Most people shown at once'), style: TextStyle(fontSize: 12, color: p.subtle, fontWeight: FontWeight.w600)),
+                Slider(value: m.tiles.toDouble(), min: 2, max: 49, divisions: 47, onChanged: (v) => m.setView(tiles: v.round())),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(t('ভিডিও ছাড়া টাইল লুকান', 'Hide tiles without video'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  value: m.hideNoVideo,
+                  onChanged: (v) => m.setView(hideNoVideo: v),
+                ),
+                const SizedBox(height: 6),
+                FilledButton(onPressed: () => Navigator.pop(sheet), child: Text(t('হয়ে গেছে', 'Done'))),
+              ]),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
   void _more(BuildContext context, Meeting m) {
     final t = context.read<Prefs>().t;
     final prefs = context.read<Prefs>();
@@ -1444,6 +1754,23 @@ class _InRoomState extends State<_InRoom> {
             ]),
           ),
           const Divider(height: 1),
+          ListTile(
+            leading: Icon(m.screenOn ? LucideIcons.monitorX : LucideIcons.monitorUp, color: m.screenOn ? context.palette.danger : null),
+            title: Text(m.screenOn ? t('স্ক্রিন দেখানো বন্ধ করুন', 'Stop sharing screen') : t('স্ক্রিন শেয়ার করুন', 'Share screen')),
+            onTap: () async {
+              Navigator.pop(sheet);
+              final error = await m.toggleScreen();
+              if (error != null && context.mounted) showMessage(context, t('স্ক্রিন শেয়ার শুরু করা যায়নি', 'Couldn’t start screen sharing'), error: true);
+            },
+          ),
+          ListTile(
+            leading: const Icon(LucideIcons.layoutGrid),
+            title: Text(t('লেআউট বদলান', 'Change layout')),
+            onTap: () {
+              Navigator.pop(sheet);
+              _layoutSheet(context, m);
+            },
+          ),
           ListTile(
             leading: Badge(
               isLabelVisible: m.isHost && m.waiting.isNotEmpty,
@@ -1599,21 +1926,14 @@ class _InRoomState extends State<_InRoom> {
                       subtitle: x['role'] == 'host' || x['role'] == 'cohost' ? Text(x['role'] == 'host' ? t('হোস্ট', 'Host') : t('কো-হোস্ট', 'Co-host')) : null,
                       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                         if (x['handRaisedAt'] != null) const Text('✋', style: TextStyle(fontSize: 20)),
-                        if (m.isHost && x['userId'] != chat.me)
-                          PopupMenuButton<String>(
-                            icon: const Icon(LucideIcons.ellipsisVertical),
-                            onSelected: (action) => run(() => action == 'cohost'
-                                ? m.setCohost(x['userId'] as String, x['role'] != 'cohost')
-                                : m.manage(x['id'] as String, action)),
-                            itemBuilder: (_) => [
-                              PopupMenuItem(value: 'mute', child: Text(t('মিউট করুন', 'Mute'))),
-                              PopupMenuItem(value: 'stop-video', child: Text(t('ক্যামেরা বন্ধ করুন', 'Turn off camera'))),
-                              if (x['handRaisedAt'] != null) PopupMenuItem(value: 'lower-hand', child: Text(t('হাত নামান', 'Lower hand'))),
-                              if (m.meeting?['myRole'] == 'host' && x['role'] != 'host')
-                                PopupMenuItem(value: 'cohost', child: Text(x['role'] == 'cohost' ? t('কো-হোস্ট থেকে সরান', 'Remove co-host') : t('কো-হোস্ট বানান', 'Make co-host'))),
-                              if (x['role'] != 'host') PopupMenuItem(value: 'remove', child: Text(t('মিটিং থেকে সরান', 'Remove from meeting'), style: TextStyle(color: p.danger))),
-                            ],
-                          ),
+                        IconButton(
+                          tooltip: t('আরও', 'More'),
+                          icon: const Icon(LucideIcons.ellipsisVertical),
+                          onPressed: () {
+                            Navigator.pop(context);
+                            _personOptions(m, chat, x['userId'] as String, t);
+                          },
+                        ),
                       ]),
                     ),
                 ]),
@@ -1825,5 +2145,40 @@ class _Control extends StatelessWidget {
     );
     final badged = Badge(isLabelVisible: badge > 0, label: Text('$badge'), child: button);
     return tooltip == null ? badged : Tooltip(message: tooltip!, child: badged);
+  }
+}
+
+
+/// A small drawing of a layout, like the pictures in Google Meet's "Adjust view".
+class _LayoutPicture extends StatelessWidget {
+  const _LayoutPicture({required this.layout});
+  final String layout;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    Widget cell([double opacity = 1]) => Expanded(
+          child: Container(margin: const EdgeInsets.all(1.5), decoration: BoxDecoration(color: p.subtle.withValues(alpha: 0.75 * opacity), borderRadius: BorderRadius.circular(3))),
+        );
+    final body = switch (layout) {
+      'tiled' => Column(children: [
+          Expanded(child: Row(children: [cell(), cell(), cell()])),
+          Expanded(child: Row(children: [cell(), cell(), cell()])),
+        ]),
+      'spotlight' => Row(children: [cell()]),
+      'sidebar' => Row(children: [
+          Expanded(flex: 3, child: Column(children: [cell()])),
+          Expanded(child: Column(children: [cell(), cell(), cell()])),
+        ]),
+      _ => Row(children: [
+          Expanded(flex: 2, child: Column(children: [cell()])),
+          Expanded(child: Column(children: [cell(), cell(0.5)])),
+        ]),
+    };
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(10)),
+      child: body,
+    );
   }
 }

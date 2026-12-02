@@ -128,18 +128,22 @@ export function Gallery({ people, render }: { people: Participant[]; render: (p:
   const count = people.length;
   const width = Math.max(0, size.width - pad * 2);
   const height = Math.max(0, size.height - pad * 2);
-  // Try every column count; keep the one that gives the largest 16:9 tile that fits.
-  let best = { tileWidth: 0, columns: 1 };
+  // Try every column count and keep the one with the biggest tiles. Tiles may be anywhere from
+  // 16:9 to 3:4, so on a phone held upright people fill the screen instead of thin strips.
+  let best = { tileWidth: 0, tileHeight: 0 };
   for (let columns = 1; columns <= count; columns++) {
     const rows = Math.ceil(count / columns);
-    const byWidth = (width - gap * (columns - 1)) / columns;
-    const byHeight = ((height - gap * (rows - 1)) / rows) * (16 / 9);
-    const tileWidth = Math.min(byWidth, byHeight);
-    if (tileWidth > best.tileWidth) best = { tileWidth, columns };
+    const cellWidth = (width - gap * (columns - 1)) / columns;
+    const cellHeight = (height - gap * (rows - 1)) / rows;
+    if (cellWidth <= 0 || cellHeight <= 0) continue;
+    const ratio = Math.min(16 / 9, Math.max(3 / 4, cellWidth / cellHeight));
+    const tileWidth = Math.min(cellWidth, cellHeight * ratio);
+    const tileHeight = tileWidth / ratio;
+    if (tileWidth * tileHeight > best.tileWidth * best.tileHeight) best = { tileWidth, tileHeight };
   }
   // Very many people on a small screen: keep tiles usable and let the stage scroll.
-  const tileWidth = Math.max(best.tileWidth, Math.min(width, 160));
-  const tileHeight = (tileWidth * 9) / 16;
+  const tileWidth = Math.max(best.tileWidth, Math.min(width, 140));
+  const tileHeight = best.tileWidth ? (tileWidth * best.tileHeight) / best.tileWidth : (tileWidth * 9) / 16;
   return (
     <div ref={box} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
       <div className="flex min-h-full flex-wrap content-center items-center justify-center" style={{ gap, padding: pad }}>

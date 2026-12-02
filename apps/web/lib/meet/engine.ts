@@ -63,6 +63,9 @@ interface MeetState {
   myBreakoutId: string | null;
   panel: Panel;
   layout: Layout;
+  /** Most tiles shown at once in the grid (Google Meet's slider). */
+  tiles: number;
+  hideNoVideo: boolean;
   pinned: string | null;
   micOn: boolean;
   camOn: boolean;
@@ -91,6 +94,8 @@ const initial: Omit<MeetState, 'code'> = {
   myBreakoutId: null,
   panel: null,
   layout: 'auto',
+  tiles: 16,
+  hideNoVideo: false,
   pinned: null,
   micOn: true,
   camOn: true,
@@ -361,7 +366,29 @@ export const broadcastToBreakouts = (text: string) => api(path('/breakouts/broad
 export const startRecording = (kind: 'recording' | 'stream', rtmpUrl?: string) => api(path('/recording'), { method: 'POST', body: { kind, ...(rtmpUrl ? { rtmpUrl } : {}) } }).then(refreshMeeting);
 export const stopRecording = (kind: 'recording' | 'stream') => api(path(`/recording/${kind}`), { method: 'DELETE' }).then(refreshMeeting);
 export const setPanel = (panel: Panel) => set((s) => ({ panel: s.panel === panel ? null : panel, unreadChat: panel === 'chat' ? 0 : s.unreadChat }));
-export const setLayout = (layout: Layout) => set({ layout });
+type ViewPrefs = { layout: Layout; tiles: number; hideNoVideo: boolean };
+const VIEW_KEY = 'talkie.meet.view';
+const saveView = () => {
+  const { layout, tiles, hideNoVideo } = get();
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify({ layout, tiles, hideNoVideo } satisfies ViewPrefs));
+  } catch {}
+};
+/** The view the person picked last time on this device. */
+export const loadView = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? 'null') as Partial<ViewPrefs> | null;
+    if (!saved) return;
+    set({
+      layout: (['auto', 'tiled', 'spotlight', 'sidebar'] as const).includes(saved.layout as Layout) ? (saved.layout as Layout) : 'auto',
+      tiles: typeof saved.tiles === 'number' ? Math.min(49, Math.max(2, saved.tiles)) : 16,
+      hideNoVideo: !!saved.hideNoVideo,
+    });
+  } catch {}
+};
+export const setLayout = (layout: Layout) => (set({ layout }), saveView());
+export const setTiles = (tiles: number) => (set({ tiles }), saveView());
+export const setHideNoVideo = (hideNoVideo: boolean) => (set({ hideNoVideo }), saveView());
 export const setPinned = (identity: string | null) => set((s) => ({ pinned: s.pinned === identity ? null : identity }));
 
 export async function leave() {
