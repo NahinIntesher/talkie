@@ -43,7 +43,7 @@ bus.subscribe('meet-call-revocations', ['device.revoked'], async (event) => {
   const { deviceId } = event.payload as { deviceId: string };
   await calls.revokeDevice(deviceId);
 });
-registerMeetingRoutes(service.app, ctx, { callRoomFinished: calls.roomFinished });
+const meetings = registerMeetingRoutes(service.app, ctx, { callRoomFinished: calls.roomFinished });
 registerAdminRoutes(service.app, ctx);
 
 /** Lets clients know whether calls can be placed on this server. */
@@ -56,9 +56,14 @@ const sweep = setInterval(() => {
   calls.sweep().catch((error) => service.log.error({ err: error }, 'call sweep failed'));
 }, 5_000);
 sweep.unref();
+const meetingSweep = setInterval(() => {
+  meetings.sweepSessions().catch((error) => service.log.error({ err: error }, 'meeting sweep failed'));
+}, 60_000);
+meetingSweep.unref();
 
 service.onShutdown(async () => {
   clearInterval(sweep);
+  clearInterval(meetingSweep);
   relay.stop();
   await bus.close();
   await db.close();

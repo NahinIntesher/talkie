@@ -14,6 +14,7 @@ import {
   LayoutGrid,
   LogOut,
   MessageSquare,
+  Minimize2,
   Mic,
   MicOff,
   MonitorUp,
@@ -138,6 +139,13 @@ const copy = {
     copy: 'Copy joining info',
     copied: 'Copied',
     alone: 'You’re the only one here',
+    endAsk: 'End the meeting for everyone?',
+    wantsJoin: '{name} wants to join',
+    manyWantJoin: '{n} people want to join',
+    view: 'View',
+    endBody: 'Everyone in the call will be removed. The link keeps working for next time.',
+    endYes: 'End for everyone',
+    cancel: 'Cancel',
   },
   bn: {
     people: 'অংশগ্রহণকারী',
@@ -226,6 +234,13 @@ const copy = {
     copy: 'যোগদানের তথ্য কপি',
     copied: 'কপি হয়েছে',
     alone: 'এখানে শুধু আপনি আছেন',
+    endAsk: 'সবার জন্য মিটিং শেষ করবেন?',
+    wantsJoin: '{name} যোগ দিতে চান',
+    manyWantJoin: '{n} জন যোগ দিতে চান',
+    view: 'দেখুন',
+    endBody: 'কলে থাকা সবাই বের হয়ে যাবে। লিংকটি পরের বারের জন্য থেকে যাবে।',
+    endYes: 'সবার জন্য শেষ করুন',
+    cancel: 'বাতিল',
   },
 };
 
@@ -239,6 +254,9 @@ export function MeetingRoom() {
   const { room, meeting, panel } = state;
   const stage = useRef<HTMLDivElement>(null);
   const [clock, setClock] = useState(() => new Date());
+  const phone = usePhone();
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const canShare = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
   useEffect(() => {
     const timer = setInterval(() => setClock(new Date()), 15_000);
     return () => clearInterval(timer);
@@ -258,63 +276,89 @@ export function MeetingRoom() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  if (!room || !meeting) return null;
+  if (!room || !meeting)
+    return (
+      <div className="fixed inset-0 grid place-items-center bg-[#0b0c14]">
+        <span className="size-10 animate-spin rounded-full border-4 border-white/20 border-t-white" aria-label="Loading" />
+      </div>
+    );
   const host = meeting.myRole !== 'participant';
   const waiting = state.participants.filter((p) => p.admission === 'waiting').length;
   const hands = new Set(state.participants.filter((p) => p.handRaisedAt).map((p) => p.userId));
-  // Phones keep the bar to the essentials; the rest moves into the More menu.
-  const phone = typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches;
+  const time = new Intl.DateTimeFormat(locale === 'bn' ? 'bn-BD' : 'en-GB', { hour: 'numeric', minute: '2-digit' }).format(clock);
+  const count = room.remoteParticipants.size + 1;
+  const knocking = state.participants.filter((p) => p.admission === 'waiting');
 
   return (
     <div className="fixed inset-0 flex flex-col bg-[#0b0c14] text-white">
-      <Link href="/app/meet" className="absolute top-3 right-3 z-20 rounded-full bg-black/60 px-4 py-2 text-sm font-semibold">{locale === 'bn' ? 'ছোট করুন' : 'Minimize'}</Link>
-      <div className="flex min-h-0 flex-1">
-        <div ref={stage} className="relative flex min-w-0 flex-1 flex-col">
-          {(meeting.recording || state.inBreakout) && (
-            <div className="absolute top-3 left-3 z-20 flex gap-2">
-              {meeting.recording && (
-                <span className="flex items-center gap-1.5 rounded-full bg-red-500/90 px-3 py-1 text-xs font-bold">
-                  <CircleDot className="size-3.5 animate-pulse" aria-hidden />
-                  {meeting.recording.kind === 'recording' ? t.recordingNow : t.streamingNow}
-                </span>
-              )}
-              {state.inBreakout && (
-                <button onClick={() => void meet.returnToMain()} className="rounded-full bg-white/15 px-3 py-1 text-xs font-bold hover:bg-white/25">
-                  {t.returnMain}
-                </button>
-              )}
-            </div>
+      {/* Top: what this meeting is, and the way back to the app. On phones People and Chat live up here. */}
+      <header className="relative z-30 flex shrink-0 items-center gap-1.5 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1 sm:gap-2 sm:px-5 sm:pt-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2 pl-1 text-sm font-semibold">
+          {meeting.recording && (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-red-500/90 px-2.5 py-1 text-xs font-bold">
+              <CircleDot className="size-3.5 animate-pulse" aria-hidden />
+              {meeting.recording.kind === 'recording' ? t.recordingNow : t.streamingNow}
+            </span>
           )}
+          <span className="truncate">{meeting.title || meeting.code}</span>
+          <span className="hidden shrink-0 text-white/55 tabular-nums sm:inline">· {time}</span>
+          {state.inBreakout && (
+            <button onClick={() => void meet.returnToMain()} className="shrink-0 rounded-full bg-white/15 px-3 py-1 text-xs font-bold hover:bg-white/25">
+              {t.returnMain}
+            </button>
+          )}
+        </div>
+        {phone && (
+          <>
+            <PanelButton label={t.people} panel="people" badge={host ? waiting : 0}>
+              <Users className="size-5" />
+            </PanelButton>
+            <PanelButton label={t.chat} panel="chat" badge={state.unreadChat}>
+              <MessageSquare className="size-5" />
+            </PanelButton>
+          </>
+        )}
+        <Link
+          href="/app/meet"
+          aria-label={locale === 'bn' ? 'ছোট করুন' : 'Minimize'}
+          title={locale === 'bn' ? 'ছোট করুন' : 'Minimize'}
+          className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 text-sm font-semibold transition hover:bg-white/20"
+        >
+          <Minimize2 className="size-4" aria-hidden />
+          <span className="hidden sm:inline">{locale === 'bn' ? 'ছোট করুন' : 'Minimize'}</span>
+        </Link>
+      </header>
+
+      <div className="relative flex min-h-0 flex-1">
+        <div ref={stage} className="relative flex min-w-0 flex-1 flex-col">
           <Stage t={t} hands={hands} />
           <Reactions />
         </div>
         <AnimatePresence>{panel && <SidePanel t={t} />}</AnimatePresence>
       </div>
 
-      {/* Bottom bar */}
-      <div className="flex shrink-0 items-center gap-3 px-3 py-3 sm:px-5">
-        <div className="hidden min-w-0 flex-1 items-center gap-3 text-sm font-medium md:flex">
-          <span className="tabular-nums">{new Intl.DateTimeFormat(locale === 'bn' ? 'bn-BD' : 'en-GB', { hour: 'numeric', minute: '2-digit' }).format(clock)}</span>
-          <span className="h-4 w-px bg-white/30" />
-          <span className="truncate">{meeting.title || meeting.code}</span>
-        </div>
-        <div className="flex flex-1 items-center justify-center gap-1.5 sm:gap-2 md:flex-none">
+      {/* Bottom: the call controls in the middle; on wider screens the panels on the right. */}
+      <footer className="relative z-30 flex shrink-0 items-center gap-2 px-2 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
+        {!phone && <div className="hidden min-w-0 flex-1 lg:block" />}
+        <div className="flex min-w-0 flex-1 items-center justify-center gap-2 sm:gap-2.5 lg:flex-none">
           <Round label={t.mic} off={!state.micOn} onClick={() => void meet.toggleMic()}>
             {state.micOn ? <Mic className="size-5" /> : <MicOff className="size-5" />}
           </Round>
           <Round label={t.cam} off={!state.camOn} onClick={() => void meet.toggleCam()}>
             {state.camOn ? <Video className="size-5" /> : <VideoOff className="size-5" />}
           </Round>
-          <span className="hidden sm:contents">
-            <AudioOutputButton room={state.room} className="inline-flex size-12 items-center justify-center rounded-full bg-white/12 transition hover:bg-white/20" />
-          </span>
-          <Round label={state.screenOn ? t.stopPresent : t.present} on={state.screenOn} onClick={() => void meet.toggleScreen()} className="hidden sm:inline-flex">
-            <MonitorUp className="size-5" />
-          </Round>
+          {!phone && <AudioOutputButton room={state.room} className="inline-flex size-12 items-center justify-center rounded-full bg-white/12 transition hover:bg-white/20" />}
+          {!phone && (
+            <Round label={state.screenOn ? t.stopPresent : t.present} on={state.screenOn} onClick={() => void meet.toggleScreen()}>
+              <MonitorUp className="size-5" />
+            </Round>
+          )}
           <ReactionButton t={t} />
-          <Round label={state.handRaised ? t.lower : t.hand} on={state.handRaised} onClick={() => void meet.raiseHand()} className="hidden sm:inline-flex">
-            <Hand className="size-5" />
-          </Round>
+          {!phone && (
+            <Round label={state.handRaised ? t.lower : t.hand} on={state.handRaised} onClick={() => void meet.raiseHand()}>
+              <Hand className="size-5" />
+            </Round>
+          )}
           <Menu
             label={t.more}
             trigger={(props) => (
@@ -324,10 +368,9 @@ export function MeetingRoom() {
             )}
             items={[
               { label: state.handRaised ? t.lower : t.hand, icon: <Hand />, hidden: !phone, onSelect: () => void meet.raiseHand() },
-              { label: t.people, icon: <Users />, hidden: typeof window === 'undefined' || !window.matchMedia('(max-width: 399px)').matches, onSelect: () => meet.setPanel('people') },
+              { label: state.screenOn ? t.stopPresent : t.present, icon: <MonitorUp />, hidden: !phone || !canShare, onSelect: () => void meet.toggleScreen() },
               { label: t.layout, icon: <LayoutGrid />, onSelect: () => meet.setLayout(nextLayout(state.layout)) },
               { label: `${t.blur}${state.blur ? ' ✓' : ''}`, icon: <Sparkles />, onSelect: () => void meet.toggleBlur() },
-              { label: t.present, icon: <MonitorUp />, onSelect: () => void meet.toggleScreen() },
               { label: t.activities, icon: <Shapes />, onSelect: () => meet.setPanel('activities') },
               { label: t.controls, icon: <ShieldCheck />, hidden: !host, onSelect: () => meet.setPanel('controls') },
               { label: t.info, icon: <Info />, onSelect: () => meet.setPanel('info') },
@@ -336,34 +379,73 @@ export function MeetingRoom() {
                 onSelect: () => {
                   const video = Array.from(stage.current?.querySelectorAll('video') ?? []).find(element => element.srcObject && !element.classList.contains('invisible') && element.readyState > 0);
                   if (video) void video.requestPictureInPicture().catch(() => meet.notice(locale === 'bn' ? 'ভিডিওকে ছোট করা যায়নি' : 'Picture-in-picture is unavailable'));
+                  else meet.notice(locale === 'bn' ? 'এখন কোনো ভিডিও চলছে না' : 'No video is playing yet');
                 } },
-              { label: t.endAll, icon: <PhoneOff />, danger: true, hidden: !host, onSelect: () => void meet.endForAll() },
+              { label: t.endAll, icon: <PhoneOff />, danger: true, hidden: !host, onSelect: () => setConfirmEnd(true) },
             ]}
           />
-          <button onClick={() => void meet.leave()} aria-label={t.leave} title={t.leave} className="inline-flex h-11 w-14 items-center sm:h-12 sm:w-16 justify-center rounded-full bg-red-500 transition hover:bg-red-600">
+          <button onClick={() => void meet.leave()} aria-label={t.leave} title={t.leave} className="inline-flex h-11 w-14 shrink-0 items-center justify-center rounded-full bg-red-500 transition hover:bg-red-600 sm:h-12 sm:w-16">
             <PhoneOff className="size-5" />
           </button>
         </div>
-        <div className="flex flex-1 items-center justify-end gap-1">
-          <PanelButton label={t.info} panel="info" className="hidden sm:inline-flex">
-            <Info className="size-5" />
-          </PanelButton>
-          <PanelButton label={t.people} panel="people" badge={host ? waiting : 0} count={room.remoteParticipants.size + 1} className="hidden min-[400px]:inline-flex">
-            <Users className="size-5" />
-          </PanelButton>
-          <PanelButton label={t.chat} panel="chat" badge={state.unreadChat}>
-            <MessageSquare className="size-5" />
-          </PanelButton>
-          <PanelButton label={t.activities} panel="activities" className="hidden sm:inline-flex">
-            <Shapes className="size-5" />
-          </PanelButton>
-          {host && (
-            <PanelButton label={t.controls} panel="controls" className="hidden sm:inline-flex">
-              <ShieldCheck className="size-5" />
+        {!phone && (
+          <div className="flex flex-1 items-center justify-end gap-1">
+            <PanelButton label={t.info} panel="info">
+              <Info className="size-5" />
             </PanelButton>
-          )}
+            <PanelButton label={t.people} panel="people" badge={host ? waiting : 0} count={count}>
+              <Users className="size-5" />
+            </PanelButton>
+            <PanelButton label={t.chat} panel="chat" badge={state.unreadChat}>
+              <MessageSquare className="size-5" />
+            </PanelButton>
+            <PanelButton label={t.activities} panel="activities">
+              <Shapes className="size-5" />
+            </PanelButton>
+            {host && (
+              <PanelButton label={t.controls} panel="controls">
+                <ShieldCheck className="size-5" />
+              </PanelButton>
+            )}
+          </div>
+        )}
+      </footer>
+
+      {/* Someone is asking to join: the host can let them in right here, as in Google Meet. */}
+      <AnimatePresence>
+        {host && knocking.length > 0 && panel !== 'people' && (
+          <motion.div
+            role="alert"
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="fixed top-16 left-1/2 z-[60] flex w-[min(28rem,calc(100vw-1rem))] -translate-x-1/2 items-center gap-3 rounded-2xl bg-white p-3 text-[#0b0c14] shadow-2xl"
+          >
+            <Avatar name={nameOf(chat, knocking[0]!.userId)} src={chat.profiles[knocking[0]!.userId]?.avatarUrl} size={40} />
+            <p className="min-w-0 flex-1 text-sm font-bold">
+              {knocking.length === 1 ? t.wantsJoin.replace('{name}', nameOf(chat, knocking[0]!.userId)) : t.manyWantJoin.replace('{n}', String(knocking.length))}
+            </p>
+            <button onClick={() => meet.setPanel('people')} className="shrink-0 rounded-full px-3 py-2 text-sm font-bold text-[#3730a3] hover:bg-[#eef0ff]">
+              {t.view}
+            </button>
+            {knocking.length === 1 && (
+              <button onClick={() => void meet.hostAction(knocking[0]!.id, 'admit')} className="shrink-0 rounded-full bg-[#3730a3] px-4 py-2 text-sm font-bold text-white hover:bg-[#312e81]">
+                {t.admit}
+              </button>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <Dialog open={confirmEnd} onClose={() => setConfirmEnd(false)} title={t.endAsk}>
+        <div className="space-y-5 px-5 pb-6">
+          <p className="font-semibold text-muted">{t.endBody}</p>
+          <div className="grid grid-cols-2 gap-3">
+            <Button variant="secondary" block onClick={() => setConfirmEnd(false)}>{t.cancel}</Button>
+            <Button block variant="danger" onClick={() => { setConfirmEnd(false); void meet.endForAll(); }}>{t.endYes}</Button>
+          </div>
         </div>
-      </div>
+      </Dialog>
 
       <AnimatePresence>
         {state.notice && (
@@ -376,6 +458,19 @@ export function MeetingRoom() {
       <span className="hidden">{Object.keys(chat.profiles).length}</span>
     </div>
   );
+}
+
+/** Phones (under 640px wide) keep the call bar to five buttons; the rest moves into More and the top bar. */
+function usePhone() {
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 639px)');
+    const update = () => setPhone(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return phone;
 }
 
 const nextLayout = (layout: Layout): Layout => (({ auto: 'tiled', tiled: 'spotlight', spotlight: 'sidebar', sidebar: 'auto' }) as const)[layout];
@@ -409,13 +504,13 @@ function PanelButton({ label, panel, badge = 0, count, className, children }: { 
 function ReactionButton({ t }: { t: T }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="relative hidden sm:block">
+    <div className="relative">
       <Round label={t.react} on={open} onClick={() => setOpen(!open)}>
         <SmilePlus className="size-5" />
       </Round>
       <AnimatePresence>
         {open && (
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="absolute bottom-full left-1/2 z-30 mb-3 flex -translate-x-1/2 gap-1 rounded-full bg-[#1f2133] p-1.5 shadow-2xl">
+          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="fixed bottom-20 left-1/2 z-30 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 gap-0.5 overflow-x-auto rounded-full bg-[#1f2133] p-1.5 shadow-2xl sm:absolute sm:bottom-full sm:mb-3 sm:gap-1">
             {REACTIONS.map((emoji) => (
               <button key={emoji} onClick={() => meet.sendReaction(emoji)} className="inline-flex size-10 items-center justify-center rounded-full text-2xl transition-transform hover:scale-125 hover:bg-white/10" aria-label={emoji}>
                 {emoji}
@@ -485,15 +580,8 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
 
   if (everyone.length === 1 && !presenter)
     return (
-      <div className="relative flex flex-1 items-center justify-center p-4">
-        {tile(everyone[0]!, 'aspect-video w-full max-w-5xl')}
-        <div className="absolute top-6 left-1/2 w-[min(28rem,90%)] -translate-x-1/2 rounded-2xl bg-white p-4 text-[#0b0c14] shadow-2xl">
-          <p className="font-bold">{t.alone}</p>
-          <button onClick={() => void navigator.clipboard.writeText(`${location.origin}/meet/${meeting?.code}`)} className="mt-3 flex w-full items-center gap-2 rounded-xl bg-[#eef0ff] px-3 py-2 text-left text-sm font-semibold text-[#3730a3]">
-            <Copy className="size-4" aria-hidden />
-            <span className="truncate">{`${typeof location === 'undefined' ? '' : location.host}/meet/${meeting?.code}`}</span>
-          </button>
-        </div>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center p-2 sm:p-4">
+        {tile(everyone[0]!, 'size-full max-w-5xl sm:aspect-video sm:size-auto sm:max-h-full sm:w-full')}
       </div>
     );
 
@@ -504,9 +592,16 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
       tile(focus!, 'min-h-0 flex-1')
     );
     const rest = everyone.filter((p) => presenter || p !== focus);
+    const self = room.localParticipant;
     return (
-      <div className="flex min-h-0 flex-1 gap-3 p-3">
+      <div className="relative flex min-h-0 flex-1 gap-3 p-2 sm:p-3">
         {main}
+        {/* Phones have no side strip: keep my own picture in a corner, as Meet and WhatsApp do. */}
+        {focus !== self && (
+          <div className="absolute right-4 bottom-4 z-10 aspect-[3/4] w-24 overflow-hidden rounded-2xl shadow-2xl ring-1 ring-white/15 md:hidden">
+            {tile(self, 'size-full', true)}
+          </div>
+        )}
         {layout !== 'spotlight' && (
           <div className="scrollbar-thin hidden w-64 flex-col gap-3 overflow-y-auto md:flex">
             {rest.slice(0, 12).map((p) => tile(p, 'aspect-video shrink-0', true))}

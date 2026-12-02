@@ -6,7 +6,7 @@ import { motion } from 'motion/react';
 import clsx from 'clsx';
 import { CalendarClock, CalendarPlus, Check, Copy, EyeOff, UserCheck, Keyboard, Link2, Lock, MoreVertical, Pencil, Plus, Trash2, UserPlus, Video, X } from 'lucide-react';
 import type { MeetingInfo } from '@talkie/contracts';
-import { Avatar, Button, TextField } from '@/components/ui/primitives';
+import { Avatar, Button, Switch, TextField } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
 import { api, ApiError } from '@/lib/api';
@@ -36,6 +36,8 @@ const copy = {
     namePlaceholder: 'e.g. Weekly team sync',
     starts: 'Starts',
     ends: 'Ends',
+    anytime: 'No set time',
+    anytimeNote: 'Invited people can join any time',
     access: 'Who can join without asking',
     open: 'Anyone with the link',
     openNote: 'No one waits to be let in',
@@ -81,6 +83,8 @@ const copy = {
     namePlaceholder: 'যেমন: সাপ্তাহিক টিম মিটিং',
     starts: 'শুরু',
     ends: 'শেষ',
+    anytime: 'নির্দিষ্ট সময় নেই',
+    anytimeNote: 'আমন্ত্রিতরা যেকোনো সময় ঢুকতে পারবে',
     access: 'কে অনুমতি ছাড়া ঢুকতে পারবে',
     open: 'লিংক থাকলেই যে কেউ',
     openNote: 'কাউকে অপেক্ষা করতে হবে না',
@@ -508,7 +512,7 @@ export default function MeetPage() {
           <p className="font-semibold text-muted">{t.hideBody}</p>
           <div className="grid grid-cols-2 gap-3">
             <Button variant="secondary" block onClick={() => setHiding(null)}>{t.cancel}</Button>
-            <Button block className="!bg-danger !text-white" onClick={() => hiding && void hideMeeting(hiding)}>{t.yesRemove}</Button>
+            <Button block variant="danger" onClick={() => hiding && void hideMeeting(hiding)}>{t.yesRemove}</Button>
           </div>
         </div>
       </Dialog>
@@ -517,7 +521,7 @@ export default function MeetPage() {
           <p className="font-semibold text-muted">{t.declineBody}</p>
           <div className="grid grid-cols-2 gap-3">
             <Button variant="secondary" block onClick={() => setDeclining(null)}>{t.cancel}</Button>
-            <Button block className="!bg-danger !text-white" onClick={() => { const m = declining; setDeclining(null); if (m) void declineInvitation(m); }}>{t.decline}</Button>
+            <Button block variant="danger" onClick={() => { const m = declining; setDeclining(null); if (m) void declineInvitation(m); }}>{t.decline}</Button>
           </div>
         </div>
       </Dialog>
@@ -527,7 +531,7 @@ export default function MeetPage() {
           <p className="font-semibold text-muted">{t.removeBody}</p>
           <div className="grid grid-cols-2 gap-3">
             <Button variant="secondary" block onClick={() => setRemoving(null)}>{locale === 'bn' ? 'বাতিল' : 'Cancel'}</Button>
-            <Button block className="!bg-danger !text-white" onClick={() => removing && void remove(removing)}>{locale === 'bn' ? 'মুছুন' : 'Delete'}</Button>
+            <Button block variant="danger" onClick={() => removing && void remove(removing)}>{locale === 'bn' ? 'মুছুন' : 'Delete'}</Button>
           </div>
         </div>
       </Dialog>
@@ -550,21 +554,22 @@ function ScheduleDialog({ open, onClose, onCreate, meeting }: { open: boolean; o
   const local = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   const [title, setTitle] = useState('');
   const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
+  const [anytime, setAnytime] = useState(false);
   const [access, setAccess] = useState<'open' | 'trusted' | 'restricted'>('trusted');
   useEffect(() => {
     if (!open) return;
     if (meeting) {
       setTitle(meeting.title);
-      setStart(meeting.scheduledStartAt ? local(new Date(meeting.scheduledStartAt)) : '');
-      setEnd(meeting.scheduledEndAt ? local(new Date(meeting.scheduledEndAt)) : '');
+      setStart(meeting.scheduledStartAt ? local(new Date(meeting.scheduledStartAt)) : local(new Date(Math.ceil(Date.now() / 1_800_000) * 1_800_000)));
+      setAnytime(!meeting.scheduledStartAt);
       setAccess(meeting.access);
       return;
     }
     const next = new Date(Math.ceil(Date.now() / 1_800_000) * 1_800_000);
     setTitle('');
     setStart(local(next));
-    setEnd(local(new Date(next.getTime() + 3_600_000)));
+    setAnytime(false);
+    setAccess('trusted');
   }, [open, meeting]);
   return (
     <Dialog open={open} onClose={onClose} title={meeting ? t.edit : t.schedule}>
@@ -572,14 +577,19 @@ function ScheduleDialog({ open, onClose, onCreate, meeting }: { open: boolean; o
         className="space-y-4 px-5 pb-6"
         onSubmit={(event) => {
           event.preventDefault();
-          onCreate({ title: title.trim(), access, scheduledStartAt: start ? new Date(start).toISOString() : null, scheduledEndAt: end ? new Date(end).toISOString() : null });
+          // No end time: a meeting lasts as long as people stay in it.
+          onCreate({ title: title.trim(), access, scheduledStartAt: !anytime && start ? new Date(start).toISOString() : null, scheduledEndAt: null });
         }}
       >
         <TextField label={t.name} placeholder={t.namePlaceholder} value={title} maxLength={160} onChange={(e) => setTitle(e.target.value)} />
-        <div className="grid gap-3 min-[420px]:grid-cols-2">
-          <TextField label={t.starts} type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
-          <TextField label={t.ends} type="datetime-local" value={end} min={start} onChange={(e) => setEnd(e.target.value)} />
+        <div className="flex items-center gap-3 rounded-2xl bg-surface-2 p-3">
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold">{t.anytime}</span>
+            <span className="block text-xs font-semibold text-subtle">{t.anytimeNote}</span>
+          </span>
+          <Switch checked={anytime} onChange={setAnytime} label={t.anytime} />
         </div>
+        {!anytime && <TextField label={t.starts} type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />}
         <AccessPicker value={access} onChange={setAccess} />
         <Button type="submit" block>
           {meeting ? t.save : t.create}

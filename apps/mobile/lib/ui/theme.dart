@@ -85,6 +85,11 @@ ThemeData buildTheme(Brightness brightness, {required bool bangla}) {
   final p = brightness == Brightness.dark ? Palette.dark : Palette.light;
   final primary = GoogleFonts.quicksand().fontFamily!;
   final fallback = [GoogleFonts.balooDa2().fontFamily!];
+  // google_fonts only fetches the weights asked for by name; without this, bold text falls back to the regular file.
+  for (final weight in const [FontWeight.w500, FontWeight.w600, FontWeight.w700, FontWeight.w800]) {
+    GoogleFonts.quicksand(fontWeight: weight);
+    GoogleFonts.balooDa2(fontWeight: weight);
+  }
   final base = ThemeData(brightness: brightness, useMaterial3: true, fontFamily: primary, fontFamilyFallback: fallback);
   final text = base.textTheme.apply(bodyColor: p.text, displayColor: p.text, fontFamily: primary, fontFamilyFallback: fallback);
   return base.copyWith(

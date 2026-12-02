@@ -140,11 +140,9 @@ export default function StatusPage() {
         />
 
         <div className="scrollbar-thin flex-1 overflow-y-auto px-2 pt-2 pb-4">
-          {(loadFailed || status.unavailable > 0) && (
+          {loadFailed && (
             <div className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
-              <span>{loadFailed
-                ? (locale === 'bn' ? 'স্ট্যাটাস লোড হয়নি' : 'Could not load statuses')
-                : (locale === 'bn' ? 'কিছু স্ট্যাটাস এই ডিভাইসে খোলা যায়নি' : 'Some statuses could not open on this device')}</span>
+              <span>{locale === 'bn' ? 'স্ট্যাটাস লোড হয়নি' : 'Could not load statuses'}</span>
               <Button size="sm" variant="ghost" onClick={() => void loadStatus().then(() => setLoadFailed(false), () => setLoadFailed(true))}>
                 {locale === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}
               </Button>

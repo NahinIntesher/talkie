@@ -130,6 +130,100 @@ export function registerStatusRoutes(app: FastifyInstance, ctx: Context) {
     };
   });
 
+  /**
+   * A device that joined after a status was posted (a new phone, a PIN restore) has no key for it.
+   * It asks here; the owners' posting devices hear about it and seal the same key for it (see /reshare).
+   */
+  app.post('/chat/status/request-keys', { ...auth, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request) => {
+    const me = caller(request);
+    const rows = await db.query<{ id: string; owner_id: string }>(
+      `SELECT s.id, s.owner_id FROM statuses s
+       LEFT JOIN status_keys k ON k.status_id = s.id AND k.device_id = ?
+       WHERE k.status_id IS NULL AND s.expires_at > CURRENT_TIMESTAMP(3)
+         AND (s.owner_id = ? OR EXISTS (SELECT 1 FROM status_audience a WHERE a.status_id = s.id AND a.user_id = ?))
+       LIMIT 500`,
+      [me.deviceId, me.userId, me.userId],
+    );
+    const owners = [...new Set(rows.map((row) => row.owner_id))];
+    if (!owners.length) return { owners: 0 };
+    await db.tx(async (tx) => {
+      for (const owner of owners) await emit(tx, ctx, 'status.updated', `${owner}:${me.deviceId}`, [owner], { ownerId: owner, change: 'keys_wanted' });
+    });
+    ctx.relay.kick();
+    return { owners: owners.length };
+  });
+
+  /** For the device that posted them: my live statuses and the devices (mine and my audience's) still without a key. */
+  app.get('/chat/status/reshare', auth, async (request) => {
+    const me = caller(request);
+    const statuses = await db.query<{ id: string; sealed_key: Buffer | null }>(
+      `SELECT s.id, k.sealed_key FROM statuses s LEFT JOIN status_keys k ON k.status_id = s.id AND k.device_id = ?
+       WHERE s.owner_id = ? AND s.sender_device_id = ? AND s.expires_at > CURRENT_TIMESTAMP(3)`,
+      [me.deviceId, me.userId, me.deviceId],
+    );
+    const usable = statuses.filter((s) => s.sealed_key);
+    if (!usable.length) return { items: [] };
+    const ids = usable.map((s) => s.id);
+    const [audience, keyed] = await Promise.all([
+      db.query<{ status_id: string; user_id: string }>(`SELECT status_id, user_id FROM status_audience WHERE status_id IN (${ids.map(() => '?').join(',')})`, ids),
+      db.query<{ status_id: string; device_id: string }>(`SELECT status_id, device_id FROM status_keys WHERE status_id IN (${ids.map(() => '?').join(',')})`, ids),
+    ]);
+    const users = [...new Set([me.userId, ...audience.map((a) => a.user_id)])];
+    const relationships = await ctx.users.relationships(me.userId, users.filter((id) => id !== me.userId));
+    const allowed = new Set([me.userId, ...relationships.filter((r) => !r.blocked).map((r) => r.userId)]);
+    const devices = await ctx.devices.forUsers([...allowed], true);
+    const has = new Set(keyed.map((k) => `${k.status_id}:${k.device_id}`));
+    const items = usable
+      .map((status) => {
+        const people = new Set([me.userId, ...audience.filter((a) => a.status_id === status.id).map((a) => a.user_id)]);
+        const missing = devices.filter((d) => people.has(d.userId) && !has.has(`${status.id}:${d.deviceId}`));
+        return { id: status.id, sealedKey: status.sealed_key!.toString('base64url'), missing: missing.map((d) => ({ deviceId: d.deviceId, identityKey: d.identityKey })) };
+      })
+      .filter((item) => item.missing.length);
+    return { items };
+  });
+
+  app.post('/chat/status/reshare', { ...auth, bodyLimit: 2 * 1024 * 1024 }, async (request) => {
+    const me = caller(request);
+    const { items } = z
+      .object({ items: z.array(z.object({ id: contract.id, keys: z.array(z.object({ deviceId: contract.id, sealedKey: z.string().min(1).max(512) })).max(2000) })).max(200) })
+      .parse(request.body);
+    if (!items.length) return { added: 0 };
+    const ids = items.map((item) => item.id);
+    const owned = await db.query<{ id: string }>(
+      `SELECT id FROM statuses WHERE id IN (${ids.map(() => '?').join(',')}) AND owner_id = ? AND sender_device_id = ? AND expires_at > CURRENT_TIMESTAMP(3)`,
+      [...ids, me.userId, me.deviceId],
+    );
+    const ok = new Set(owned.map((row) => row.id));
+    const audience = ok.size
+      ? await db.query<{ status_id: string; user_id: string }>(`SELECT status_id, user_id FROM status_audience WHERE status_id IN (${[...ok].map(() => '?').join(',')})`, [...ok])
+      : [];
+    const devices = await ctx.devices.forUsers([...new Set([me.userId, ...audience.map((a) => a.user_id)])], true);
+    const ownerOf = new Map(devices.map((d) => [d.deviceId, d.userId]));
+    const rows: Array<[string, string, Buffer]> = [];
+    const told = new Set<string>();
+    for (const item of items) {
+      if (!ok.has(item.id)) continue;
+      const people = new Set([me.userId, ...audience.filter((a) => a.status_id === item.id).map((a) => a.user_id)]);
+      for (const key of item.keys) {
+        const user = ownerOf.get(key.deviceId);
+        if (!user || !people.has(user)) continue;
+        rows.push([item.id, key.deviceId, decode(key.sealedKey)]);
+        told.add(user);
+      }
+    }
+    if (!rows.length) return { added: 0 };
+    await db.tx(async (tx) => {
+      for (let offset = 0; offset < rows.length; offset += 500) {
+        const batch = rows.slice(offset, offset + 500);
+        await tx.run(`INSERT IGNORE INTO status_keys (status_id, device_id, sealed_key) VALUES ${batch.map(() => '(?, ?, ?)').join(',')}`, batch.flat());
+      }
+      await emit(tx, ctx, 'status.updated', `${me.userId}:keys:${Date.now()}`, [...told], { ownerId: me.userId, change: 'keys' });
+    });
+    ctx.relay.kick();
+    return { added: rows.length };
+  });
+
   app.post('/chat/status/:id/view', auth, async (request) => {
     const me = caller(request);
     const { id } = z.object({ id: contract.id }).parse(request.params);

@@ -72,6 +72,8 @@ interface MeetState {
   reactions: FloatingReaction[];
   notice: string | null;
   error: string | null;
+  /** Why the room closed: I left, the host ended it, or I ended it for everyone. */
+  endReason: 'left' | 'ended' | 'ended-by-me' | null;
   version: number;
 }
 
@@ -98,6 +100,7 @@ const initial: Omit<MeetState, 'code'> = {
   reactions: [],
   notice: null,
   error: null,
+  endReason: null,
   version: 0,
 };
 
@@ -198,7 +201,7 @@ async function enter(grant: MediaGrant, options?: { videoDevice?: string; audioD
     } catch {}
   });
   room.on(RoomEvent.Disconnected, () => {
-    if (get().phase === 'in' && get().room === room && !switching) set({ phase: 'ended' });
+    if (get().phase === 'in' && get().room === room && !switching) set({ phase: 'ended', room: null, endReason: get().endReason ?? 'ended' });
   });
   await room.connect(grant.url, grant.token);
   if (code !== get().code || ['ended', 'denied', 'removed'].includes(get().phase)) { await room.disconnect(); return; }
@@ -362,13 +365,21 @@ export const setLayout = (layout: Layout) => set({ layout });
 export const setPinned = (identity: string | null) => set((s) => ({ pinned: s.pinned === identity ? null : identity }));
 
 export async function leave() {
+  set({ endReason: 'left' });
   get().room?.disconnect();
   set({ room: null, phase: 'ended' });
   await api(path('/leave'), { method: 'POST', body: {} }).catch(() => {});
 }
 
 export async function endForAll() {
-  await api(path('/end'), { method: 'POST', body: {} });
+  set({ endReason: 'ended-by-me' });
+  try {
+    await api(path('/end'), { method: 'POST', body: {} });
+  } catch (error) {
+    set({ endReason: null });
+    notice((error as Error).message || 'Could not end the meeting');
+    return;
+  }
   get().room?.disconnect();
   set({ room: null, phase: 'ended' });
 }
@@ -413,6 +424,7 @@ function bind() {
   socket.on('meeting:update', ({ code, change, userId }: { code: string; change: string; userId?: string }) => {
     if (code !== get().code || get().phase !== 'in') return;
     if (change === 'ended') {
+      if (!get().endReason) set({ endReason: 'ended' });
       get().room?.disconnect();
       return set({ phase: 'ended', room: null });
     }
@@ -421,7 +433,6 @@ function bind() {
     if (change === 'questions') void refreshQuestions();
     if (['knock', 'joined', 'left', 'participants', 'hands', 'roles'].includes(change)) void refreshParticipants();
     if (['settings', 'roles', 'recording'].includes(change)) void refreshMeeting();
-    if (change === 'knock' && isHost()) notice('Someone wants to join');
     if (change === 'hands' && userId) void refreshParticipants();
     if (change === 'breakouts-open') void refreshBreakouts().then(() => {
         if (get().myBreakoutId) void goToBreakout();

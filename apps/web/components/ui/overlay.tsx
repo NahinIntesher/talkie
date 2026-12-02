@@ -81,8 +81,15 @@ export interface MenuItem {
 /** A small popup menu anchored to its trigger; arrow keys move, Enter selects, Escape closes. */
 export function Menu({ trigger, items, align = 'end', label }: { trigger: (props: { onClick: () => void; 'aria-expanded': boolean; 'aria-haspopup': 'menu' }) => ReactNode; items: MenuItem[]; align?: 'start' | 'end'; label: string }) {
   const [open, setOpen] = useState(false);
+  // Near the bottom of the screen (a call's control bar) the menu opens upwards so every item stays on screen.
+  const [up, setUp] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const visible = items.filter((item) => !item.hidden);
+  const toggle = () => {
+    const rect = box.current?.getBoundingClientRect();
+    if (rect) setUp(window.innerHeight - rect.bottom < Math.min(visible.length * 44 + 24, window.innerHeight * 0.5) && rect.top > window.innerHeight - rect.bottom);
+    setOpen((value) => !value);
+  };
   useEffect(() => {
     if (!open) return;
     const onDown = (event: MouseEvent) => !box.current?.contains(event.target as Node) && setOpen(false);
@@ -108,17 +115,21 @@ export function Menu({ trigger, items, align = 'end', label }: { trigger: (props
   }, [open]);
   return (
     <div ref={box} className="relative">
-      {trigger({ onClick: () => setOpen((value) => !value), 'aria-expanded': open, 'aria-haspopup': 'menu' })}
+      {trigger({ onClick: toggle, 'aria-expanded': open, 'aria-haspopup': 'menu' })}
       <AnimatePresence>
         {open && (
           <motion.div
             role="menu"
             aria-label={label}
-            initial={{ opacity: 0, scale: 0.95, y: -4 }}
+            initial={{ opacity: 0, scale: 0.95, y: up ? 4 : -4 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: -4 }}
+            exit={{ opacity: 0, scale: 0.95, y: up ? 4 : -4 }}
             transition={{ duration: 0.12 }}
-            className={clsx('absolute top-full z-50 mt-1.5 min-w-52 origin-top overflow-hidden rounded-2xl border border-border bg-surface p-1.5 shadow-float', align === 'end' ? 'right-0' : 'left-0')}
+            className={clsx(
+              'absolute z-50 max-h-[min(70dvh,34rem)] min-w-52 overflow-y-auto rounded-2xl border border-border bg-surface p-1.5 text-text shadow-float',
+              up ? 'bottom-full mb-2 origin-bottom' : 'top-full mt-1.5 origin-top',
+              align === 'end' ? 'right-0' : 'left-0',
+            )}
           >
             {visible.map((item) => (
               <button

@@ -201,7 +201,7 @@ export default function CallsPage() {
       <Dialog open={clearing} onClose={() => setClearing(false)} title={t.clearAsk}>
         <div className="grid grid-cols-2 gap-3 px-5 pb-6">
           <Button variant="secondary" block onClick={() => setClearing(false)}>{t.cancel}</Button>
-          <Button block className="!bg-danger !text-white" onClick={() => { setClearing(false); void hide({ all: true }); }}>{t.clearYes}</Button>
+          <Button block variant="danger" onClick={() => { setClearing(false); void hide({ all: true }); }}>{t.clearYes}</Button>
         </div>
       </Dialog>
       <Dialog open={!!link} onClose={() => setLink(null)} title={locale === 'bn' ? 'কল লিংক' : 'Call link'}>

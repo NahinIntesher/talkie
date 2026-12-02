@@ -373,7 +373,8 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
             top: 0,
             child: _IncomingBanner(onExpand: () => setState(() => collapsedIncoming = null)),
           ),
-        if (pip)
+        // Only while a call or meeting is still connected: an ended one must not leave a dark card over the app.
+        if (pip && (active ? calls.room : m?.room) != null)
           Positioned.fill(
             child: _Picture(room: active ? calls.room : m?.room, name: name),
           ),

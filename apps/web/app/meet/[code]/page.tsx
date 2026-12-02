@@ -30,6 +30,7 @@ const copy = {
     removed: 'You were removed from the meeting',
     ended: 'You left the meeting',
     meetingEnded: 'The meeting has ended',
+    endedByMe: 'You ended the meeting for everyone',
     rejoin: 'Rejoin',
     home: 'Return to home',
     missing: 'Check your meeting code',
@@ -59,6 +60,7 @@ const copy = {
     removed: 'আপনাকে মিটিং থেকে সরানো হয়েছে',
     ended: 'আপনি মিটিং থেকে বেরিয়েছেন',
     meetingEnded: 'মিটিং শেষ হয়েছে',
+    endedByMe: 'আপনি সবার জন্য মিটিং শেষ করেছেন',
     rejoin: 'আবার যোগ দিন',
     home: 'হোমে ফিরুন',
     missing: 'মিটিং কোডটি দেখুন',
@@ -105,6 +107,7 @@ export default function MeetingPage({ params }: { params: Promise<{ code: string
     };
   }, [status, code, router]);
 
+  // A room that is closing has no media left to show: the next screen (left / ended) replaces it.
   if (phase === 'in') return <MeetingRoom />;
   return (
     <div className="ambient flex min-h-dvh flex-col">
@@ -296,13 +299,13 @@ function DevicePicker({ icon, label, value, onChange, options }: { icon: React.R
 function Status() {
   const { locale } = useI18n();
   const t = copy[locale];
-  const { phase, code } = useMeet();
+  const { phase, code, endReason } = useMeet();
   const content = {
     loading: { icon: null, title: '', hint: '' },
     waiting: { icon: <Hourglass className="size-10" />, title: t.asking, hint: t.waitingHint },
     denied: { icon: <Ban className="size-10" />, title: t.denied, hint: t.deniedHint },
     removed: { icon: <Ban className="size-10" />, title: t.removed, hint: '' },
-    ended: { icon: <CheckCircle2 className="size-10" />, title: t.ended, hint: '' },
+    ended: { icon: <CheckCircle2 className="size-10" />, title: endReason === 'ended-by-me' ? t.endedByMe : endReason === 'ended' ? t.meetingEnded : t.ended, hint: '' },
     missing: { icon: <Ban className="size-10" />, title: t.missing, hint: t.missingHint },
   }[phase as 'loading' | 'waiting' | 'denied' | 'removed' | 'ended' | 'missing'] ?? { icon: null, title: '', hint: '' };
   if (phase === 'loading') return <div className="size-10 animate-spin rounded-full border-4 border-brand/25 border-t-brand" aria-label="Loading" />;
@@ -319,7 +322,7 @@ function Status() {
       </span>
       <h1 className="mt-6 text-2xl font-extrabold text-balance">{content.title}</h1>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
-        {(phase === 'ended' || phase === 'removed') && phase === 'ended' && (
+        {phase === 'ended' && endReason !== 'ended-by-me' && (
           <Button onClick={() => void loadMeeting(code)} variant="outline">
             {t.rejoin}
           </Button>

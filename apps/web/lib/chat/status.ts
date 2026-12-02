@@ -71,7 +71,35 @@ export async function loadStatus() {
     .map(([ownerId, items]) => ({ ownerId, items, allViewed: items.every((i) => i.viewed), latestAt: items.at(-1)!.createdAt }))
     .sort((a, b) => b.latestAt.localeCompare(a.latestAt));
   void loadProfiles(groups.map((g) => g.ownerId));
-  useStatus.setState({ loaded: true, mine, groups, muted: feed.mutedOwnerIds, unavailable: others.filter((item) => !item.body).length });
+  useStatus.setState({ loaded: true, mine: mine.filter((item) => item.body), groups, muted: feed.mutedOwnerIds, unavailable: 0 });
+  // Updates posted before this device joined (new phone, PIN restore) have no key here yet: ask their owners' phones for one.
+  const locked = [...mine, ...others].filter((item) => !item.body).map((item) => item.id).sort().join(',');
+  if (locked && locked !== askedFor) {
+    askedFor = locked;
+    void api('/chat/status/request-keys', { method: 'POST', body: {} }).catch(() => {});
+  }
+  if (feed.mine.length) void reshare().catch(() => {});
+}
+
+let askedFor = '';
+let resharedAt = 0;
+
+/** On the device that posted my updates: seal their keys for devices that joined later (mine and my audience's). */
+async function reshare() {
+  if (Date.now() - resharedAt < 5_000) return;
+  resharedAt = Date.now();
+  const keys = deviceKeys();
+  if (!keys) return;
+  const { items } = await api<{ items: Array<{ id: string; sealedKey: string; missing: e2ee.Recipient[] }> }>('/chat/status/reshare');
+  const sealed = items.flatMap((item) => {
+    try {
+      const secret = e2ee.openSecret(item.sealedKey, keys.pair.publicKey, keys.pair);
+      return [{ id: item.id, keys: e2ee.sealSecret(secret, keys.pair, item.missing) }];
+    } catch {
+      return [];
+    }
+  });
+  if (sealed.length) await api('/chat/status/reshare', { method: 'POST', body: { items: sealed } });
 }
 
 /** Who sees my status, following my Status privacy choice (set in Settings → Privacy). */
