@@ -1928,21 +1928,52 @@ function registerMeetingRoutes(app, ctx2, hooks = {}) {
     await signal(session, meeting, "hands", { userId: me.userId, raised });
     return { ok: true };
   });
-  app.post("/meet/meetings/:code/leave", auth, async (request) => {
-    const me = caller(request);
-    const meeting = await meetingByCode(request.params.code);
-    const session = await liveSession(meeting.id);
-    if (!session) return { ok: true };
-    await db2.run(
+  const markLeft = async (session, meeting, userId) => {
+    const result = await db2.run(
       `UPDATE meeting_participants SET admission = IF(admission = 'admitted', 'left', admission), last_left_at = CURRENT_TIMESTAMP(3),
          duration_seconds = duration_seconds + IF(last_joined_at IS NOT NULL AND (last_left_at IS NULL OR last_left_at < last_joined_at), TIMESTAMPDIFF(SECOND, last_joined_at, CURRENT_TIMESTAMP(3)), 0),
          hand_raised_at = NULL
        WHERE session_id = ? AND user_id = ?`,
-      [session.id, me.userId]
+      [session.id, userId]
     );
-    await signal(session, meeting, "left", { userId: me.userId });
+    if (result.affectedRows) await signal(session, meeting, "left", { userId });
+  };
+  app.post("/meet/meetings/:code/leave", auth, async (request) => {
+    const me = caller(request);
+    const meeting = await meetingByCode(request.params.code);
+    const session = await liveSession(meeting.id);
+    if (session) await markLeft(session, meeting, me.userId);
     return { ok: true };
   });
+  const connectedTo = async (session) => {
+    const people = await lk2.connectedUsers(session.room_name);
+    const breakouts = await db2.query("SELECT room_name FROM breakout_rooms WHERE session_id = ? AND opened_at IS NOT NULL AND closed_at IS NULL", [session.id]);
+    for (const room of breakouts) for (const id2 of await lk2.connectedUsers(room.room_name)) people.add(id2);
+    return people;
+  };
+  const sweepSessions = async () => {
+    if (!lk2.configured) return;
+    const live = await db2.query("SELECT * FROM meeting_sessions WHERE ended_at IS NULL AND started_at < CURRENT_TIMESTAMP(3) - INTERVAL 2 MINUTE");
+    for (const session of live) {
+      const meeting = await db2.one("SELECT * FROM meetings WHERE id = ?", [session.meeting_id]);
+      if (!meeting) continue;
+      let people;
+      try {
+        people = await connectedTo(session);
+      } catch {
+        continue;
+      }
+      if (people.size === 0) {
+        await endSession(meeting, session);
+        continue;
+      }
+      const stale = await db2.query(
+        "SELECT user_id FROM meeting_participants WHERE session_id = ? AND admission = 'admitted' AND last_joined_at < CURRENT_TIMESTAMP(3) - INTERVAL 1 MINUTE",
+        [session.id]
+      );
+      for (const row of stale) if (!people.has(row.user_id)) await markLeft(session, meeting, row.user_id);
+    }
+  };
   const endSession = async (meeting, session) => {
     await db2.tx(async (tx) => {
       const recipients = await audience(session, meeting, tx);
@@ -2274,12 +2305,22 @@ function registerMeetingRoutes(app, ctx2, hooks = {}) {
       const meeting = session && await db2.one("SELECT * FROM meetings WHERE id = ?", [session.meeting_id]);
       if (session && meeting) await endSession(meeting, session);
     }
+    const meetRoom = /^meet-(\d+)(?:-b\d+)?$/.exec(room);
+    const identity = event.participant?.identity;
+    if (event.event === "participant_left" && meetRoom && identity) {
+      const session = await db2.one("SELECT * FROM meeting_sessions WHERE id = ? AND ended_at IS NULL", [meetRoom[1]]);
+      const meeting = session && await db2.one("SELECT * FROM meetings WHERE id = ?", [session.meeting_id]);
+      if (session && meeting) {
+        const still = await connectedTo(session).catch(() => null);
+        if (still && !still.has(identity)) await markLeft(session, meeting, identity);
+      }
+    }
     if (event.event === "room_finished" && room.startsWith("call-")) await hooks.callRoomFinished?.(room);
     if (event.event === "egress_ended" && event.egressInfo)
       await db2.run("UPDATE recordings SET status = IF(? = '', 'complete', 'failed'), ended_at = CURRENT_TIMESTAMP(3) WHERE egress_id = ?", [event.egressInfo.error ?? "", event.egressInfo.egressId]);
     return { ok: true };
   });
-  return { endSession };
+  return { endSession, sweepSessions };
 }
 
 // services/meet/src/admin.ts
@@ -2288,7 +2329,7 @@ function registerAdminRoutes(app, { db: db2, guards: guards2 }) {
   app.get("/internal/admin/stats", { preHandler: guards2.requireInternal }, async (request) => {
     const { days } = z5.object({ days: z5.coerce.number().int().min(7).max(90).default(30) }).parse(request.query);
     const from = Snowflake.floor(seriesStart(days));
-    const [calls2, callsDaily, meetings, sessionsDaily, minutes] = await Promise.all([
+    const [calls2, callsDaily, meetings2, sessionsDaily, minutes] = await Promise.all([
       db2.one(
         "SELECT COUNT(*) AS total, COALESCE(SUM(state IN ('ringing','active')), 0) AS live, COALESCE(SUM(media = 'video'), 0) AS video FROM calls"
       ),
@@ -2310,7 +2351,7 @@ function registerAdminRoutes(app, { db: db2, guards: guards2 }) {
     ]);
     return {
       calls: { total: Number(calls2?.total ?? 0), live: Number(calls2?.live ?? 0), video: Number(calls2?.video ?? 0) },
-      meetings: { total: Number(meetings?.total ?? 0), live: Number(meetings?.live ?? 0) },
+      meetings: { total: Number(meetings2?.total ?? 0), live: Number(meetings2?.live ?? 0) },
       minutes: { calls: Math.round(Number(minutes?.calls ?? 0) / 60), meetings: Math.round(Number(minutes?.meetings ?? 0) / 60) },
       callsDaily: dailySeries(callsDaily, days),
       meetingsDaily: dailySeries(sessionsDaily, days)
@@ -2349,7 +2390,7 @@ bus.subscribe("meet-call-revocations", ["device.revoked"], async (event) => {
   const { deviceId } = event.payload;
   await calls.revokeDevice(deviceId);
 });
-registerMeetingRoutes(service.app, ctx, { callRoomFinished: calls.roomFinished });
+var meetings = registerMeetingRoutes(service.app, ctx, { callRoomFinished: calls.roomFinished });
 registerAdminRoutes(service.app, ctx);
 service.app.get("/internal/selfcheck", { preHandler: guards.requireInternal }, async () => ({ livekit: await lk.check() }));
 service.app.get("/meet/config", { preHandler: guards.requireAuth }, async () => ({ enabled: lk.configured, recording: lk.recordingAvailable }));
@@ -2357,8 +2398,13 @@ var sweep = setInterval(() => {
   calls.sweep().catch((error) => service.log.error({ err: error }, "call sweep failed"));
 }, 5e3);
 sweep.unref();
+var meetingSweep = setInterval(() => {
+  meetings.sweepSessions().catch((error) => service.log.error({ err: error }, "meeting sweep failed"));
+}, 6e4);
+meetingSweep.unref();
 service.onShutdown(async () => {
   clearInterval(sweep);
+  clearInterval(meetingSweep);
   relay.stop();
   await bus.close();
   await db.close();
