@@ -14,7 +14,6 @@ const en = {
     subtitle: 'Chat, call and meet in one place. Messages are encrypted on your device, not even Talkie can read them.',
     primary: 'Start for free',
     secondary: 'Join a meeting',
-    trust: 'No phone number needed · Works on Android and the web',
   },
   features: {
     heading: 'Everything you love about messaging. And meetings that feel effortless.',
@@ -30,7 +29,7 @@ const en = {
     body: 'Your keys are created on your device and never leave it. We store only encrypted data we cannot open.',
     points: ['End-to-end encryption for chats and calls', 'Email sign-in, no passwords to leak', 'Stolen sessions are detected and signed out', 'You control who sees your last seen, photo and status'],
   },
-  android: { download: 'Download for Android', title: 'Talkie for Android', body: 'Chats, calls and meetings on your phone. The same account works on the phone and in the browser.', points: ['Full-screen incoming calls', 'Chat bubbles over other apps', 'Messages arrive even when the app is closed'], button: 'Download the app', file: 'Talkie.apk · Android 7.0 or newer', install: 'After it downloads, open the file and allow installing from this source if Android asks.' },
+  android: { download: 'Download for Android', title: 'Talkie for Android', body: 'Chats, calls and meetings on your phone. The same account works on the phone and in the browser.', points: ['Full-screen incoming calls', 'Chat bubbles over other apps', 'Messages arrive even when the app is closed'], button: 'Download the app', },
   cta: { title: 'Ready when you are.', body: 'Create your Talkie in less than a minute.', button: 'Create my account' },
   footer: { rights: 'All rights reserved.', privacy: 'Privacy', terms: 'Terms' },
   auth: {
@@ -119,7 +118,6 @@ const bn: Dictionary = {
     subtitle: 'চ্যাট, কল আর মিটিং, সব এক জায়গায়। মেসেজ আপনার ডিভাইসেই এনক্রিপ্ট হয়, Talkie-ও তা পড়তে পারে না।',
     primary: 'বিনামূল্যে শুরু করুন',
     secondary: 'মিটিংয়ে যোগ দিন',
-    trust: 'ফোন নম্বর লাগবে না · Android ও ওয়েবে চলে',
   },
   features: {
     heading: 'মেসেজিংয়ের সব প্রিয় সুবিধা। আর মিটিং, একদম সহজ।',
@@ -135,7 +133,7 @@ const bn: Dictionary = {
     body: 'আপনার কী আপনার ডিভাইসেই তৈরি হয় এবং সেখানেই থাকে। আমরা শুধু এনক্রিপ্টেড ডেটা রাখি, যা আমরা খুলতে পারি না।',
     points: ['চ্যাট ও কলে এন্ড-টু-এন্ড এনক্রিপশন', 'ইমেইল দিয়ে সাইন ইন, ফাঁস হওয়ার মতো পাসওয়ার্ড নেই', 'চুরি হওয়া সেশন ধরা পড়ে ও সাইন আউট হয়', 'লাস্ট সিন, ছবি ও স্ট্যাটাস কে দেখবে, আপনি ঠিক করেন'],
   },
-  android: { download: 'Android অ্যাপ ডাউনলোড', title: 'Android-এর জন্য Talkie', body: 'ফোনেই চ্যাট, কল আর মিটিং। একই অ্যাকাউন্ট ফোন আর ব্রাউজার দুই জায়গায় চলে।', points: ['কল এলে পুরো স্ক্রিনে দেখায়', 'অন্য অ্যাপের উপর চ্যাট বাবল', 'অ্যাপ বন্ধ থাকলেও মেসেজ আসে'], button: 'অ্যাপ ডাউনলোড করুন', file: 'Talkie.apk · Android 7.0 বা নতুন', install: 'ডাউনলোড শেষে ফাইলটি খুলুন। Android জিজ্ঞেস করলে এই উৎস থেকে ইনস্টলের অনুমতি দিন।' },
+  android: { download: 'Android অ্যাপ ডাউনলোড', title: 'Android-এর জন্য Talkie', body: 'ফোনেই চ্যাট, কল আর মিটিং। একই অ্যাকাউন্ট ফোন আর ব্রাউজার দুই জায়গায় চলে।', points: ['কল এলে পুরো স্ক্রিনে দেখায়', 'অন্য অ্যাপের উপর চ্যাট বাবল', 'অ্যাপ বন্ধ থাকলেও মেসেজ আসে'], button: 'অ্যাপ ডাউনলোড করুন', },
   cta: { title: 'আপনি প্রস্তুত হলেই শুরু।', body: 'এক মিনিটেরও কম সময়ে আপনার Talkie তৈরি করুন।', button: 'অ্যাকাউন্ট তৈরি করুন' },
   footer: { rights: 'সর্বস্বত্ব সংরক্ষিত।', privacy: 'গোপনীয়তা', terms: 'শর্তাবলি' },
   auth: {
