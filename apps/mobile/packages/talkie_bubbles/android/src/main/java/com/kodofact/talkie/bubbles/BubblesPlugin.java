@@ -42,6 +42,7 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
     private static final Pattern ID = Pattern.compile("[1-9][0-9]{0,19}");
     private Context context;
     private MethodChannel channel;
+    private AudioRoutes audioRoutes;
     private ActivityPluginBinding binding;
     private Map<String, String> pending;
 
@@ -55,11 +56,13 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
         channel = new MethodChannel(engine.getBinaryMessenger(), "talkie/bubbles");
         channel.setMethodCallHandler(this);
         ChatHeads.get(context).watchApp();
+        audioRoutes = new AudioRoutes(context, engine.getBinaryMessenger());
     }
 
     @Override
     public void onDetachedFromEngine(FlutterPluginBinding engine) {
         channel.setMethodCallHandler(null);
+        if (audioRoutes != null) audioRoutes.dispose();
     }
 
     @Override

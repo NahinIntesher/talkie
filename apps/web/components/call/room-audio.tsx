@@ -16,6 +16,9 @@ export function RoomAudio({ room }: { room: Room | null }) {
     const attach = (track: RemoteTrack) => {
       if (track.kind !== Track.Kind.Audio || elements.has(track.sid!)) return;
       const element = track.attach();
+      // Sound joining later still plays through the speaker or headset picked in the audio menu.
+      const sink = room.getActiveDevice('audiooutput');
+      if (sink && sink !== 'default' && 'setSinkId' in element) void (element as HTMLMediaElement & { setSinkId(id: string): Promise<void> }).setSinkId(sink).catch(() => {});
       element.setAttribute('data-talkie-audio', track.source);
       container.appendChild(element);
       elements.set(track.sid!, element);

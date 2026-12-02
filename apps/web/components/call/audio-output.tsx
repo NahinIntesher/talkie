@@ -12,8 +12,8 @@ const canPickOutput = () => typeof HTMLMediaElement !== 'undefined' && 'setSinkI
 
 function iconFor(label: string) {
   const name = label.toLowerCase();
-  if (name.includes('bluetooth') || name.includes('airpods') || name.includes('buds')) return <Bluetooth className="size-5" aria-hidden />;
-  if (name.includes('headphone') || name.includes('headset') || name.includes('earphone')) return <Headphones className="size-5" aria-hidden />;
+  if (['bluetooth', 'airpods', 'buds', 'hands-free', 'wireless', 'bt '].some((k) => name.includes(k))) return <Bluetooth className="size-5" aria-hidden />;
+  if (['headphone', 'headset', 'earphone', 'usb', 'jack'].some((k) => name.includes(k))) return <Headphones className="size-5" aria-hidden />;
   return <Speaker className="size-5" aria-hidden />;
 }
 
@@ -31,10 +31,16 @@ export function AudioOutputButton({ room, className, caption }: { room: LiveRoom
   const refresh = useCallback(async () => {
     if (!canPickOutput()) return;
     try {
-      const list = (await Room.getLocalDevices('audiooutput', false)).filter((d) => d.deviceId !== 'communications');
+      // Chrome lists the system default (and "communications") again next to the real device; show each device once.
+      const all = await Room.getLocalDevices('audiooutput', false);
+      const real = all.filter((d) => d.deviceId !== 'default' && d.deviceId !== 'communications');
+      const list = real.length ? real : all.filter((d) => d.deviceId !== 'communications');
       setDevices(list);
       const current = room?.getActiveDevice('audiooutput');
-      if (current) setActive(current);
+      const fallback = all.find((d) => d.deviceId === 'default');
+      const chosen =
+        list.find((d) => d.deviceId === current) ?? (fallback && list.find((d) => d.groupId && d.groupId === fallback.groupId)) ?? list[0];
+      if (chosen) setActive(chosen.deviceId);
     } catch {
       setDevices([]);
     }
