@@ -91,9 +91,14 @@ export default function Landing() {
         <div className="grid-fade pointer-events-none absolute inset-0 -z-0 opacity-60" aria-hidden />
         <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-4 pt-14 pb-20 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:pt-24 lg:pb-28">
           <div>
-            <motion.div {...enter} transition={{ delay: 0.05 }} className="inline-flex items-center gap-2 rounded-full border border-border bg-surface/80 px-3.5 py-1.5 text-sm font-semibold text-muted shadow-soft">
-              <Sparkles className="size-4 text-brand" aria-hidden />
-              {t.hero.badge}
+            {/* One line where it fits; on narrow phones it wraps as a tidy rounded box, text balanced. */}
+            <motion.div
+              {...enter}
+              transition={{ delay: 0.05 }}
+              className="inline-flex max-w-full items-start gap-2 rounded-2xl border border-border bg-surface/80 px-3 py-2 text-[0.8rem] leading-snug font-semibold text-muted shadow-soft min-[420px]:items-center min-[420px]:rounded-full min-[420px]:px-3.5 min-[420px]:py-1.5 min-[420px]:text-sm"
+            >
+              <Sparkles className="mt-0.5 size-4 shrink-0 text-brand min-[420px]:mt-0" aria-hidden />
+              <span className="min-w-0 text-balance">{t.hero.badge}</span>
             </motion.div>
             <motion.h1
               {...enter}
@@ -130,7 +135,7 @@ export default function Landing() {
 
       {/* Features */}
       <section id="features" className="mx-auto max-w-6xl scroll-mt-24 px-4 py-20 sm:px-6">
-        <motion.h2 {...rise} className="mx-auto max-w-3xl text-center text-3xl font-extrabold tracking-tight sm:text-4xl">
+        <motion.h2 {...rise} className="mx-auto max-w-3xl text-center text-3xl font-extrabold tracking-tight sm:text-4xl text-balance">
           {t.features.heading}
         </motion.h2>
         <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -161,7 +166,7 @@ export default function Landing() {
               <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-sm font-semibold">
                 <Video className="size-4" aria-hidden /> {t.features.meet.title}
               </span>
-              <h2 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-4xl">{t.brand.tagline}</h2>
+              <h2 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-4xl text-balance">{t.brand.tagline}</h2>
               <p className="mt-4 text-lg leading-relaxed text-white/70">{t.features.meet.body}</p>
             </div>
             <MeetingPreview />
@@ -176,7 +181,7 @@ export default function Landing() {
             <span className="inline-flex size-14 items-center justify-center rounded-2xl bg-success-soft text-success">
               <Lock className="size-7" aria-hidden />
             </span>
-            <h2 className="mt-6 text-3xl font-extrabold tracking-tight sm:text-4xl">{t.security.heading}</h2>
+            <h2 className="mt-6 text-3xl font-extrabold tracking-tight sm:text-4xl text-balance">{t.security.heading}</h2>
             <p className="mt-4 text-lg leading-relaxed text-muted">{t.security.body}</p>
           </motion.div>
           <ul className="grid gap-3">
@@ -201,7 +206,7 @@ export default function Landing() {
               <span className="inline-flex size-12 items-center justify-center rounded-2xl bg-brand-soft text-brand">
                 <Smartphone className="size-6" aria-hidden />
               </span>
-              <h2 className="mt-5 text-3xl font-extrabold tracking-tight">{t.android.title}</h2>
+              <h2 className="mt-5 text-3xl font-extrabold tracking-tight text-balance">{t.android.title}</h2>
               <p className="mt-3 max-w-xl text-lg text-muted">{t.android.body}</p>
               <ul className="mt-5 grid gap-2.5">
                 {t.android.points.map((point) => (
@@ -222,8 +227,8 @@ export default function Landing() {
       <section className="mx-auto max-w-6xl px-4 pb-24 sm:px-6">
         <motion.div {...rise} className="bg-brand-gradient relative overflow-hidden rounded-[2rem] px-6 py-14 text-center text-on-brand shadow-float sm:px-12">
           <div className="grid-fade pointer-events-none absolute inset-0 opacity-20" aria-hidden />
-          <h2 className="relative text-3xl font-extrabold tracking-tight sm:text-4xl">{t.cta.title}</h2>
-          <p className="relative mt-3 text-lg text-white/85">{t.cta.body}</p>
+          <h2 className="relative text-3xl font-extrabold tracking-tight sm:text-4xl text-balance">{t.cta.title}</h2>
+          <p className="relative mx-auto mt-3 max-w-md text-lg font-semibold text-balance text-on-brand/80">{t.cta.body}</p>
           <Link href="/signin" className="relative mt-8 inline-block">
             <Button size="lg" variant="secondary" className="!bg-white !text-[#3730a3] hover:!bg-white/90" trailing={<ArrowRight className="size-5" aria-hidden />}>
               {t.cta.button}
@@ -328,7 +333,7 @@ function MeetingPreview() {
   const people = ['Nusrat Jahan', 'Rafiq Ahmed', 'Mitu Akter', 'Sabbir Khan', 'Farhana Islam', 'Imran Hossain'];
   return (
     <div className="rounded-3xl border border-white/10 bg-white/5 p-3 backdrop-blur" aria-hidden>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3">
         {people.map((name, index) => (
           <div key={name} className={`relative aspect-video overflow-hidden rounded-2xl bg-gradient-to-br ${['from-indigo-900 to-slate-900', 'from-violet-900 to-slate-900', 'from-fuchsia-900 to-slate-900', 'from-sky-900 to-slate-900', 'from-emerald-900 to-slate-900', 'from-rose-900 to-slate-900'][index]} ${index === 0 ? 'ring-2 ring-emerald-400' : ''}`}>
             <div className="absolute inset-0 flex items-center justify-center">
