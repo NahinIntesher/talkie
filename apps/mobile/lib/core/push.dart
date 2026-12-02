@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'api.dart';
 import 'chat_bubbles.dart';
 import 'config.dart';
+import 'crypto.dart';
 import 'notification_reply.dart';
 
 @pragma('vm:entry-point')
@@ -32,7 +33,8 @@ Future<void> backgroundMessage(RemoteMessage message) async {
 /// Push notifications through Firebase Cloud Messaging.
 ///
 /// Android shows FCM notifications in the background. In the foreground, show message banners for other chats.
-/// Message text is never in a notification (it is end-to-end encrypted): only who wrote and what kind of message.
+/// The server never sees message text. For a short text message the push carries the still-encrypted envelope,
+/// and this phone opens it with its own device key to show the words, as WhatsApp does.
 ///
 /// Without `android/app/google-services.json` Firebase is not set up and everything here quietly does nothing.
 class Push {
@@ -249,15 +251,18 @@ class Push {
         );
         return;
       }
+      final opened = await _openText(message.data);
       await _postChat(
         conversation: id,
         device: device as String?,
         user: message.data['userId'] as String?,
         title: message.notification?.title ?? message.data['title'] as String? ?? 'Talkie',
-        body: message.notification?.body ?? message.data['body'] as String?,
+        body: opened ?? message.notification?.body ?? message.data['body'] as String?,
         locale: message.data['locale'] as String?,
         avatarUrl: message.data['avatarUrl'] as String?,
-        senderName: message.data['senderName'] as String?,
+        senderName: message.data['sn'] as String? ?? message.data['senderName'] as String?,
+        group: message.data['g'] == '1',
+        stack: true,
       );
     } catch (error) {
       debugPrint('Talkie push: could not show a message notification ($error)');
@@ -298,8 +303,47 @@ class Push {
     }
   }
 
+  /// Opens the encrypted text that came with the push, using this device's own key. Null when there is none or it fails.
+  Future<String?> _openText(Map<String, dynamic> data) async {
+    final ciphertext = data['c'], nonce = data['n'], sealedKey = data['k'], sender = data['si'];
+    if (ciphertext is! String || nonce is! String || sealedKey is! String || sender is! String) return null;
+    try {
+      final saved = await _storage.read(key: 'talkie.device');
+      if (saved == null) return null;
+      final keys = DeviceKeyPair.fromJson((jsonDecode(saved) as Map<String, dynamic>)['keys'] as Map<String, dynamic>);
+      final crypto = await Crypto.init();
+      final body = crypto.open(ciphertext: ciphertext, nonce: nonce, sealedKey: sealedKey, senderIdentityKey: sender, receiver: keys);
+      final text = (body['text'] as String?)?.trim();
+      if (text == null || text.isEmpty) return null;
+      // Very long messages: enough to read in the shade; the rest is one tap away.
+      return text.length > 1500 ? '${text.substring(0, 1500).trimRight()}…' : text;
+    } catch (error) {
+      debugPrint('Talkie push: could not open the message preview ($error)');
+      return null;
+    }
+  }
+
+  /// The last few lines of a chat still shown in the shade, so new messages stack like WhatsApp.
+  Future<List<Map<String, dynamic>>> _stacked(int id, String conversation, String sender, String text) async {
+    final key = 'talkie.notice.$conversation';
+    var lines = <Map<String, dynamic>>[];
+    try {
+      final active = await _notifications.getActiveNotifications();
+      // Dismissed or opened since: start a fresh stack.
+      if (active.any((n) => n.id == id && n.tag == conversation)) {
+        final saved = await _storage.read(key: key);
+        if (saved != null) lines = (jsonDecode(saved) as List).cast<Map<String, dynamic>>();
+      }
+    } catch (_) {}
+    lines = [...lines, {'s': sender, 't': text, 'at': DateTime.now().millisecondsSinceEpoch}];
+    if (lines.length > 7) lines = lines.sublist(lines.length - 7);
+    await _storage.write(key: key, value: jsonEncode(lines));
+    return lines;
+  }
+
   Future<bool> _postChat({required String conversation, required String? device, required String? user,
-    required String title, required String? body, required String? locale, String? avatarUrl, String? senderName, bool expand = false}) async {
+    required String title, required String? body, required String? locale, String? avatarUrl, String? senderName, bool expand = false,
+    bool group = false, bool stack = false}) async {
     if (title.trim().isEmpty) title = 'Talkie';
     final state = await bubbleStatus(device);
     final bubble = state.enabled && state.supported;
@@ -316,8 +360,12 @@ class Push {
       }).catchError((Object _) => false);
       if (updated == true) return true;
     }
+    final who = senderName ?? title;
+    final lines = stack && body != null ? await _stacked(id, conversation, who, body) : [{'s': who, 't': body ?? '', 'at': DateTime.now().millisecondsSinceEpoch}];
+    final people = <String, Person>{};
+    Person person(String name) => people[name] ??= Person(name: name, icon: avatar == null || name != who ? null : ByteArrayAndroidIcon(avatar));
     await _notifications.show(
-      id: id, title: title, body: body,
+      id: id, title: title, body: group && senderName != null ? '$senderName: ${body ?? ''}' : body,
       payload: jsonEncode({'conversationId': conversation, 'userId': user, 'deviceId': device, 'locale': locale}),
       notificationDetails: NotificationDetails(android: AndroidNotificationDetails(
         _messages.id, _messages.name, importance: Importance.high, priority: Priority.high, tag: conversation,
@@ -325,10 +373,16 @@ class Push {
         visibility: NotificationVisibility.private,
         largeIcon: avatar == null ? null : ByteArrayAndroidBitmap(avatar),
         silent: expand,
-        styleInformation: bubble ? MessagingStyleInformation(
+        // A chat-style notification: long messages expand to full length, several messages stack in one card.
+        styleInformation: MessagingStyleInformation(
           Person(name: locale == 'en' ? 'You' : 'আপনি'),
-          messages: [Message(body ?? '', DateTime.now(), Person(name: senderName ?? title, icon: avatar == null ? null : ByteArrayAndroidIcon(avatar)))],
-        ) : null,
+          conversationTitle: group ? title : null,
+          groupConversation: group,
+          messages: [
+            for (final line in lines)
+              Message(line['t'] as String? ?? '', DateTime.fromMillisecondsSinceEpoch(line['at'] as int), person(line['s'] as String? ?? who)),
+          ],
+        ),
         actions: [if (device != null) AndroidNotificationAction('reply', reply, cancelNotification: !bubble, inputs: [AndroidNotificationActionInput(label: reply)])],
       )),
     );

@@ -151,6 +151,13 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: Context) {
     const member = await membership(db, id, me.userId);
     await canSend(member, me);
     const keys = await checkKeys(id, me, input.keys);
+    // Phones open a short text message's envelope themselves to show it in the notification (the server never can).
+    let sealed: { ciphertext: string; nonce: string; senderDeviceId: string; senderIdentityKey: string; keys: Record<string, string> } | undefined;
+    if (input.kind === 'text' && input.ciphertext.length <= 2400 && keys.length <= 64) {
+      const self = (await messageRecipients(ctx, id)).find((device) => device.deviceId === me.deviceId);
+      if (self?.identityKey)
+        sealed = { ciphertext: input.ciphertext, nonce: input.nonce, senderDeviceId: me.deviceId, senderIdentityKey: self.identityKey, keys: Object.fromEntries(keys.map((key) => [key.deviceId, key.sealedKey])) };
+    }
     const mediaIds = [...new Set(input.mediaIds)];
     if (mediaIds.length) {
       const valid = await ctx.media.verify(me.userId, mediaIds, ['message']);
@@ -203,6 +210,7 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: Context) {
           kind: input.kind,
           mutedBy: muted.map((row) => row.user_id),
           groupName: group?.name ?? null,
+          ...(sealed ? { sealed } : {}),
         });
       });
     } catch (error) {

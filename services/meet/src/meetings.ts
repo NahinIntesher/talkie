@@ -195,7 +195,7 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
     const me = caller(request);
     const rows = await db.query<MeetingRow & { invitation_pending: number }>(
       `SELECT DISTINCT m.*, (i.user_id IS NOT NULL AND i.accepted_at IS NULL AND m.host_id <> ? AND c.user_id IS NULL) AS invitation_pending FROM meetings m
-       LEFT JOIN meeting_invitees i ON i.meeting_id = m.id AND i.user_id = ?
+       LEFT JOIN meeting_invitees i ON i.meeting_id = m.id AND i.user_id = ? AND i.hidden_at IS NULL
        LEFT JOIN meeting_cohosts c ON c.meeting_id = m.id AND c.user_id = ?
        WHERE (m.host_id = ? OR i.user_id IS NOT NULL OR c.user_id IS NOT NULL) AND m.status <> 'cancelled'
          AND (m.status = 'live' OR m.scheduled_start_at IS NULL OR m.scheduled_start_at > CURRENT_TIMESTAMP(3) - INTERVAL 1 DAY)
@@ -217,6 +217,30 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
     return { ok: true };
   });
 
+  /** Takes a meeting off my own list only; the invitation (and joining without asking) stays. */
+  app.post('/meet/meetings/:code/hide', auth, async (request) => {
+    const me = caller(request);
+    const meeting = await meetingByCode((request.params as { code: string }).code);
+    if (meeting.host_id === me.userId) fail('bad_request', 'The host can delete the meeting instead.');
+    const result = await db.run('UPDATE meeting_invitees SET hidden_at = CURRENT_TIMESTAMP(3) WHERE meeting_id = ? AND user_id = ?', [meeting.id, me.userId]);
+    if (!result.affectedRows) fail('not_found', 'This meeting is not on your list.');
+    return { ok: true };
+  });
+
+  // Turn down an invitation: it is gone, so joining again needs the host. The host hears about it.
+  app.post('/meet/meetings/:code/invitation/decline', auth, async (request) => {
+    const me = caller(request);
+    const meeting = await meetingByCode((request.params as { code: string }).code);
+    if (meeting.host_id === me.userId) fail('bad_request', 'The host can delete the meeting instead.');
+    await db.tx(async (tx) => {
+      const result = await tx.run('DELETE FROM meeting_invitees WHERE meeting_id = ? AND user_id = ?', [meeting.id, me.userId]);
+      if (!result.affectedRows) fail('not_found', 'Invitation not found.');
+      await emit(tx, ctx, 'meeting.updated', meeting.id, [meeting.host_id], { meetingId: meeting.id, change: 'declined', userId: me.userId });
+    });
+    ctx.relay.kick();
+    return { ok: true };
+  });
+
   app.post('/meet/meetings/:code/invitees', auth, async (request) => {
     const me = caller(request);
     const meeting = await meetingByCode((request.params as { code: string }).code);
@@ -225,8 +249,26 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
     const { userId } = z.object({ userId: contract.id }).parse(request.body);
     if (userId === meeting.host_id) return { ok: true };
     await db.tx(async (tx) => {
-      const result = await tx.run('INSERT IGNORE INTO meeting_invitees (meeting_id, user_id) VALUES (?, ?)', [meeting.id, userId]);
+      const result = await tx.run(
+        'INSERT INTO meeting_invitees (meeting_id, user_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE hidden_at = NULL, accepted_at = IF(hidden_at IS NULL, accepted_at, NULL)',
+        [meeting.id, userId],
+      );
       if (result.affectedRows) await emit(tx, ctx, 'meeting.updated', meeting.id, [userId], { meetingId: meeting.id, change: 'invited', hostId: meeting.host_id });
+    });
+    ctx.relay.kick();
+    return { ok: true };
+  });
+
+  /** The host takes an invitation back; the meeting leaves that person's list. */
+  app.delete('/meet/meetings/:code/invitees/:userId', auth, async (request) => {
+    const me = caller(request);
+    const meeting = await meetingByCode((request.params as { code: string }).code);
+    await requireHost(meeting, me);
+    const { userId } = z.object({ userId: contract.id }).parse({ userId: (request.params as { userId: string }).userId });
+    await db.tx(async (tx) => {
+      const result = await tx.run('DELETE FROM meeting_invitees WHERE meeting_id = ? AND user_id = ?', [meeting.id, userId]);
+      if (!result.affectedRows) fail('not_found', 'Invitation not found.');
+      await emit(tx, ctx, 'meeting.updated', meeting.id, [userId], { meetingId: meeting.id, change: 'cancelled' });
     });
     ctx.relay.kick();
     return { ok: true };
@@ -271,7 +313,13 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
       };
       for (const [key, value] of Object.entries(c) as Array<[keyof typeof c, boolean]>)
         await tx.run(`UPDATE meeting_controls SET ${columns[key]} = ? WHERE meeting_id = ?`, [value ? 1 : 0, meeting.id]);
+      // New title or time: refresh the invitees' lists.
+      if (input.title !== undefined || input.scheduledStartAt !== undefined || input.scheduledEndAt !== undefined) {
+        const people = await invitees(meeting.id);
+        if (people.length) await emit(tx, ctx, 'meeting.updated', meeting.id, people, { meetingId: meeting.id, change: 'updated' });
+      }
     });
+    ctx.relay.kick();
     const session = await liveSession(meeting.id);
     if (session) {
       // Apply the new rules to everyone already in the room.
@@ -310,7 +358,9 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
     const me = caller(request);
     const meeting = await meetingByCode((request.params as { code: string }).code);
     if (meeting.host_id !== me.userId) fail('forbidden', 'Only the host can cancel the meeting.');
-    if (meeting.status === 'live') fail('conflict', 'End the meeting first.');
+    // A live meeting ends for everyone, then the link stops working.
+    const session = await liveSession(meeting.id);
+    if (session) await endSession(meeting, session);
     await db.tx(async (tx) => {
       await tx.run("UPDATE meetings SET status = 'cancelled' WHERE id = ?", [meeting.id]);
       await emit(tx, ctx, 'meeting.updated', meeting.id, await invitees(meeting.id), { meetingId: meeting.id, change: 'cancelled' });
@@ -329,6 +379,8 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
     const role = await roleOf(meeting, me.userId);
     const invited = role !== 'participant' || !!(await db.one('SELECT 1 FROM meeting_invitees WHERE meeting_id = ? AND user_id = ?', [meeting.id, me.userId]));
     if (meeting.access === 'restricted' && !invited) fail('forbidden', 'Only invited people can join this meeting.');
+    // An invited person who took the meeting off their list gets it back by joining again.
+    if (invited) await db.run('UPDATE meeting_invitees SET hidden_at = NULL WHERE meeting_id = ? AND user_id = ? AND hidden_at IS NOT NULL', [meeting.id, me.userId]);
     const rules = await controls(meeting.id);
     type Outcome = { kind: 'denied' } | { kind: 'admitted' | 'waiting'; session: SessionRow; participantId: string };
     const result = await db.tx(async (tx): Promise<Outcome> => {

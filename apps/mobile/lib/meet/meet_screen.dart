@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import '../chat/chat.dart';
 import '../call/audio_output.dart';
 import '../call/screen_view.dart';
+import 'access_picker.dart';
 import 'activities.dart';
 import '../call/calls.dart';
 import '../chat/models.dart';
@@ -55,7 +56,7 @@ class _MeetScreenState extends State<MeetScreen> {
     try {
       final r = await retryTemporary(() => api.get('/meet/meetings'));
       List<Json> upcoming(String key) => (r[key] as List? ?? []).cast<Json>()
-          .where((m) => m['status'] == 'scheduled' || m['status'] == 'live').toList();
+          .where((m) => m['status'] != 'cancelled').toList(); // Permanent links stay after a session ends.
       if (mounted) {
         setState(() {
           meetings = upcoming('meetings');
@@ -78,6 +79,121 @@ class _MeetScreenState extends State<MeetScreen> {
   }
 
   Future<void> invite(String meetingCode) => inviteToMeeting(context, meetingCode);
+
+  Future<bool> _sure(String title, String body, String yes) async {
+    final t = context.read<Prefs>().t;
+    final p = context.palette;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(t('বাতিল', 'Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: Text(yes, style: TextStyle(color: p.danger, fontWeight: FontWeight.w800))),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  /// Takes a meeting off my list only; I stay invited and can still walk in with the link.
+  Future<void> _hide(Json m) async {
+    final t = context.read<Prefs>().t;
+    if (!await _sure(t('তালিকা থেকে সরাবেন?', 'Remove from your list?'), t('আমন্ত্রণ থাকবে, লিংক দিয়ে আগের মতোই ঢুকতে পারবেন।', 'You stay invited and can still join with the link.'), t('সরান', 'Remove'))) return;
+    try {
+      await api.post('/meet/meetings/${m['code']}/hide');
+      if (mounted) setState(() => meetings.removeWhere((x) => x['code'] == m['code']));
+    } catch (error) {
+      if (mounted) showMessage(context, '$error', error: true);
+    }
+  }
+
+  /// Turns down an invitation: joining later needs the host's say.
+  Future<void> declineInvitation(String meetingCode) async {
+    final t = context.read<Prefs>().t;
+    if (!await _sure(t('আমন্ত্রণ প্রত্যাখ্যান করবেন?', 'Decline this invitation?'), t('পরে ঢুকতে চাইলে হোস্টের অনুমতি লাগবে।', 'To join later, the host will have to let you in.'), t('প্রত্যাখ্যান', 'Decline'))) return;
+    try {
+      await api.post('/meet/meetings/$meetingCode/invitation/decline');
+      setState(() {
+        invitations.removeWhere((m) => m['code'] == meetingCode);
+        meetings.removeWhere((m) => m['code'] == meetingCode);
+      });
+    } catch (error) {
+      if (mounted) showMessage(context, '$error', error: true);
+    }
+  }
+
+  Future<void> _delete(Json m) async {
+    final t = context.read<Prefs>().t;
+    final p = context.palette;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(t('মিটিংটি মুছবেন?', 'Delete this meeting?')),
+        content: Text(t('লিংকটি আর কাজ করবে না। মিটিং চলতে থাকলে সবাই বের হয়ে যাবে।', 'The link stops working. If the meeting is on, everyone in it leaves.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(t('বাতিল', 'Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: Text(t('মুছুন', 'Delete'), style: TextStyle(color: p.danger, fontWeight: FontWeight.w800))),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    try {
+      await api.delete('/meet/meetings/${m['code']}');
+      setState(() => meetings.removeWhere((x) => x['code'] == m['code']));
+      if (mounted) showMessage(context, t('মিটিং মুছে ফেলা হয়েছে', 'Meeting deleted'));
+    } catch (error) {
+      if (mounted) showMessage(context, '$error', error: true);
+    }
+  }
+
+  /// Options for one meeting: the host edits or deletes it, anyone else can take it off their list.
+  Future<void> _options(Json m) async {
+    final t = context.read<Prefs>().t;
+    final p = context.palette;
+    final host = m['hostId'] == context.read<Chat>().me;
+    final live = m['status'] == 'live';
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) {
+        Widget item(String value, IconData icon, String label, {bool danger = false}) => ListTile(
+              leading: Icon(icon, color: danger ? p.danger : p.muted),
+              title: Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: danger ? p.danger : p.text)),
+              onTap: () => Navigator.pop(sheet, value),
+            );
+        return SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            item('copy', LucideIcons.link, t('লিংক কপি', 'Copy link')),
+            if (host) item('invite', LucideIcons.userPlus, t('আমন্ত্রণ', 'Invite')),
+            if (host) item('edit', LucideIcons.pencil, t('মিটিং এডিট করুন', 'Edit meeting')),
+            if (host) item('access', LucideIcons.userCheck, t('কে ঢুকতে পারবে', 'Who can join')),
+            if (host) item('delete', LucideIcons.trash2, t('মিটিং মুছুন', 'Delete meeting'), danger: true),
+            if (!host) item('leave', LucideIcons.eyeOff, t('আমার তালিকা থেকে সরান', 'Remove from my list'), danger: true),
+            const SizedBox(height: 8),
+          ]),
+        );
+      },
+    );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case 'copy':
+        Clipboard.setData(ClipboardData(text: '${Config.origin}/meet/${m['code']}'));
+        showMessage(context, t('লিংক কপি হয়েছে', 'Link copied'));
+      case 'invite':
+        await invite(m['code'] as String);
+      case 'edit':
+        await _schedule(editing: m);
+      case 'delete':
+        await _delete(m);
+      case 'access':
+        final access = await showAccessSheet(context, code: m['code'] as String, access: m['access'] as String? ?? 'trusted', live: live);
+        if (mounted) setState(() => m['access'] = access);
+      case 'leave':
+        await _hide(m);
+    }
+  }
 
   void open(String meetingCode) {
     if (!mounted) return;
@@ -123,11 +239,29 @@ class _MeetScreenState extends State<MeetScreen> {
     await load();
     if (!mounted) return;
     final link = '${Config.origin}/meet/$meetingCode';
+    var access = 'trusted';
     await showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
         title: Text(t('আপনার মিটিং লিংক', 'Here’s your meeting link')),
-        content: SelectableText(link, style: const TextStyle(fontWeight: FontWeight.w700)),
+        scrollable: true,
+        content: StatefulBuilder(
+          builder: (_, setDialog) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SelectableText(link, style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 16),
+            AccessPicker(
+              value: access,
+              onChanged: (value) async {
+                try {
+                  await saveAccess(meetingCode, value, live: false);
+                  setDialog(() => access = value);
+                } catch (error) {
+                  if (mounted) showMessage(context, '$error', error: true);
+                }
+              },
+            ),
+          ]),
+        ),
         actions: [
           TextButton(
             onPressed: () {
@@ -202,12 +336,15 @@ class _MeetScreenState extends State<MeetScreen> {
   String _title(Json m) => (m['title'] as String?)?.isNotEmpty == true ? m['title'] as String : m['code'] as String;
 
   /// Schedule a meeting for later: a title, a day and a start time; it lasts an hour unless changed.
-  Future<void> _schedule() async {
+  Future<void> _schedule({Json? editing}) async {
     final t = context.read<Prefs>().t;
-    final title = TextEditingController();
-    var day = DateTime.now();
-    var time = TimeOfDay.fromDateTime(DateTime.now().add(const Duration(minutes: 30)));
-    var minutes = 60;
+    final title = TextEditingController(text: editing?['title'] as String? ?? '');
+    final oldStart = editing?['scheduledStartAt'] != null ? DateTime.parse(editing!['scheduledStartAt'] as String).toLocal() : null;
+    final oldEnd = editing?['scheduledEndAt'] != null ? DateTime.parse(editing!['scheduledEndAt'] as String).toLocal() : null;
+    var day = oldStart ?? DateTime.now();
+    var time = TimeOfDay.fromDateTime(oldStart ?? DateTime.now().add(const Duration(minutes: 30)));
+    var minutes = oldStart != null && oldEnd != null ? oldEnd.difference(oldStart).inMinutes.clamp(15, 600) : 60;
+    var access = editing?['access'] as String? ?? 'trusted';
     final go = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -237,7 +374,7 @@ class _MeetScreenState extends State<MeetScreen> {
           return Padding(
             padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottomClearance(sheet)),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(t('মিটিংয়ের সময় ঠিক করুন', 'Schedule a meeting'), style: Theme.of(sheet).textTheme.titleLarge),
+              Text(editing != null ? t('মিটিং এডিট করুন', 'Edit meeting') : t('মিটিংয়ের সময় ঠিক করুন', 'Schedule a meeting'), style: Theme.of(sheet).textTheme.titleLarge),
               const SizedBox(height: 16),
               TextField(
                 controller: title,
@@ -248,7 +385,9 @@ class _MeetScreenState extends State<MeetScreen> {
               const SizedBox(height: 12),
               Row(children: [
                 pick(LucideIcons.calendar, listTime(start, prefs), () async {
-                  final picked = await showDatePicker(context: sheet, initialDate: day, firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 365)));
+                  final today = DateTime.now();
+                  final first = DateTime(today.year, today.month, today.day);
+                  final picked = await showDatePicker(context: sheet, initialDate: day.isBefore(first) ? first : day, firstDate: first, lastDate: today.add(const Duration(days: 365)));
                   if (picked != null) setSheet(() => day = picked);
                 }),
                 const SizedBox(width: 10),
@@ -267,8 +406,10 @@ class _MeetScreenState extends State<MeetScreen> {
                     onSelected: (_) => setSheet(() => minutes = length),
                   ),
               ]),
-              const SizedBox(height: 18),
-              GradientButton(label: t('তৈরি করুন', 'Create'), onPressed: () => Navigator.pop(sheet, true)),
+              const SizedBox(height: 16),
+              AccessPicker(value: access, onChanged: (value) => setSheet(() => access = value)),
+              const SizedBox(height: 10),
+              GradientButton(label: editing != null ? t('সেভ করুন', 'Save') : t('তৈরি করুন', 'Create'), onPressed: () => Navigator.pop(sheet, true)),
             ]),
           );
         },
@@ -281,14 +422,19 @@ class _MeetScreenState extends State<MeetScreen> {
     final start = DateTime(day.year, day.month, day.day, time.hour, time.minute);
     setState(() => busy = true);
     try {
-      await api.post('/meet/meetings', {
+      final body = {
         'title': title.text.trim(),
-        'access': 'trusted',
+        'access': access,
         'scheduledStartAt': start.toUtc().toIso8601String(),
         'scheduledEndAt': start.add(Duration(minutes: minutes)).toUtc().toIso8601String(),
-      });
+      };
+      if (editing != null) {
+        await api.patch('/meet/meetings/${editing['code']}', body);
+      } else {
+        await api.post('/meet/meetings', body);
+      }
       await load();
-      if (mounted) showMessage(context, t('মিটিং তৈরি হয়েছে', 'Meeting scheduled'));
+      if (mounted) showMessage(context, editing != null ? t('মিটিং আপডেট হয়েছে', 'Meeting updated') : t('মিটিং তৈরি হয়েছে', 'Meeting scheduled'));
     } catch (error) {
       if (mounted) showMessage(context, '$error', error: true);
     } finally {
@@ -421,6 +567,7 @@ class _MeetScreenState extends State<MeetScreen> {
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: () => open(m['code'] as String),
+                  onLongPress: () => _options(m),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
                     child: Row(children: [
@@ -442,6 +589,8 @@ class _MeetScreenState extends State<MeetScreen> {
                         }),
                         if (mine) ...[const SizedBox(width: 6), iconAction(LucideIcons.userPlus, t('আমন্ত্রণ', 'Invite'), () => invite(m['code'] as String))],
                       ],
+                      const SizedBox(width: 6),
+                      iconAction(LucideIcons.ellipsisVertical, t('আরও', 'More'), () => _options(m)),
                     ]),
                   ),
                 ),
@@ -480,6 +629,8 @@ class _MeetScreenState extends State<MeetScreen> {
             ]),
           ),
           const SizedBox(width: 8),
+          iconAction(LucideIcons.x, t('প্রত্যাখ্যান', 'Decline'), () => declineInvitation(m['code'] as String)),
+          const SizedBox(width: 6),
           pill(live ? t('যোগ দিন', 'Join') : t('গ্রহণ', 'Accept'), () async {
             await acceptInvitation(m['code'] as String);
             if (live) open(m['code'] as String);
@@ -490,7 +641,7 @@ class _MeetScreenState extends State<MeetScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(t('মিট', 'Meet')),
+        title: PageTitle(t('মিট', 'Meet')),
         titleSpacing: 20,
         actions: [
           Container(
@@ -598,7 +749,15 @@ class _MeetScreenState extends State<MeetScreen> {
 Future<void> inviteToMeeting(BuildContext context, String meetingCode) async {
   final chat = context.read<Chat>();
   final t = context.read<Prefs>().t;
+  final p = context.palette;
   final contacts = chat.ordered().where((c) => c.peerId != null && c.active).toList();
+  // Who is already invited, so the host can take an invitation back from the same list.
+  var invited = <String>{};
+  try {
+    final r = await api.get('/meet/meetings/$meetingCode');
+    invited = ((r['meeting'] as Json)['inviteeIds'] as List? ?? const []).cast<String>().toSet();
+  } catch (_) {}
+  if (!context.mounted) return;
   final userId = await showModalBottomSheet<String>(context: context, isScrollControlled: true, builder: (sheet) =>
     SafeArea(child: ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.7),
@@ -608,15 +767,31 @@ Future<void> inviteToMeeting(BuildContext context, String meetingCode) async {
         for (final contact in contacts)
           ListTile(
             leading: Avatar(name: chat.titleOf(contact), url: chat.avatarOf(contact), size: 40),
-            title: Text(chat.titleOf(contact), style: const TextStyle(fontWeight: FontWeight.w700)),
+            title: Text(chat.titleOf(contact), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+            trailing: invited.contains(contact.peerId)
+                ? Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(color: p.success.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(99)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(LucideIcons.check, size: 14, color: p.success),
+                      const SizedBox(width: 4),
+                      Text(t('আমন্ত্রিত', 'Invited'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: p.success)),
+                    ]),
+                  )
+                : Icon(LucideIcons.userPlus, size: 18, color: p.subtle),
             onTap: () => Navigator.pop(sheet, contact.peerId),
           ),
       ]),
     )));
   if (userId == null || !context.mounted) return;
   try {
-    await api.post('/meet/meetings/$meetingCode/invitees', {'userId': userId});
-    if (context.mounted) showMessage(context, t('আমন্ত্রণ পাঠানো হয়েছে', 'Invitation sent'));
+    if (invited.contains(userId)) {
+      await api.delete('/meet/meetings/$meetingCode/invitees/$userId');
+      if (context.mounted) showMessage(context, t('আমন্ত্রণ ফেরত নেওয়া হয়েছে', 'Invitation withdrawn'));
+    } else {
+      await api.post('/meet/meetings/$meetingCode/invitees', {'userId': userId});
+      if (context.mounted) showMessage(context, t('আমন্ত্রণ পাঠানো হয়েছে', 'Invitation sent'));
+    }
   } catch (error) {
     if (context.mounted) showMessage(context, '$error', error: true);
   }
@@ -1255,6 +1430,16 @@ class _InRoomState extends State<_InRoom> {
               _info(context, m);
             },
           ),
+          if (m.isHost)
+            ListTile(
+              leading: const Icon(LucideIcons.userCheck),
+              title: Text(t('কে ঢুকতে পারবে', 'Who can join')),
+              onTap: () async {
+                Navigator.pop(sheet);
+                final access = await showAccessSheet(context, code: m.code, access: m.meeting?['access'] as String? ?? 'trusted', live: true);
+                m.meeting?['access'] = access;
+              },
+            ),
           if (m.isHost)
             ListTile(
               leading: const Icon(LucideIcons.micOff),

@@ -314,7 +314,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       appBar: selecting ? _selectionBar(chat, prefs) : AppBar(
         titleSpacing: widget.archived ? 0 : 20,
         title: widget.archived
-            ? Text(t('আর্কাইভ', 'Archived'))
+            ? PageTitle(t('আর্কাইভ', 'Archived'))
             : Row(children: [
                 const LogoMark(size: 32),
                 const SizedBox(width: 10),

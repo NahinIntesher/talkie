@@ -422,7 +422,38 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: Context) {
     const me = caller(request);
     const { id, userId } = z.object({ id: contract.id, userId: contract.id }).parse(request.params);
     if (!isAdmin(await membership(db, id, me.userId))) fail('forbidden', 'Only group admins can manage join requests.');
-    await db.run('DELETE FROM group_join_requests WHERE conversation_id = ? AND user_id = ?', [id, userId]);
+    await db.tx(async (tx) => {
+      const result = await tx.run('DELETE FROM group_join_requests WHERE conversation_id = ? AND user_id = ?', [id, userId]);
+      if (!result.affectedRows) fail('not_found', 'Request not found.');
+      const admins = await tx.query<{ user_id: string }>("SELECT user_id FROM conversation_members WHERE conversation_id = ? AND left_at IS NULL AND role IN ('owner','admin')", [id]);
+      await emit(tx, ctx, 'conversation.updated', id, admins.map((a) => a.user_id), { change: 'join_requests' });
+    });
+    ctx.relay.kick();
+    return { ok: true };
+  });
+
+  /** An admin lets someone in who asked to join. They asked themselves, so their group-add privacy does not apply. */
+  app.post('/chat/groups/:id/join-requests/:userId/approve', auth, async (request) => {
+    const me = caller(request);
+    const { id, userId } = z.object({ id: contract.id, userId: contract.id }).parse(request.params);
+    if (!isAdmin(await membership(db, id, me.userId))) fail('forbidden', 'Only group admins can manage join requests.');
+    const group = await groupRow(id);
+    await db.tx(async (tx) => {
+      const request = await tx.run('DELETE FROM group_join_requests WHERE conversation_id = ? AND user_id = ?', [id, userId]);
+      if (!request.affectedRows) fail('not_found', 'Request not found.');
+      const current = await activeMemberIds(tx, id);
+      if (current.includes(userId)) return;
+      if (current.length + 1 > group.max_members) fail('conflict', `A group can have up to ${group.max_members} members.`);
+      await tx.run(
+        `INSERT INTO conversation_members (conversation_id, user_id, added_by) VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE left_at = NULL, role = 'member', joined_at = CURRENT_TIMESTAMP(3), added_by = VALUES(added_by),
+           cleared_before_message_id = 0`,
+        [id, userId, me.userId],
+      );
+      await systemMessage(tx, ctx, id, me, { type: 'members_added', actorId: me.userId, targetIds: [userId] });
+      await emit(tx, ctx, 'conversation.updated', id, [...current, userId], { change: 'members' });
+    });
+    ctx.relay.kick();
     return { ok: true };
   });
 

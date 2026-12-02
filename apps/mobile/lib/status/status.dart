@@ -175,6 +175,17 @@ class Statuses extends ChangeNotifier {
     return list;
   }
 
+  /// Muted people's updates move to the "Muted" list at the bottom.
+  Future<void> mute(String userId, bool value) async {
+    await api.put('/chat/status/mutes/$userId', {'muted': value});
+    if (value) {
+      if (!muted.contains(userId)) muted = [...muted, userId];
+    } else {
+      muted = muted.where((id) => id != userId).toList();
+    }
+    notifyListeners();
+  }
+
   Future<void> delete(String id) async {
     await api.delete('/chat/status/$id');
     await load();

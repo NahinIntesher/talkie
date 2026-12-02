@@ -33,18 +33,47 @@ class StatusScreen extends StatelessWidget {
     final t = prefs.t;
     final recent = statuses.groups.where((g) => !g.allViewed && !statuses.muted.contains(g.ownerId)).toList();
     final viewed = statuses.groups.where((g) => g.allViewed && !statuses.muted.contains(g.ownerId)).toList();
+    final mutedGroups = statuses.groups.where((g) => statuses.muted.contains(g.ownerId)).toList();
     final name = session.user?['displayName'] as String? ?? '';
 
-    Widget row(StatusGroup g) => ListTile(
+    Future<void> muteMenu(StatusGroup g) async {
+      final isMuted = statuses.muted.contains(g.ownerId);
+      final who = chat.nameOf(g.ownerId);
+      final choice = await showModalBottomSheet<bool>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(
+              leading: Icon(isMuted ? LucideIcons.bell : LucideIcons.bellOff, color: p.muted),
+              title: Text(isMuted ? t('$who-এর স্ট্যাটাস আনমিউট', 'Unmute $who') : t('$who-এর স্ট্যাটাস মিউট', 'Mute $who'), style: TextStyle(fontWeight: FontWeight.w700, color: p.text)),
+              onTap: () => Navigator.pop(sheet, true),
+            ),
+            const SizedBox(height: 8),
+          ]),
+        ),
+      );
+      if (choice != true || !context.mounted) return;
+      try {
+        await statuses.mute(g.ownerId, !isMuted);
+      } catch (error) {
+        if (context.mounted) showMessage(context, '$error', error: true);
+      }
+    }
+
+    Widget row(StatusGroup g, {bool dim = false}) => Opacity(
+        opacity: dim ? 0.6 : 1,
+        child: ListTile(
+          onLongPress: () => muteMenu(g),
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           leading: _Ring(segments: g.items.length, seen: g.allViewed, child: Avatar(name: chat.nameOf(g.ownerId), url: chat.profiles[g.ownerId]?.avatarUrl, size: 48)),
           title: Text(chat.nameOf(g.ownerId), style: const TextStyle(fontWeight: FontWeight.w800)),
           subtitle: Text(listTime(g.latest, prefs), style: TextStyle(color: p.subtle, fontWeight: FontWeight.w600)),
           onTap: () => Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => StatusViewer(items: g.items))),
-        );
+        ));
 
     return Scaffold(
-      appBar: AppBar(title: Text(t('স্ট্যাটাস', 'Status')), titleSpacing: 20, actions: [
+      appBar: AppBar(title: PageTitle(t('স্ট্যাটাস', 'Status')), titleSpacing: 20, actions: [
         BarButton(
           icon: LucideIcons.pencil,
           tooltip: t('লেখা স্ট্যাটাস', 'Text status'),
@@ -117,11 +146,14 @@ class StatusScreen extends StatelessWidget {
                   name: chat.nameOf(recent[i].ownerId),
                   avatarUrl: chat.profiles[recent[i].ownerId]?.avatarUrl,
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => StatusViewer(items: recent[i].items))),
+                  onLongPress: () => muteMenu(recent[i]),
                 ),
               ),
             ),
           if (viewed.isNotEmpty) _Header(t('দেখা হয়েছে', 'Viewed')),
           ...viewed.map(row),
+          if (mutedGroups.isNotEmpty) _Header(t('মিউট করা', 'Muted')),
+          ...mutedGroups.map((g) => row(g, dim: true)),
         ]),
       ),
     );
@@ -174,11 +206,12 @@ void _posted(BuildContext context, int count) {
 
 /// A tall preview card for a status that has not been seen yet.
 class _StoryCard extends StatelessWidget {
-  const _StoryCard({required this.group, required this.name, required this.avatarUrl, required this.onTap});
+  const _StoryCard({required this.group, required this.name, required this.avatarUrl, required this.onTap, this.onLongPress});
   final StatusGroup group;
   final String name;
   final String? avatarUrl;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -198,6 +231,7 @@ class _StoryCard extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Stack(fit: StackFit.expand, children: [
             if (thumb != null) Image.memory(thumb, fit: BoxFit.cover, gaplessPlayback: true),
             if (thumb == null && text.isNotEmpty)
@@ -234,10 +268,7 @@ class _Header extends StatelessWidget {
   const _Header(this.label);
   final String label;
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
-        child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: context.palette.subtle)),
-      );
+  Widget build(BuildContext context) => SectionLabel(label);
 }
 
 /// The segmented ring around a status avatar.

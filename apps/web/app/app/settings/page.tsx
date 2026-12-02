@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
-import { Camera, Globe, Laptop, Loader2, LogOut, Monitor, Moon, Palette, Shield, Smartphone, Sun, Trash2, User } from 'lucide-react';
+import { ArrowLeft, Camera, ChevronRight, Globe, Laptop, Loader2, LogOut, Monitor, Moon, Palette, Shield, Smartphone, Sun, Trash2, User } from 'lucide-react';
 import { uploadPhoto } from '@/lib/chat/media';
 import { historyApprovalCode, historyTransferCode, transferHistory, recoverHistory, pinStatus, restoreWithPin, setupPin, unlockPin, RecoveryKeyNeeded, type PinStatus } from '@/lib/chat/history';
 import { ready, newRecoveryCode } from '@talkie/e2ee';
@@ -21,9 +21,28 @@ type Section = 'profile' | 'privacy' | 'devices' | 'appearance';
 export default function SettingsPage() {
   const { t } = useI18n();
   const [section, setSection] = useState<Section>('profile');
+  // Phones show the list first and one section at a time; wider screens show both side by side.
+  const [opened, setOpened] = useState(false);
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('section') === 'devices') setSection('devices');
+    if (new URLSearchParams(window.location.search).get('section') === 'devices') {
+      setSection('devices');
+      setOpened(true);
+    }
+    const close = () => setOpened(false);
+    window.addEventListener('popstate', close);
+    return () => window.removeEventListener('popstate', close);
   }, []);
+  const open = (id: Section) => {
+    setSection(id);
+    if (!opened && window.matchMedia('(max-width: 767px)').matches) {
+      window.history.pushState({ settings: id }, '');
+      setOpened(true);
+    }
+  };
+  const back = () => {
+    if (window.history.state?.settings) window.history.back();
+    else setOpened(false);
+  };
   const { user } = useSession();
   // Each section's icon on its own colour, as in the phone app.
   const sections: Array<{ id: Section; label: string; icon: typeof User; tone: string }> = [
@@ -34,11 +53,11 @@ export default function SettingsPage() {
   ];
   return (
     <div className="flex h-full flex-col md:flex-row">
-      <aside className="border-b border-border bg-surface md:w-[300px] md:border-r md:border-b-0">
+      <aside className={clsx('flex-1 overflow-y-auto bg-surface md:w-[300px] md:flex-none md:border-r md:border-border', opened && 'hidden md:block')}>
         <h1 className="flex h-[4.25rem] items-center px-5 pt-2 text-2xl font-extrabold tracking-tight">{t.settings.title}</h1>
         {user && (
           <button
-            onClick={() => setSection('profile')}
+            onClick={() => open('profile')}
             className="mx-3 mt-2 mb-3 flex w-[calc(100%-1.5rem)] items-center gap-3.5 rounded-2xl border border-border bg-bg/40 p-3.5 text-left transition-colors hover:bg-surface-2"
           >
             <Avatar name={user.displayName} src={user.avatarUrl} size={52} />
@@ -48,29 +67,35 @@ export default function SettingsPage() {
             </span>
           </button>
         )}
-        {/* Phones: every section visible at once (2 × 2); wider screens: a side list. */}
-        <nav className="grid grid-cols-2 gap-1 px-3 pb-3 md:flex md:flex-col" aria-label={t.settings.title}>
+        <nav className="flex flex-col gap-1 px-3 pb-3" aria-label={t.settings.title}>
           {sections.map((item) => (
             <button
               key={item.id}
-              onClick={() => setSection(item.id)}
+              onClick={() => open(item.id)}
               aria-current={section === item.id ? 'page' : undefined}
               className={clsx(
-                'relative flex min-w-0 items-center gap-2 rounded-2xl px-2.5 py-3 text-left text-[0.84rem] font-semibold transition-colors md:gap-3 md:px-4 md:text-[0.95rem]',
-                section === item.id ? 'text-brand' : 'text-muted hover:bg-surface-2 hover:text-text',
+                'relative flex min-w-0 items-center gap-3 rounded-2xl px-3 py-3.5 text-left text-[0.97rem] font-semibold transition-colors md:px-4 md:py-3 md:text-[0.95rem]',
+                section === item.id ? 'text-text md:text-brand' : 'text-text hover:bg-surface-2 md:text-muted md:hover:text-text',
               )}
             >
-              {section === item.id && <motion.span layoutId="settings-active" className="absolute inset-0 rounded-2xl bg-brand-soft" />}
+              {section === item.id && <motion.span layoutId="settings-active" className="absolute inset-0 hidden rounded-2xl bg-brand-soft md:block" />}
               <span className={clsx('relative inline-flex size-8 shrink-0 items-center justify-center rounded-[0.6rem] text-white', item.tone)}>
                 <item.icon className="size-[1.05rem]" aria-hidden />
               </span>
-              <span className="relative truncate">{item.label}</span>
+              <span className="relative min-w-0 flex-1 truncate">{item.label}</span>
+              <ChevronRight className="relative size-4 shrink-0 text-subtle md:hidden" aria-hidden />
             </button>
           ))}
         </nav>
       </aside>
-      <main className="scrollbar-thin flex-1 overflow-y-auto">
-        <motion.div key={section} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-2xl px-4 py-8 sm:px-8">
+      <main className={clsx('scrollbar-thin flex-1 overflow-y-auto', !opened && 'hidden md:block')}>
+        <div className="sticky top-0 z-10 flex h-16 items-center gap-2 border-b border-border bg-surface/90 px-2 backdrop-blur md:hidden">
+          <button type="button" onClick={back} aria-label={t.settings.title} className="inline-flex size-10 items-center justify-center rounded-full text-text transition-colors hover:bg-surface-2">
+            <ArrowLeft className="size-5" aria-hidden />
+          </button>
+          <h2 className="truncate text-xl font-extrabold tracking-tight">{sections.find((item) => item.id === section)?.label}</h2>
+        </div>
+        <motion.div key={section} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-2xl px-4 py-5 sm:px-8 md:py-8">
           {section === 'profile' && <ProfileSection />}
           {section === 'privacy' && <PrivacySection />}
           {section === 'devices' && (

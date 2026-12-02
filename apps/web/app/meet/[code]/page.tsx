@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
-import { Ban, CheckCircle2, Hourglass, Mic, MicOff, Sparkles, Video, VideoOff } from 'lucide-react';
+import { ArrowLeft, Ban, Check, CheckCircle2, ChevronDown, Copy, Hourglass, Lock, Mic, MicOff, Sparkles, Users, Video, VideoOff } from 'lucide-react';
 import { Avatar, Button, Logo } from '@/components/ui/primitives';
 import { PreferenceControls } from '@/components/ui/preferences';
 import { MeetingRoom } from '@/components/meet/room';
@@ -38,7 +38,12 @@ const copy = {
     microphone: 'Microphone',
     blur: 'Blur background',
     noCamera: 'Camera is off',
-    permission: 'Allow Talkie to use your camera and microphone so others can see and hear you.',
+    permission: 'Camera and mic blocked',
+    copyLink: 'Copy link',
+    copied: 'Copied',
+    you: 'You',
+    back: 'Back',
+    encrypted: 'End-to-end encrypted',
   },
   bn: {
     ready: 'যোগ দিতে প্রস্তুত?',
@@ -62,7 +67,12 @@ const copy = {
     microphone: 'মাইক্রোফোন',
     blur: 'ব্যাকগ্রাউন্ড ঝাপসা',
     noCamera: 'ক্যামেরা বন্ধ',
-    permission: 'অন্যরা যেন আপনাকে দেখতে ও শুনতে পায়, তাই ক্যামেরা ও মাইক্রোফোনের অনুমতি দিন।',
+    permission: 'ক্যামেরা ও মাইক বন্ধ করা আছে',
+    copyLink: 'লিংক কপি',
+    copied: 'কপি হয়েছে',
+    you: 'আপনি',
+    back: 'ফিরে যান',
+    encrypted: 'এন্ড-টু-এন্ড এনক্রিপ্টেড',
   },
 };
 
@@ -98,13 +108,13 @@ export default function MeetingPage({ params }: { params: Promise<{ code: string
   if (phase === 'in') return <MeetingRoom />;
   return (
     <div className="ambient flex min-h-dvh flex-col">
-      <header className="flex items-center justify-between px-4 py-3 sm:px-6">
-        <Link href="/app/meet" aria-label="Talkie">
+      <header className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4">
+        <Link href="/app/meet" aria-label="Talkie" className="shrink-0">
           <Logo />
         </Link>
         <PreferenceControls />
       </header>
-      <main className="flex flex-1 items-center justify-center px-4 pb-10">{phase === 'lobby' || phase === 'joining' ? <Lobby /> : <Status />}</main>
+      <main className="flex flex-1 items-center justify-center px-4 pt-2 pb-8 sm:px-6 sm:pb-12">{phase === 'lobby' || phase === 'joining' ? <Lobby /> : <Status />}</main>
     </div>
   );
 }
@@ -164,70 +174,122 @@ function Lobby() {
     };
   }, [cam, videoDevice, audioDevice]);
 
+  const [copied, setCopied] = useState(false);
   if (!meeting) return null;
   const direct = meeting.myRole !== 'participant' || (meeting.access === 'open' && !meeting.controls.locked);
   const cameras = devices.filter((d) => d.kind === 'videoinput');
   const microphones = devices.filter((d) => d.kind === 'audioinput');
+  const hostName = nameOf(chat, meeting.hostId, t.you);
+  const copyLink = () =>
+    void navigator.clipboard.writeText(`${window.location.origin}/meet/${meeting.code}`).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    });
+  const round = (on: boolean, danger = false) =>
+    clsx(
+      'inline-flex size-12 items-center justify-center rounded-full backdrop-blur-md transition-[background-color,transform] active:scale-95 sm:size-14',
+      on ? (danger ? 'bg-red-500 text-white hover:bg-red-500/90' : 'bg-sky-500 text-white hover:bg-sky-500/90') : 'bg-white/15 text-white ring-1 ring-white/25 hover:bg-white/25',
+    );
   return (
-    <div className="grid w-full max-w-5xl items-center gap-8 lg:grid-cols-[1.4fr_1fr]">
-      <div>
-        <div className="relative aspect-video overflow-hidden rounded-[1.75rem] bg-[#11131f] shadow-float">
-          <video ref={video} autoPlay playsInline muted className={clsx('absolute inset-0 size-full scale-x-[-1] object-cover', (!cam || denied) && 'invisible', blur && 'blur-[1px]')} />
+    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="grid w-full max-w-6xl items-center gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(320px,1fr)] lg:gap-12">
+      {/* Preview */}
+      <div className="min-w-0">
+        <div className="relative aspect-[4/5] max-h-[58dvh] w-full overflow-hidden rounded-[1.75rem] bg-[#0d0f1a] shadow-float ring-1 ring-white/10 min-[480px]:aspect-video min-[480px]:max-h-none">
+          <video ref={video} autoPlay playsInline muted className={clsx('absolute inset-0 size-full scale-x-[-1] object-cover transition-[filter]', (!cam || denied) && 'invisible', blur && 'blur-md')} />
           {(!cam || denied) && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/80">
-              <Avatar name={user?.displayName ?? ''} src={user?.avatarUrl} size={96} />
-              <p className="text-sm">{denied ? t.permission : t.noCamera}</p>
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 pb-20 text-center">
+              <span className="pointer-events-none absolute size-56 rounded-full bg-brand/15 blur-3xl" aria-hidden />
+              <Avatar name={user?.displayName ?? ''} src={user?.avatarUrl} size={104} className="relative ring-4 ring-white/10" />
+              <span className="relative inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-bold text-white/85 backdrop-blur">
+                <VideoOff className="size-4" aria-hidden />
+                {denied ? t.permission : t.noCamera}
+              </span>
             </div>
           )}
-          <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 bg-gradient-to-t from-black/60 to-transparent p-4 pt-10">
-            <button onClick={() => setMic(!mic)} aria-label={t.microphone} aria-pressed={!mic} className={clsx('inline-flex size-13 items-center justify-center rounded-full border transition', mic ? 'border-white/40 text-white hover:bg-white/10' : 'border-red-500 bg-red-500 text-white')}>
+          {/* Name chip and mic level */}
+          <div className="absolute top-3 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-full bg-black/45 py-1.5 pr-3.5 pl-2 text-sm font-bold text-white backdrop-blur-md">
+            <span className="flex h-4 items-end gap-0.5" aria-hidden>
+              {[0.2, 0.5, 0.8].map((threshold, index) => (
+                <span key={index} className={clsx('w-1 rounded-full transition-all duration-75', mic && !denied && level > threshold * 0.4 ? 'bg-emerald-400' : 'bg-white/35')} style={{ height: `${6 + index * 4}px` }} />
+              ))}
+            </span>
+            <span className="truncate">{user?.displayName}</span>
+          </div>
+          <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 bg-gradient-to-t from-black/70 via-black/30 to-transparent px-4 pt-14 pb-4 sm:gap-4 sm:pb-5">
+            <button type="button" onClick={() => setMic(!mic)} aria-label={t.microphone} title={t.microphone} aria-pressed={!mic} className={round(!mic, true)}>
               {mic ? <Mic className="size-5" /> : <MicOff className="size-5" />}
             </button>
-            <button onClick={() => setCam(!cam)} aria-label={t.camera} aria-pressed={!cam} className={clsx('inline-flex size-13 items-center justify-center rounded-full border transition', cam ? 'border-white/40 text-white hover:bg-white/10' : 'border-red-500 bg-red-500 text-white')}>
+            <button type="button" onClick={() => setCam(!cam)} aria-label={t.camera} title={t.camera} aria-pressed={!cam} className={round(!cam, true)}>
               {cam ? <Video className="size-5" /> : <VideoOff className="size-5" />}
             </button>
-            <button onClick={() => setBlur(!blur)} aria-label={t.blur} aria-pressed={blur} className={clsx('inline-flex size-13 items-center justify-center rounded-full border transition', blur ? 'border-sky-400 bg-sky-500 text-white' : 'border-white/40 text-white hover:bg-white/10')}>
+            <button type="button" onClick={() => setBlur(!blur)} aria-label={t.blur} title={t.blur} aria-pressed={blur} disabled={!cam || denied} className={clsx(round(blur), 'disabled:opacity-40')}>
               <Sparkles className="size-5" />
             </button>
           </div>
-          {mic && !denied && (
-            <div className="absolute bottom-5 left-5 flex h-6 items-end gap-0.5" aria-hidden>
-              {[0.2, 0.5, 0.8].map((threshold, index) => (
-                <span key={index} className={clsx('w-1.5 rounded-full transition-all duration-75', level > threshold * 0.4 ? 'bg-emerald-400' : 'bg-white/30')} style={{ height: `${8 + index * 6}px` }} />
-              ))}
-            </div>
-          )}
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <select aria-label={t.microphone} value={audioDevice} onChange={(e) => setAudioDevice(e.target.value)} className="h-11 rounded-xl border border-border bg-surface px-3 text-sm">
-            {!microphones.length && <option value="">🎙 {t.microphone}</option>}
-            {microphones.map((d) => (
-              <option key={d.deviceId} value={d.deviceId}>
-                🎙 {d.label || t.microphone}
-              </option>
-            ))}
-          </select>
-          <select aria-label={t.camera} value={videoDevice} onChange={(e) => setVideoDevice(e.target.value)} className="h-11 rounded-xl border border-border bg-surface px-3 text-sm">
-            {!cameras.length && <option value="">📷 {t.camera}</option>}
-            {cameras.map((d) => (
-              <option key={d.deviceId} value={d.deviceId}>
-                📷 {d.label || t.camera}
-              </option>
-            ))}
-          </select>
+        <div className="mt-3 grid gap-2.5 min-[560px]:grid-cols-2 sm:mt-4 sm:gap-3">
+          <DevicePicker icon={<Mic className="size-4" />} label={t.microphone} value={audioDevice} onChange={setAudioDevice} options={microphones} />
+          <DevicePicker icon={<Video className="size-4" />} label={t.camera} value={videoDevice} onChange={setVideoDevice} options={cameras} />
         </div>
       </div>
-      <div className="text-center lg:text-left">
-        <h1 className="text-3xl font-extrabold tracking-tight">{meeting.title || t.ready}</h1>
-        <p className="mt-2 text-muted">{t.host.replace('{name}', nameOf(chat, meeting.hostId, locale === 'bn' ? 'আপনি' : 'You'))}</p>
-        <p className="mt-1 text-sm text-subtle">{meeting.participantCount ? t.inCall.replace('{n}', String(meeting.participantCount)) : t.nobody}</p>
-        {error && <p role="alert" className="mt-4 rounded-2xl bg-danger-soft px-4 py-3 text-sm font-medium text-danger">{error}</p>}
-        <Button size="lg" className="mt-6 min-w-48" loading={phase === 'joining'} onClick={() => void join({ mic, cam, blur, videoDevice: videoDevice || undefined, audioDevice: audioDevice || undefined })}>
+
+      {/* Details and join */}
+      <div className="rounded-[1.75rem] border border-border bg-surface/80 p-5 shadow-soft backdrop-blur sm:p-7">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-success-soft px-2.5 py-1 text-xs font-extrabold text-success">
+          <Lock className="size-3.5" aria-hidden />
+          {t.encrypted}
+        </span>
+        <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-balance [overflow-wrap:anywhere] sm:text-3xl">{meeting.title || t.ready}</h1>
+        <div className="mt-5 space-y-3">
+          <div className="flex items-center gap-3">
+            <Avatar name={meeting.hostId === user?.id ? (user?.displayName ?? hostName) : hostName} src={meeting.hostId === user?.id ? user?.avatarUrl : chat.profiles[meeting.hostId]?.avatarUrl} size={40} />
+            <div className="min-w-0">
+              <p className="truncate font-bold">{hostName}</p>
+              <p className="text-sm font-semibold text-subtle">{locale === 'bn' ? 'হোস্ট' : 'Host'}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-2 text-muted">
+              <Users className="size-5" aria-hidden />
+            </span>
+            <p className="min-w-0 font-semibold text-muted">{meeting.participantCount ? t.inCall.replace('{n}', String(meeting.participantCount)) : t.nobody}</p>
+          </div>
+        </div>
+        {error && <p role="alert" className="mt-5 rounded-2xl bg-danger-soft px-4 py-3 text-sm font-semibold text-danger">{error}</p>}
+        <Button size="lg" block className="mt-6" loading={phase === 'joining'} onClick={() => void join({ mic, cam, blur, videoDevice: videoDevice || undefined, audioDevice: audioDevice || undefined })}>
           {direct ? t.joinNow : t.ask}
         </Button>
-        <p className="mt-4 font-mono text-sm text-subtle">{meeting.code}</p>
+        <div className="mt-3 flex items-center gap-2 rounded-2xl bg-surface-2 p-1.5 pl-4">
+          <span className="min-w-0 flex-1 truncate font-mono text-sm font-semibold text-muted">{meeting.code}</span>
+          <button type="button" onClick={copyLink} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-surface px-3 text-sm font-bold text-text shadow-soft transition-colors hover:bg-surface-3">
+            {copied ? <Check className="size-4 text-success" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+            {copied ? t.copied : t.copyLink}
+          </button>
+        </div>
+        <Link href="/app/meet" className="mt-4 inline-flex items-center gap-1.5 text-sm font-bold text-subtle transition-colors hover:text-text">
+          <ArrowLeft className="size-4" aria-hidden />
+          {t.back}
+        </Link>
       </div>
-    </div>
+    </motion.div>
+  );
+}
+
+function DevicePicker({ icon, label, value, onChange, options }: { icon: React.ReactNode; label: string; value: string; onChange: (value: string) => void; options: MediaDeviceInfo[] }) {
+  return (
+    <label className="relative flex h-12 min-w-0 items-center gap-2.5 rounded-2xl border border-border bg-surface px-3.5 text-sm font-semibold shadow-soft transition-colors focus-within:ring-1 focus-within:ring-[var(--ring-field)] hover:bg-surface-2">
+      <span className="shrink-0 text-subtle">{icon}</span>
+      <span className="sr-only">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-full min-w-0 flex-1 cursor-pointer appearance-none truncate bg-transparent pr-6 outline-none">
+        {!options.length && <option value="">{label}</option>}
+        {options.map((d) => (
+          <option key={d.deviceId} value={d.deviceId}>
+            {d.label || label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-3.5 size-4 text-subtle" aria-hidden />
+    </label>
   );
 }
 
@@ -245,7 +307,7 @@ function Status() {
   }[phase as 'loading' | 'waiting' | 'denied' | 'removed' | 'ended' | 'missing'] ?? { icon: null, title: '', hint: '' };
   if (phase === 'loading') return <div className="size-10 animate-spin rounded-full border-4 border-brand/25 border-t-brand" aria-label="Loading" />;
   return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="max-w-md text-center">
+    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md rounded-[1.75rem] border border-border bg-surface/80 px-6 py-10 text-center shadow-soft backdrop-blur sm:px-10">
       <span className={clsx('mx-auto inline-flex size-24 items-center justify-center rounded-[2rem]', phase === 'waiting' ? 'bg-brand-soft text-brand' : phase === 'ended' ? 'bg-success-soft text-success' : 'bg-danger-soft text-danger')}>
         {phase === 'waiting' ? (
           <motion.span animate={{ rotate: [0, 180, 180, 360] }} transition={{ repeat: Infinity, duration: 2.4 }}>
@@ -255,9 +317,8 @@ function Status() {
           content.icon
         )}
       </span>
-      <h1 className="mt-6 text-2xl font-extrabold">{content.title}</h1>
-      {content.hint && <p className="mt-2 text-muted">{content.hint}</p>}
-      <div className="mt-8 flex justify-center gap-3">
+      <h1 className="mt-6 text-2xl font-extrabold text-balance">{content.title}</h1>
+      <div className="mt-8 flex flex-wrap justify-center gap-3">
         {(phase === 'ended' || phase === 'removed') && phase === 'ended' && (
           <Button onClick={() => void loadMeeting(code)} variant="outline">
             {t.rejoin}
