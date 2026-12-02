@@ -509,19 +509,26 @@ class _MeetScreenState extends State<MeetScreen> {
           icon: Icon(icon, size: 17),
         );
 
-    Widget labelled(IconData icon, String label, VoidCallback onTap) => Material(
-          color: p.surface2,
-          shape: const StadiumBorder(),
+    // One of the card's actions: equal width, side by side, the label shrinking to fit narrow phones.
+    Widget action(IconData icon, String label, VoidCallback onTap, {Color? fill, Color? ink}) => Material(
+          color: fill ?? p.surface2,
+          borderRadius: BorderRadius.circular(14),
           child: InkWell(
-            customBorder: const StadiumBorder(),
+            borderRadius: BorderRadius.circular(14),
             onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(icon, size: 15, color: p.muted),
-                const SizedBox(width: 6),
-                Text(label, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: p.muted)),
-              ]),
+            child: SizedBox(
+              height: 42,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(icon, size: 16, color: ink ?? p.text),
+                    const SizedBox(width: 6),
+                    Text(label, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: ink ?? p.text)),
+                  ]),
+                ),
+              ),
             ),
           ),
         );
@@ -583,9 +590,10 @@ class _MeetScreenState extends State<MeetScreen> {
                   onTap: () => open(m['code'] as String),
                   onLongPress: () => _options(m),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
-                    // The full name on up to two lines, what and when under it, then clear labelled actions.
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+                    // The full name on up to two lines, what and when under it, then the actions side by side.
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Container(
                         width: 42,
                         height: 42,
@@ -610,18 +618,27 @@ class _MeetScreenState extends State<MeetScreen> {
                             const SizedBox(height: 2),
                             Text(m['code'] as String, maxLines: 1, style: TextStyle(color: p.subtle, fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 0.3)),
                           ],
-                          const SizedBox(height: 10),
-                          Wrap(spacing: 8, runSpacing: 8, children: [
-                            if (live) pill(t('যোগ দিন', 'Join'), () => open(m['code'] as String), color: p.success, text: const Color(0xFF04150C)),
-                            labelled(LucideIcons.link, t('লিংক কপি', 'Copy link'), () {
-                              Clipboard.setData(ClipboardData(text: '${Config.origin}/meet/${m['code']}'));
-                              showMessage(context, t('লিংক কপি হয়েছে', 'Link copied'));
-                            }),
-                            if (mine) labelled(LucideIcons.userPlus, t('আমন্ত্রণ', 'Invite'), () => invite(m['code'] as String)),
-                          ]),
                         ]),
                       ),
                       iconAction(LucideIcons.ellipsisVertical, t('আরও', 'More'), () => _options(m)),
+                    ]),
+                    const SizedBox(height: 12),
+                    Row(children: [
+                      if (live) ...[
+                        Expanded(child: action(LucideIcons.video, t('যোগ দিন', 'Join'), () => open(m['code'] as String), fill: p.success, ink: const Color(0xFF04150C))),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: action(LucideIcons.link, t('লিংক কপি', 'Copy link'), () {
+                          Clipboard.setData(ClipboardData(text: '${Config.origin}/meet/${m['code']}'));
+                          showMessage(context, t('লিংক কপি হয়েছে', 'Link copied'));
+                        }),
+                      ),
+                      if (mine) ...[
+                        const SizedBox(width: 8),
+                        Expanded(child: action(LucideIcons.userPlus, t('আমন্ত্রণ', 'Invite'), () => invite(m['code'] as String))),
+                      ],
+                    ]),
                     ]),
                   ),
                 ),
