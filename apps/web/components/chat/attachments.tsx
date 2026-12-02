@@ -154,7 +154,7 @@ export function DocumentAttachment({ attachment, uploading, mine }: { attachment
     link.click();
   };
   return (
-    <button onClick={save} className={clsx('-mx-1 mb-1 flex w-72 max-w-full items-center gap-3 rounded-xl p-2.5 text-left', mine ? 'bg-[var(--bubble-ink-12)]' : 'bg-surface-2')}>
+    <button onClick={save} className={clsx('-mx-1 mb-1 flex w-72 max-w-full items-center gap-3 rounded-xl p-2.5 text-left', mine ? 'bg-[var(--bubble-ink-12)]' : 'bg-surface-2 dark:bg-surface-3')}>
       <span className={clsx('relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl', mine ? 'bg-[var(--bubble-ink-20)]' : 'bg-brand-soft text-brand')}>
         <Icon className="size-6" aria-hidden />
       </span>

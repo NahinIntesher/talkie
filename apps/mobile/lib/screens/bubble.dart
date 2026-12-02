@@ -39,8 +39,14 @@ class _MessageBubbleState extends State<MessageBubble> {
     final mine = m.senderId == chat.me;
     final callEntry = !m.deleted && m.kind == 'call';
     final media = m.kind == 'image' || m.kind == 'video';
-    final fg = mine ? p.bubbleOutText : p.text;
-    final meta = mine ? p.bubbleOutText.withValues(alpha: 0.75) : p.subtle;
+    // Photos, videos and files sit in a quiet frame like WhatsApp: white in light mode, dark in dark mode,
+    // whoever sent them. Only text and voice keep the gold bubble.
+    final framed = !m.deleted && m.unreadable == null && m.attachments.isNotEmpty && m.kind != 'voice';
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final frame = dark ? p.surface2 : p.surface;
+    final gold = mine && !framed;
+    final fg = gold ? p.bubbleOutText : p.text;
+    final meta = gold ? p.bubbleOutText.withValues(alpha: 0.75) : p.subtle;
     const r = Radius.circular(22);
     const tight = Radius.circular(12);
     final radius = BorderRadius.only(
@@ -68,7 +74,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       ]);
     } else {
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        for (final a in m.attachments) Padding(padding: EdgeInsets.only(bottom: (m.text ?? '').isNotEmpty ? 6 : 0), child: AttachmentView(message: m, attachment: a, mine: mine)),
+        for (final a in m.attachments) Padding(padding: EdgeInsets.only(bottom: (m.text ?? '').isNotEmpty ? 6 : 0), child: AttachmentView(message: m, attachment: a, mine: gold)),
         if (m.poll != null) PollView(message: m, mine: mine),
         if ((m.text ?? '').isNotEmpty) Padding(padding: EdgeInsets.symmetric(horizontal: media ? 6 : 0), child: _LinkText(text: m.text!, color: fg)),
       ]);
@@ -78,20 +84,20 @@ class _MessageBubbleState extends State<MessageBubble> {
       if (m.starred) Padding(padding: const EdgeInsets.only(right: 3), child: Icon(LucideIcons.star, size: 11, color: meta)),
       if (m.editedAt != null && !m.deleted) Text('${t('সম্পাদিত', 'edited')} · ', style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
       Text(clock(m.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
-      if (mine) ...[const SizedBox(width: 3), Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: true)],
+      if (mine) ...[const SizedBox(width: 3), Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: gold)],
     ]);
 
-    final reply = m.replyToId != null && !m.deleted ? _ReplyQuote(conversationId: m.conversationId, messageId: m.replyToId!, mine: mine) : null;
+    final reply = m.replyToId != null && !m.deleted ? _ReplyQuote(conversationId: m.conversationId, messageId: m.replyToId!, mine: gold) : null;
     final progress = chat.uploads[m.id];
 
     final bubble = callEntry ? _CallHistoryCard(message: m, mine: mine) : Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
       padding: media && (m.text ?? '').isEmpty ? const EdgeInsets.all(4) : EdgeInsets.fromLTRB(media ? 4 : 13, media ? 4 : 8, media ? 4 : 13, 7),
       decoration: BoxDecoration(
-        color: mine ? null : p.surface,
-        gradient: mine ? LinearGradient(colors: [p.bubbleOut, Color.lerp(p.bubbleOut, Colors.black, 0.06)!], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
+        color: gold ? null : (framed ? frame : p.surface),
+        gradient: gold ? LinearGradient(colors: [p.bubbleOut, Color.lerp(p.bubbleOut, Colors.black, 0.06)!], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
         borderRadius: radius,
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 6, offset: const Offset(0, 2))],
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.25 : 0.06), blurRadius: 6, offset: const Offset(0, 2))],
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (widget.conversation.isGroup && !mine && widget.firstOfRun)
@@ -108,7 +114,7 @@ class _MessageBubbleState extends State<MessageBubble> {
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen(historyFirst: true))),
             child: Text(t('চ্যাট ইতিহাস ফিরিয়ে আনুন', 'Restore chat history')),
           ),
-        if (progress != null) Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: p.bubbleOutText, backgroundColor: p.bubbleOutText.withValues(alpha: 0.16))),
+        if (progress != null) Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: gold ? p.bubbleOutText : p.brand, backgroundColor: (gold ? p.bubbleOutText : p.text).withValues(alpha: 0.16))),
         Padding(padding: EdgeInsets.only(top: 2, right: media ? 6 : 0), child: Align(alignment: Alignment.centerRight, widthFactor: 1, child: time)),
       ]),
     );

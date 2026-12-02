@@ -321,7 +321,7 @@ class _DocumentState extends State<_Document> {
       child: Container(
         width: 240,
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: widget.mine ? p.bubbleOutText.withValues(alpha: 0.14) : p.surface2, borderRadius: BorderRadius.circular(14)),
+        decoration: BoxDecoration(color: widget.mine ? p.bubbleOutText.withValues(alpha: 0.14) : (Theme.of(context).brightness == Brightness.dark ? p.surface3 : p.surface2), borderRadius: BorderRadius.circular(14)),
         child: Row(children: [
           Container(
             width: 42,

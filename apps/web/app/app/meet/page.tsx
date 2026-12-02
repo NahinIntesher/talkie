@@ -407,10 +407,11 @@ export default function MeetPage() {
                           onClick={() => router.push(`/meet/${meeting.code}`)}
                           onKeyDown={(event) => event.key === 'Enter' && router.push(`/meet/${meeting.code}`)}
                           className={clsx(
-                            'flex cursor-pointer items-start gap-3.5 rounded-3xl border p-4 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)]',
+                            'flex cursor-pointer flex-col gap-3 rounded-3xl border p-4 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)]',
                             live ? 'border-success/40 bg-success/[0.06] hover:bg-success/10' : 'border-border bg-surface hover:bg-surface-2',
                           )}
                         >
+                          <div className="flex items-start gap-3.5">
                           <span
                             className={clsx(
                               'inline-flex size-11 shrink-0 items-center justify-center rounded-2xl',
@@ -434,24 +435,27 @@ export default function MeetPage() {
                               {meeting.hostId !== chat.me?.userId && ` · ${nameOf(chat, meeting.hostId, '')}`}
                             </p>
                             {meeting.title && <p className="mt-0.5 truncate font-mono text-xs text-subtle">{meeting.code}</p>}
-                            <div className="mt-3 flex flex-wrap items-center gap-2">
+                          </div>
+                          </div>
+                          {/* The actions side by side, equal width, under the whole card. */}
+                          <div className="grid auto-cols-fr grid-flow-col gap-2">
                               {live && (
-                                <Button size="sm" className="!rounded-full !bg-success !text-[#04150c] !shadow-none" leading={<Video className="size-4" aria-hidden />} onClick={(event) => (event.stopPropagation(), router.push(`/meet/${meeting.code}`))}>
-                                  {t.join}
-                                </Button>
+                                <button type="button" onClick={(event) => (event.stopPropagation(), router.push(`/meet/${meeting.code}`))} className="inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-2xl bg-success px-2 text-sm font-bold text-[#04150c] transition-opacity hover:opacity-90">
+                                  <Video className="size-4 shrink-0" aria-hidden />
+                                  <span className="truncate">{t.join}</span>
+                                </button>
                               )}
-                              <button type="button" onClick={(event) => (event.stopPropagation(), copyLink(meeting.code))} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-2 px-3.5 text-sm font-bold text-muted transition-colors hover:text-text">
-                                <Link2 className="size-4" aria-hidden />
-                                {t.copy}
+                              <button type="button" onClick={(event) => (event.stopPropagation(), copyLink(meeting.code))} className="inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-2xl bg-surface-2 px-2 text-sm font-bold text-text transition-colors hover:bg-surface-3">
+                                <Link2 className="size-4 shrink-0" aria-hidden />
+                                <span className="truncate">{t.copy}</span>
                               </button>
                               {mine && (
-                                <button type="button" onClick={(event) => (event.stopPropagation(), setInviting(meeting))} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-2 px-3.5 text-sm font-bold text-muted transition-colors hover:text-text">
-                                  <UserPlus className="size-4" aria-hidden />
-                                  {locale === 'bn' ? 'আমন্ত্রণ' : 'Invite'}
+                                <button type="button" onClick={(event) => (event.stopPropagation(), setInviting(meeting))} className="inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-2xl bg-surface-2 px-2 text-sm font-bold text-text transition-colors hover:bg-surface-3">
+                                  <UserPlus className="size-4 shrink-0" aria-hidden />
+                                  <span className="truncate">{locale === 'bn' ? 'আমন্ত্রণ' : 'Invite'}</span>
                                 </button>
                               )}
                             </div>
-                          </div>
                         </div>
                       </div>
                     </motion.li>
