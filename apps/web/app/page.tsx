@@ -14,7 +14,6 @@ import {
   Mic,
   MonitorUp,
   Phone,
-  ShieldCheck,
   Sparkles,
   Users,
   Video,
@@ -123,10 +122,7 @@ export default function Landing() {
             <motion.div {...enter} transition={{ delay: 0.31 }} className="mt-5 max-w-xl">
               <StoreButtons />
             </motion.div>
-            <motion.p {...enter} transition={{ delay: 0.34 }} className="mt-6 flex items-center gap-2 text-sm text-subtle">
-              <ShieldCheck className="size-4 text-success" aria-hidden />
-              {t.hero.trust}
-            </motion.p>
+
           </div>
           <HeroPreview />
         </div>
@@ -218,8 +214,6 @@ export default function Landing() {
             </div>
             <div className="flex flex-col gap-3">
               <StoreButtons />
-              <p className="text-sm font-semibold text-muted">{t.android.file}</p>
-              <p className="text-[0.8rem] leading-snug text-muted">{t.android.install}</p>
             </div>
           </div>
         </motion.div>
