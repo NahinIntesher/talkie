@@ -124,7 +124,7 @@ export default function Landing() {
                 </Button>
               </Link>
             </motion.div>
-            <motion.div {...enter} transition={{ delay: 0.31 }} className="mt-5 max-w-xl">
+            <motion.div {...enter} transition={{ delay: 0.31 }} className="mt-6 max-w-xl">
               <StoreButtons />
             </motion.div>
 
@@ -218,7 +218,7 @@ export default function Landing() {
               </ul>
             </div>
             <div className="flex flex-col gap-3">
-              <StoreButtons />
+              <StoreButtons className="sm:gap-x-4 sm:gap-y-4" />
             </div>
           </div>
         </motion.div>
