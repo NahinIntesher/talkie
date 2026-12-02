@@ -8,7 +8,7 @@ export const APK_URL = '/Talkie.apk';
 
 const copy = {
   en: { android: 'Android', apk: 'Download for', label: 'Download for Android', ios: 'App Store', play: 'Google Play', soon: 'Coming soon', getOn: 'Get it on', downloadOn: 'Download on' },
-  bn: { android: 'Android', apk: 'ডাউনলোড করুন', label: 'Android অ্যাপ ডাউনলোড করুন', ios: 'App Store', play: 'Google Play', soon: 'শিগগিরই', getOn: 'শিগগিরই আসছে', downloadOn: 'শিগগিরই আসছে' },
+  bn: { android: 'Android', apk: 'ডাউনলোড করুন', label: 'Android অ্যাপ ডাউনলোড করুন', ios: 'App Store', play: 'Google Play', soon: 'শিগগিরই', getOn: '', downloadOn: '' },
 };
 
 function AndroidLogo({ className }: { className?: string }) {
@@ -36,7 +36,7 @@ function PlayLogo({ className }: { className?: string }) {
 }
 
 const badge =
-  'relative inline-flex h-14 min-w-0 items-center gap-2.5 rounded-2xl px-3.5 text-left transition-[transform,box-shadow,background-color] duration-200';
+  'relative inline-flex min-h-14 min-w-0 items-center gap-2.5 rounded-2xl px-3 py-2.5 text-left transition-[transform,box-shadow,background-color] duration-200 sm:px-3.5';
 
 /**
  * App store badges: the Android app downloads now; the App Store and Google Play ones are shown as coming soon.
@@ -47,39 +47,40 @@ export function StoreButtons({ className }: { className?: string }) {
   const t = copy[locale];
   // The one that works now spans the row; the two coming soon sit side by side under it.
   return (
-    <div className={clsx('grid grid-cols-2 gap-3', className)}>
+    <div className={clsx('grid grid-cols-1 gap-3 min-[360px]:grid-cols-2', className)}>
       <a
         href={APK_URL}
         download="Talkie.apk"
         aria-label={t.label}
-        className="bg-brand-gradient group col-span-2 flex h-16 min-w-0 items-center gap-3.5 rounded-2xl px-3 text-on-brand shadow-[0_14px_34px_-14px_var(--brand)] transition-[transform,box-shadow,filter] duration-200 hover:-translate-y-0.5 hover:brightness-105 hover:shadow-[0_18px_40px_-14px_var(--brand)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]"
+        className="bg-brand-gradient group col-span-full flex min-h-16 min-w-0 items-center gap-3 rounded-2xl px-3 py-2.5 text-on-brand sm:gap-3.5 shadow-[0_14px_34px_-14px_var(--brand)] transition-[transform,box-shadow,filter] duration-200 hover:-translate-y-0.5 hover:brightness-105 hover:shadow-[0_18px_40px_-14px_var(--brand)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]"
       >
-        <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm">
-          <AndroidLogo className="size-7 text-[#3ddc84]" />
+        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm sm:size-11">
+          <AndroidLogo className="size-6 text-[#3ddc84] sm:size-7" />
         </span>
-        <span className="min-w-0 flex-1 leading-tight">
-          <span className="block truncate text-[1.02rem] font-extrabold">{t.label}</span>
-          <span className="mt-0.5 block truncate text-xs font-bold opacity-70">Talkie.apk</span>
+        {/* Wraps instead of cutting off on narrow phones and in Bangla. */}
+        <span className="min-w-0 flex-1 leading-snug">
+          <span className="block text-[clamp(0.92rem,3.4vw,1.02rem)] font-extrabold [overflow-wrap:anywhere]">{t.label}</span>
+          <span className="mt-0.5 block text-xs font-bold opacity-70">Talkie.apk</span>
         </span>
-        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-black/10 transition-transform group-hover:translate-y-0.5">
+        <span className="hidden size-10 shrink-0 items-center justify-center rounded-full bg-black/10 transition-transform group-hover:translate-y-0.5 min-[340px]:inline-flex">
           <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />
           </svg>
         </span>
       </a>
       <span aria-disabled="true" className={clsx(badge, 'cursor-default border border-border bg-surface text-text')}>
-        <AppleLogo className="size-6 shrink-0 opacity-80" />
+        <AppleLogo className="size-5 shrink-0 opacity-80 sm:size-6" />
         <span className="min-w-0 leading-tight">
-          <span className="block truncate text-[0.7rem] font-semibold text-muted">{t.downloadOn}</span>
-          <span className="block truncate text-[0.95rem] font-extrabold">{t.ios}</span>
+          {t.downloadOn && <span className="block text-[0.7rem] font-semibold text-muted">{t.downloadOn}</span>}
+          <span className="block text-[0.95rem] font-extrabold [overflow-wrap:anywhere]">{t.ios}</span>
         </span>
         <span className="absolute -top-2 right-3 rounded-full bg-brand-soft px-2 py-0.5 text-[0.65rem] font-extrabold text-brand">{t.soon}</span>
       </span>
       <span aria-disabled="true" className={clsx(badge, 'cursor-default border border-border bg-surface text-text')}>
-        <PlayLogo className="size-6 shrink-0 opacity-80" />
+        <PlayLogo className="size-5 shrink-0 opacity-80 sm:size-6" />
         <span className="min-w-0 leading-tight">
-          <span className="block truncate text-[0.7rem] font-semibold text-muted">{t.getOn}</span>
-          <span className="block truncate text-[0.95rem] font-extrabold">{t.play}</span>
+          {t.getOn && <span className="block text-[0.7rem] font-semibold text-muted">{t.getOn}</span>}
+          <span className="block text-[0.95rem] font-extrabold [overflow-wrap:anywhere]">{t.play}</span>
         </span>
         <span className="absolute -top-2 right-3 rounded-full bg-brand-soft px-2 py-0.5 text-[0.65rem] font-extrabold text-brand">{t.soon}</span>
       </span>
