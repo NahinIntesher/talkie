@@ -1637,7 +1637,36 @@ function registerConversationRoutes(app, ctx2) {
     const me = caller(request);
     const { id: id2, userId } = z4.object({ id, userId: id }).parse(request.params);
     if (!isAdmin(await membership(db2, id2, me.userId))) fail("forbidden", "Only group admins can manage join requests.");
-    await db2.run("DELETE FROM group_join_requests WHERE conversation_id = ? AND user_id = ?", [id2, userId]);
+    await db2.tx(async (tx) => {
+      const result = await tx.run("DELETE FROM group_join_requests WHERE conversation_id = ? AND user_id = ?", [id2, userId]);
+      if (!result.affectedRows) fail("not_found", "Request not found.");
+      const admins = await tx.query("SELECT user_id FROM conversation_members WHERE conversation_id = ? AND left_at IS NULL AND role IN ('owner','admin')", [id2]);
+      await emit(tx, ctx2, "conversation.updated", id2, admins.map((a) => a.user_id), { change: "join_requests" });
+    });
+    ctx2.relay.kick();
+    return { ok: true };
+  });
+  app.post("/chat/groups/:id/join-requests/:userId/approve", auth, async (request) => {
+    const me = caller(request);
+    const { id: id2, userId } = z4.object({ id, userId: id }).parse(request.params);
+    if (!isAdmin(await membership(db2, id2, me.userId))) fail("forbidden", "Only group admins can manage join requests.");
+    const group = await groupRow(id2);
+    await db2.tx(async (tx) => {
+      const request2 = await tx.run("DELETE FROM group_join_requests WHERE conversation_id = ? AND user_id = ?", [id2, userId]);
+      if (!request2.affectedRows) fail("not_found", "Request not found.");
+      const current = await activeMemberIds(tx, id2);
+      if (current.includes(userId)) return;
+      if (current.length + 1 > group.max_members) fail("conflict", `A group can have up to ${group.max_members} members.`);
+      await tx.run(
+        `INSERT INTO conversation_members (conversation_id, user_id, added_by) VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE left_at = NULL, role = 'member', joined_at = CURRENT_TIMESTAMP(3), added_by = VALUES(added_by),
+           cleared_before_message_id = 0`,
+        [id2, userId, me.userId]
+      );
+      await systemMessage(tx, ctx2, id2, me, { type: "members_added", actorId: me.userId, targetIds: [userId] });
+      await emit(tx, ctx2, "conversation.updated", id2, [...current, userId], { change: "members" });
+    });
+    ctx2.relay.kick();
     return { ok: true };
   });
   app.patch("/chat/conversations/:id/settings", auth, async (request) => {
@@ -1852,6 +1881,12 @@ function registerMessageRoutes(app, ctx2) {
     const member = await membership(db2, id2, me.userId);
     await canSend(member, me);
     const keys = await checkKeys(id2, me, input.keys);
+    let sealed;
+    if (input.kind === "text" && input.ciphertext.length <= 2400 && keys.length <= 64) {
+      const self = (await messageRecipients(ctx2, id2)).find((device2) => device2.deviceId === me.deviceId);
+      if (self?.identityKey)
+        sealed = { ciphertext: input.ciphertext, nonce: input.nonce, senderDeviceId: me.deviceId, senderIdentityKey: self.identityKey, keys: Object.fromEntries(keys.map((key) => [key.deviceId, key.sealedKey])) };
+    }
     const mediaIds = [...new Set(input.mediaIds)];
     if (mediaIds.length) {
       const valid = await ctx2.media.verify(me.userId, mediaIds, ["message"]);
@@ -1901,7 +1936,8 @@ function registerMessageRoutes(app, ctx2) {
           senderId: me.userId,
           kind: input.kind,
           mutedBy: muted.map((row) => row.user_id),
-          groupName: group?.name ?? null
+          groupName: group?.name ?? null,
+          ...sealed ? { sealed } : {}
         });
       });
     } catch (error) {

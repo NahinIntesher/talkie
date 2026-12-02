@@ -1394,10 +1394,22 @@ function registerCallRoutes(app, ctx2) {
     const { before } = z3.object({ before: id.optional() }).parse(request.query);
     const rows = await db2.query(
       `SELECT c.* FROM call_participants p JOIN calls c ON c.id = p.call_id
-       WHERE p.user_id = ? AND c.id < ? ORDER BY c.id DESC LIMIT 50`,
+       WHERE p.user_id = ? AND p.hidden_at IS NULL AND c.id < ? ORDER BY c.id DESC LIMIT 50`,
       [me.userId, before ?? "18446744073709551615"]
     );
     return { calls: await Promise.all(rows.map((row) => view(row, me))) };
+  });
+  app.post("/meet/calls/hide", auth, async (request) => {
+    const me = caller(request);
+    const { ids: ids2, all } = z3.object({ ids: z3.array(id).max(200).optional(), all: z3.boolean().optional() }).parse(request.body);
+    if (!all && !ids2?.length) fail("bad_request", "Choose calls to delete.");
+    const finished = "c.state NOT IN ('ringing','active')";
+    const result = all ? await db2.run(`UPDATE call_participants p JOIN calls c ON c.id = p.call_id SET p.hidden_at = CURRENT_TIMESTAMP(3) WHERE p.user_id = ? AND p.hidden_at IS NULL AND ${finished}`, [me.userId]) : await db2.run(
+      `UPDATE call_participants p JOIN calls c ON c.id = p.call_id SET p.hidden_at = CURRENT_TIMESTAMP(3)
+           WHERE p.user_id = ? AND p.hidden_at IS NULL AND ${finished} AND p.call_id IN (${ids2.map(() => "?").join(",")})`,
+      [me.userId, ...ids2]
+    );
+    return { hidden: result.affectedRows };
   });
   async function reconcile(call) {
     const claimed = await db2.run("UPDATE calls SET media_checked_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND state = 'active' AND (media_checked_at IS NULL OR media_checked_at < CURRENT_TIMESTAMP(3) - INTERVAL 25 SECOND)", [call.id]);
@@ -1598,7 +1610,7 @@ function registerMeetingRoutes(app, ctx2, hooks = {}) {
     const me = caller(request);
     const rows = await db2.query(
       `SELECT DISTINCT m.*, (i.user_id IS NOT NULL AND i.accepted_at IS NULL AND m.host_id <> ? AND c.user_id IS NULL) AS invitation_pending FROM meetings m
-       LEFT JOIN meeting_invitees i ON i.meeting_id = m.id AND i.user_id = ?
+       LEFT JOIN meeting_invitees i ON i.meeting_id = m.id AND i.user_id = ? AND i.hidden_at IS NULL
        LEFT JOIN meeting_cohosts c ON c.meeting_id = m.id AND c.user_id = ?
        WHERE (m.host_id = ? OR i.user_id IS NOT NULL OR c.user_id IS NOT NULL) AND m.status <> 'cancelled'
          AND (m.status = 'live' OR m.scheduled_start_at IS NULL OR m.scheduled_start_at > CURRENT_TIMESTAMP(3) - INTERVAL 1 DAY)
@@ -1620,6 +1632,26 @@ function registerMeetingRoutes(app, ctx2, hooks = {}) {
     await db2.run("UPDATE meeting_invitees SET accepted_at = COALESCE(accepted_at, CURRENT_TIMESTAMP(3)) WHERE meeting_id = ? AND user_id = ?", [meeting.id, me.userId]);
     return { ok: true };
   });
+  app.post("/meet/meetings/:code/hide", auth, async (request) => {
+    const me = caller(request);
+    const meeting = await meetingByCode(request.params.code);
+    if (meeting.host_id === me.userId) fail("bad_request", "The host can delete the meeting instead.");
+    const result = await db2.run("UPDATE meeting_invitees SET hidden_at = CURRENT_TIMESTAMP(3) WHERE meeting_id = ? AND user_id = ?", [meeting.id, me.userId]);
+    if (!result.affectedRows) fail("not_found", "This meeting is not on your list.");
+    return { ok: true };
+  });
+  app.post("/meet/meetings/:code/invitation/decline", auth, async (request) => {
+    const me = caller(request);
+    const meeting = await meetingByCode(request.params.code);
+    if (meeting.host_id === me.userId) fail("bad_request", "The host can delete the meeting instead.");
+    await db2.tx(async (tx) => {
+      const result = await tx.run("DELETE FROM meeting_invitees WHERE meeting_id = ? AND user_id = ?", [meeting.id, me.userId]);
+      if (!result.affectedRows) fail("not_found", "Invitation not found.");
+      await emit(tx, ctx2, "meeting.updated", meeting.id, [meeting.host_id], { meetingId: meeting.id, change: "declined", userId: me.userId });
+    });
+    ctx2.relay.kick();
+    return { ok: true };
+  });
   app.post("/meet/meetings/:code/invitees", auth, async (request) => {
     const me = caller(request);
     const meeting = await meetingByCode(request.params.code);
@@ -1628,8 +1660,24 @@ function registerMeetingRoutes(app, ctx2, hooks = {}) {
     const { userId } = z4.object({ userId: id }).parse(request.body);
     if (userId === meeting.host_id) return { ok: true };
     await db2.tx(async (tx) => {
-      const result = await tx.run("INSERT IGNORE INTO meeting_invitees (meeting_id, user_id) VALUES (?, ?)", [meeting.id, userId]);
+      const result = await tx.run(
+        "INSERT INTO meeting_invitees (meeting_id, user_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE hidden_at = NULL, accepted_at = IF(hidden_at IS NULL, accepted_at, NULL)",
+        [meeting.id, userId]
+      );
       if (result.affectedRows) await emit(tx, ctx2, "meeting.updated", meeting.id, [userId], { meetingId: meeting.id, change: "invited", hostId: meeting.host_id });
+    });
+    ctx2.relay.kick();
+    return { ok: true };
+  });
+  app.delete("/meet/meetings/:code/invitees/:userId", auth, async (request) => {
+    const me = caller(request);
+    const meeting = await meetingByCode(request.params.code);
+    await requireHost(meeting, me);
+    const { userId } = z4.object({ userId: id }).parse({ userId: request.params.userId });
+    await db2.tx(async (tx) => {
+      const result = await tx.run("DELETE FROM meeting_invitees WHERE meeting_id = ? AND user_id = ?", [meeting.id, userId]);
+      if (!result.affectedRows) fail("not_found", "Invitation not found.");
+      await emit(tx, ctx2, "meeting.updated", meeting.id, [userId], { meetingId: meeting.id, change: "cancelled" });
     });
     ctx2.relay.kick();
     return { ok: true };
@@ -1672,7 +1720,12 @@ function registerMeetingRoutes(app, ctx2, hooks = {}) {
       };
       for (const [key, value] of Object.entries(c))
         await tx.run(`UPDATE meeting_controls SET ${columns[key]} = ? WHERE meeting_id = ?`, [value ? 1 : 0, meeting.id]);
+      if (input.title !== void 0 || input.scheduledStartAt !== void 0 || input.scheduledEndAt !== void 0) {
+        const people = await invitees(meeting.id);
+        if (people.length) await emit(tx, ctx2, "meeting.updated", meeting.id, people, { meetingId: meeting.id, change: "updated" });
+      }
     });
+    ctx2.relay.kick();
     const session = await liveSession(meeting.id);
     if (session) {
       if (input.controls) {
@@ -1708,7 +1761,8 @@ function registerMeetingRoutes(app, ctx2, hooks = {}) {
     const me = caller(request);
     const meeting = await meetingByCode(request.params.code);
     if (meeting.host_id !== me.userId) fail("forbidden", "Only the host can cancel the meeting.");
-    if (meeting.status === "live") fail("conflict", "End the meeting first.");
+    const session = await liveSession(meeting.id);
+    if (session) await endSession(meeting, session);
     await db2.tx(async (tx) => {
       await tx.run("UPDATE meetings SET status = 'cancelled' WHERE id = ?", [meeting.id]);
       await emit(tx, ctx2, "meeting.updated", meeting.id, await invitees(meeting.id), { meetingId: meeting.id, change: "cancelled" });
@@ -1724,6 +1778,7 @@ function registerMeetingRoutes(app, ctx2, hooks = {}) {
     const role = await roleOf(meeting, me.userId);
     const invited = role !== "participant" || !!await db2.one("SELECT 1 FROM meeting_invitees WHERE meeting_id = ? AND user_id = ?", [meeting.id, me.userId]);
     if (meeting.access === "restricted" && !invited) fail("forbidden", "Only invited people can join this meeting.");
+    if (invited) await db2.run("UPDATE meeting_invitees SET hidden_at = NULL WHERE meeting_id = ? AND user_id = ? AND hidden_at IS NOT NULL", [meeting.id, me.userId]);
     const rules = await controls(meeting.id);
     const result = await db2.tx(async (tx) => {
       let session = await liveSession(meeting.id, tx);

@@ -1044,7 +1044,7 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
     );
     await Promise.all(
       tokens.map(async (row) => {
-        const message = build(row.user_id);
+        const message = build(row.user_id, row.device_id);
         if (!message) return;
         if (message.data.type === "call-ended" && !row.full_screen_calls) return;
         if (message.channel === "calls" && row.phone_ringtone) message.channel = "incoming_calls";
@@ -1080,9 +1080,11 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
       const byId = new Map(people.map((person) => [person.id, person]));
       const sender = byId.get(p.senderId)?.displayName ?? "Talkie";
       const group = p.groupName ?? null;
-      await deliver(targets, (userId) => {
+      await deliver(targets, (userId, deviceId) => {
         const pref = prefer(userId);
         if (group ? !pref.groups_enabled : !pref.messages) return null;
+        const sealedKey = pref.show_preview ? p.sealed?.keys[deviceId] : void 0;
+        const envelope = sealedKey && p.sealed ? { c: p.sealed.ciphertext, n: p.sealed.nonce, k: sealedKey, sd: p.sealed.senderDeviceId, si: p.sealed.senderIdentityKey } : {};
         const w = words[byId.get(userId)?.locale ?? "bn"];
         const what = w[p.kind] ?? w.text;
         const preview = !!pref.show_preview;
@@ -1094,6 +1096,8 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
             conversationId: p.conversationId,
             messageId: p.messageId,
             locale: byId.get(userId)?.locale ?? "bn",
+            ...envelope,
+            ...preview ? { sn: sender, ...group ? { g: "1" } : {} } : {},
             ...preview && photo?.avatarUrl && photoRecipients.has(userId) ? { avatarUrl: photo.avatarUrl, senderName: sender } : {}
           },
           channel: "messages",
