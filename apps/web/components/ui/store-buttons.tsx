@@ -55,8 +55,9 @@ export function StoreButtons({ className }: { className?: string }) {
         // Store-badge colours: black on the light theme, white on the dark theme (the page's text colour, inverted).
         className="group col-span-full flex min-h-[4.25rem] min-w-0 items-center gap-3 rounded-2xl bg-text px-3.5 py-3 text-bg shadow-card transition-[transform,box-shadow,opacity] duration-200 hover:-translate-y-0.5 hover:opacity-95 hover:shadow-float focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)] sm:gap-3.5"
       >
-        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-bg/12 sm:size-11">
-          <AndroidLogo className="size-6 text-[#3ddc84] sm:size-7" />
+        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#3ddc84] shadow-sm sm:size-11">
+          {/* Android's own colours: the dark robot on Android green, clear on the black and on the white button. */}
+          <AndroidLogo className="size-7 text-[#073042] sm:size-8" />
         </span>
         {/* Wraps instead of cutting off on narrow phones and in Bangla. */}
         <span className="min-w-0 flex-1 leading-snug">
