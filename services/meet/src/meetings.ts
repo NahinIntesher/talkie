@@ -541,21 +541,60 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
     return { ok: true };
   });
 
-  app.post('/meet/meetings/:code/leave', auth, async (request) => {
-    const me = caller(request);
-    const meeting = await meetingByCode((request.params as { code: string }).code);
-    const session = await liveSession(meeting.id);
-    if (!session) return { ok: true };
-    await db.run(
+  const markLeft = async (session: SessionRow, meeting: MeetingRow, userId: string) => {
+    const result = await db.run(
       `UPDATE meeting_participants SET admission = IF(admission = 'admitted', 'left', admission), last_left_at = CURRENT_TIMESTAMP(3),
          duration_seconds = duration_seconds + IF(last_joined_at IS NOT NULL AND (last_left_at IS NULL OR last_left_at < last_joined_at), TIMESTAMPDIFF(SECOND, last_joined_at, CURRENT_TIMESTAMP(3)), 0),
          hand_raised_at = NULL
        WHERE session_id = ? AND user_id = ?`,
-      [session.id, me.userId],
+      [session.id, userId],
     );
-    await signal(session, meeting, 'left', { userId: me.userId });
+    if (result.affectedRows) await signal(session, meeting, 'left', { userId });
+  };
+
+  app.post('/meet/meetings/:code/leave', auth, async (request) => {
+    const me = caller(request);
+    const meeting = await meetingByCode((request.params as { code: string }).code);
+    const session = await liveSession(meeting.id);
+    if (session) await markLeft(session, meeting, me.userId);
     return { ok: true };
   });
+
+  /** Everyone connected to the main room or any open breakout room of a session. Throws if the media server can't be asked. */
+  const connectedTo = async (session: SessionRow) => {
+    const people = await lk.connectedUsers(session.room_name);
+    const breakouts = await db.query<{ room_name: string }>('SELECT room_name FROM breakout_rooms WHERE session_id = ? AND opened_at IS NOT NULL AND closed_at IS NULL', [session.id]);
+    for (const room of breakouts) for (const id of await lk.connectedUsers(room.room_name)) people.add(id);
+    return people;
+  };
+
+  /**
+   * Cleans up after people who closed the tab or lost the network without pressing Leave, and ends
+   * sessions nobody is in any more, so a meeting never shows as live with people who are gone.
+   */
+  const sweepSessions = async () => {
+    if (!lk.configured) return;
+    const live = await db.query<SessionRow>('SELECT * FROM meeting_sessions WHERE ended_at IS NULL AND started_at < CURRENT_TIMESTAMP(3) - INTERVAL 2 MINUTE');
+    for (const session of live) {
+      const meeting = await db.one<MeetingRow>('SELECT * FROM meetings WHERE id = ?', [session.meeting_id]);
+      if (!meeting) continue;
+      let people: Set<string>;
+      try {
+        people = await connectedTo(session);
+      } catch {
+        continue;
+      }
+      if (people.size === 0) {
+        await endSession(meeting, session);
+        continue;
+      }
+      const stale = await db.query<{ user_id: string }>(
+        "SELECT user_id FROM meeting_participants WHERE session_id = ? AND admission = 'admitted' AND last_joined_at < CURRENT_TIMESTAMP(3) - INTERVAL 1 MINUTE",
+        [session.id],
+      );
+      for (const row of stale) if (!people.has(row.user_id)) await markLeft(session, meeting, row.user_id);
+    }
+  };
 
   const endSession = async (meeting: MeetingRow, session: SessionRow) => {
     await db.tx(async (tx) => {
@@ -926,11 +965,22 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
       const meeting = session && (await db.one<MeetingRow>('SELECT * FROM meetings WHERE id = ?', [session.meeting_id]));
       if (session && meeting) await endSession(meeting, session);
     }
+    const meetRoom = /^meet-(\d+)(?:-b\d+)?$/.exec(room);
+    const identity = event.participant?.identity;
+    if (event.event === 'participant_left' && meetRoom && identity) {
+      const session = await db.one<SessionRow>('SELECT * FROM meeting_sessions WHERE id = ? AND ended_at IS NULL', [meetRoom[1]!]);
+      const meeting = session && (await db.one<MeetingRow>('SELECT * FROM meetings WHERE id = ?', [session.meeting_id]));
+      // A reload or a move into a breakout room also fires this; only mark people who are really gone.
+      if (session && meeting) {
+        const still = await connectedTo(session).catch(() => null);
+        if (still && !still.has(identity)) await markLeft(session, meeting, identity);
+      }
+    }
     if (event.event === 'room_finished' && room.startsWith('call-')) await hooks.callRoomFinished?.(room);
     if (event.event === 'egress_ended' && event.egressInfo)
       await db.run("UPDATE recordings SET status = IF(? = '', 'complete', 'failed'), ended_at = CURRENT_TIMESTAMP(3) WHERE egress_id = ?", [event.egressInfo.error ?? '', event.egressInfo.egressId]);
     return { ok: true };
   });
 
-  return { endSession };
+  return { endSession, sweepSessions };
 }

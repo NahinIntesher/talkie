@@ -83,8 +83,15 @@ class Statuses extends ChangeNotifier {
       return;
     }
     final results = await Future.wait([_decrypt((feed['mine'] as List).cast<Json>()), _decrypt((feed['others'] as List).cast<Json>())]);
-    mine = results[0];
-    unavailable = results[1].where((item) => item.body == null).length;
+    mine = results[0].where((item) => item.body != null).toList();
+    unavailable = 0;
+    // Updates posted before this device joined (new phone, PIN restore) have no key here yet: ask their owners' phones for one.
+    final locked = ([...results[0], ...results[1]].where((item) => item.body == null).map((item) => item.id).toList()..sort()).join(',');
+    if (locked.isNotEmpty && locked != _askedFor) {
+      _askedFor = locked;
+      api.post('/chat/status/request-keys', {}).catchError((_) => null);
+    }
+    if ((feed['mine'] as List).isNotEmpty) _reshare().catchError((_) {});
     final byOwner = <String, List<StatusItem>>{};
     for (final item in results[1].where((s) => s.body != null)) {
       byOwner.putIfAbsent(item.ownerId, () => []).add(item);
@@ -95,6 +102,27 @@ class Statuses extends ChangeNotifier {
     loaded = true;
     loadFailed = false;
     notifyListeners();
+  }
+
+  String _askedFor = '';
+  DateTime _resharedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// On the device that posted my updates: seal their keys for devices that joined later (mine and my audience's).
+  Future<void> _reshare() async {
+    if (DateTime.now().difference(_resharedAt) < const Duration(seconds: 5)) return;
+    _resharedAt = DateTime.now();
+    final keys = chat.session.keys;
+    if (keys == null) return;
+    final res = await api.get('/chat/status/reshare');
+    final sealed = <Json>[];
+    for (final item in (res['items'] as List).cast<Json>()) {
+      try {
+        final secret = Crypto.instance.openSecret(item['sealedKey'] as String, keys.publicKey, keys);
+        final missing = (item['missing'] as List).map((d) => Recipient.fromJson((d as Map).cast<String, dynamic>())).toList();
+        sealed.add({'id': item['id'], 'keys': Crypto.instance.sealSecret(secret, keys, missing).map((k) => k.toJson()).toList()});
+      } catch (_) {}
+    }
+    if (sealed.isNotEmpty) await api.post('/chat/status/reshare', {'items': sealed});
   }
 
   /// Who sees my status, following my Status privacy choice.

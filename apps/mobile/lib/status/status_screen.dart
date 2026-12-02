@@ -87,12 +87,6 @@ class StatusScreen extends StatelessWidget {
         child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(top: 8, bottom: 120), children: [
           if (statuses.loadFailed)
             TextButton(onPressed: statuses.load, child: Text(t('স্ট্যাটাস আবার লোড করুন', 'Retry loading statuses'))),
-          if (statuses.unavailable > 0)
-            ListTile(
-              leading: const Icon(LucideIcons.lock),
-              title: Text(t('কিছু স্ট্যাটাস এই ডিভাইসে খোলা যায়নি', 'Some statuses could not open on this device')),
-              trailing: IconButton(tooltip: t('আবার চেষ্টা করুন', 'Try again'), onPressed: statuses.load, icon: const Icon(LucideIcons.refreshCw)),
-            ),
           // "My status" as a card: views and reactions at a glance.
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),

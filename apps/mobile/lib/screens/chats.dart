@@ -316,8 +316,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
         title: widget.archived
             ? PageTitle(t('আর্কাইভ', 'Archived'))
             : Row(children: [
-                const LogoMark(size: 32),
-                const SizedBox(width: 10),
                 const Text('Talkie', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
                 const SizedBox(width: 10),
                 ValueListenableBuilder(

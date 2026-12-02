@@ -335,15 +335,14 @@ class _MeetScreenState extends State<MeetScreen> {
 
   String _title(Json m) => (m['title'] as String?)?.isNotEmpty == true ? m['title'] as String : m['code'] as String;
 
-  /// Schedule a meeting for later: a title, a day and a start time; it lasts an hour unless changed.
+  /// A meeting with a title, and a start time or none at all. It has no end time: it runs as long as people stay.
   Future<void> _schedule({Json? editing}) async {
     final t = context.read<Prefs>().t;
     final title = TextEditingController(text: editing?['title'] as String? ?? '');
     final oldStart = editing?['scheduledStartAt'] != null ? DateTime.parse(editing!['scheduledStartAt'] as String).toLocal() : null;
-    final oldEnd = editing?['scheduledEndAt'] != null ? DateTime.parse(editing!['scheduledEndAt'] as String).toLocal() : null;
     var day = oldStart ?? DateTime.now();
     var time = TimeOfDay.fromDateTime(oldStart ?? DateTime.now().add(const Duration(minutes: 30)));
-    var minutes = oldStart != null && oldEnd != null ? oldEnd.difference(oldStart).inMinutes.clamp(15, 600) : 60;
+    var anytime = editing != null && oldStart == null;
     var access = editing?['access'] as String? ?? 'trusted';
     final go = await showModalBottomSheet<bool>(
       context: context,
@@ -382,8 +381,15 @@ class _MeetScreenState extends State<MeetScreen> {
                 textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(hintText: t('শিরোনাম', 'Title'), counterText: ''),
               ),
-              const SizedBox(height: 12),
-              Row(children: [
+              const SizedBox(height: 4),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: anytime,
+                onChanged: (value) => setSheet(() => anytime = value),
+                title: Text(t('নির্দিষ্ট সময় নেই', 'No set time'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(t('আমন্ত্রিতরা যেকোনো সময় ঢুকতে পারবে', 'Invited people can join any time')),
+              ),
+              if (!anytime) Row(children: [
                 pick(LucideIcons.calendar, listTime(start, prefs), () async {
                   final today = DateTime.now();
                   final first = DateTime(today.year, today.month, today.day);
@@ -395,16 +401,6 @@ class _MeetScreenState extends State<MeetScreen> {
                   final picked = await showTimePicker(context: sheet, initialTime: time);
                   if (picked != null) setSheet(() => time = picked);
                 }),
-              ]),
-              const SizedBox(height: 12),
-              Wrap(spacing: 8, children: [
-                for (final length in const [30, 60, 90])
-                  ChoiceChip(
-                    label: Text(length == 60 ? t('১ ঘণ্টা', '1 hour') : length == 30 ? t('৩০ মিনিট', '30 min') : t('দেড় ঘণ্টা', '1.5 hours')),
-                    selected: minutes == length,
-                    showCheckmark: false,
-                    onSelected: (_) => setSheet(() => minutes = length),
-                  ),
               ]),
               const SizedBox(height: 16),
               AccessPicker(value: access, onChanged: (value) => setSheet(() => access = value)),
@@ -425,8 +421,9 @@ class _MeetScreenState extends State<MeetScreen> {
       final body = {
         'title': title.text.trim(),
         'access': access,
-        'scheduledStartAt': start.toUtc().toIso8601String(),
-        'scheduledEndAt': start.add(Duration(minutes: minutes)).toUtc().toIso8601String(),
+        // No end time: a meeting lasts as long as people stay in it.
+        'scheduledStartAt': anytime ? null : start.toUtc().toIso8601String(),
+        'scheduledEndAt': null,
       };
       if (editing != null) {
         await api.patch('/meet/meetings/${editing['code']}', body);
@@ -878,7 +875,7 @@ class _Room extends StatelessWidget {
       case MeetPhase.removed:
         body = center(LucideIcons.userX, t('আপনাকে সরিয়ে দেওয়া হয়েছে', 'You were removed'));
       case MeetPhase.ended:
-        body = center(LucideIcons.phoneOff, t('মিটিং শেষ', 'Meeting ended'), action: FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text(t('ফিরে যান', 'Back'))));
+        body = center(LucideIcons.phoneOff, t('মিটিং শেষ হয়েছে', 'The meeting has ended'), action: FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text(t('ফিরে যান', 'Back'))));
       case MeetPhase.lobby:
         body = _Lobby(title: title);
       case MeetPhase.inRoom:
@@ -1322,7 +1319,49 @@ class _InRoomState extends State<_InRoom> {
             bottom: 110,
             child: Text(f.emoji, style: const TextStyle(fontSize: 40)).animate().moveY(begin: 0, end: -320, duration: 2600.ms).fadeOut(delay: 1800.ms, duration: 800.ms),
           ),
-        if (m.notice != null)
+        // Like Google Meet: the host sees who is asking to join right away, and can let them in from here.
+        if (m.isHost && waiting.isNotEmpty)
+          Positioned(
+            top: m.notice != null && m.notice != 'knock' ? 124 : 64,
+            left: 16,
+            right: 16,
+            child: Material(
+              color: Colors.white,
+              elevation: 10,
+              borderRadius: BorderRadius.circular(18),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                child: Row(children: [
+                  Avatar(name: chat.nameOf(waiting.first['userId'] as String), url: chat.profiles[waiting.first['userId']]?.avatarUrl, size: 38),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      waiting.length == 1
+                          ? t('${chat.nameOf(waiting.first['userId'] as String)} যোগ দিতে চান', '${chat.nameOf(waiting.first['userId'] as String)} wants to join')
+                          : t('${digits('${waiting.length}', context.read<Prefs>())} জন যোগ দিতে চান', '${waiting.length} people want to join'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  TextButton(onPressed: () => _people(context, m), child: Text(t('দেখুন', 'View'))),
+                  FilledButton(
+                    onPressed: () async {
+                      try {
+                        if (waiting.length == 1) {
+                          await m.admit(waiting.first['id'] as String, true);
+                        } else {
+                          await m.admitAll();
+                        }
+                      } catch (_) {}
+                    },
+                    child: Text(waiting.length == 1 ? t('ঢুকতে দিন', 'Admit') : t('সবাই', 'Admit all')),
+                  ),
+                ]),
+              ),
+            ).animate().fadeIn().slideY(begin: -0.3, end: 0),
+          ),
+        if (m.notice != null && m.notice != 'knock')
           Positioned(
             top: 64,
             left: 24,
@@ -1353,6 +1392,7 @@ class _InRoomState extends State<_InRoom> {
     final t = context.read<Prefs>().t;
     final p = context.palette;
     final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
     if (m.isHost) {
       final choice = await showModalBottomSheet<String>(
         context: context,
@@ -1364,12 +1404,23 @@ class _InRoomState extends State<_InRoom> {
         ),
       );
       if (choice == null) return;
-      if (choice == 'end') await m.endForAll();
-      if (choice == 'leave') await m.leave();
+      // Close the room screen first: no one should be left looking at a disconnected (black) call while it ends.
+      navigator.pop();
+      if (choice == 'end') {
+        try {
+          await m.endForAll();
+          messenger?.showSnackBar(SnackBar(content: Text(t('সবার জন্য মিটিং শেষ করা হয়েছে', 'Meeting ended for everyone'))));
+        } catch (error) {
+          await m.leave();
+          messenger?.showSnackBar(SnackBar(content: Text('$error')));
+        }
+      } else {
+        await m.leave();
+      }
     } else {
+      navigator.pop();
       await m.leave();
     }
-    navigator.pop();
   }
 
   void _more(BuildContext context, Meeting m) {
