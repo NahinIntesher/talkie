@@ -64,7 +64,7 @@ export function AudioOutputButton({ room, className, caption }: { room: LiveRoom
   const nameOf = (d: MediaDeviceInfo) => (d.deviceId === 'default' ? (locale === 'bn' ? 'সিস্টেমের ডিফল্ট' : 'System default') : d.label || (locale === 'bn' ? 'স্পিকার' : 'Speaker'));
 
   return (
-    <div ref={box} className={clsx('relative', caption && 'flex w-16 shrink-0 flex-col items-center gap-1.5')}>
+    <div ref={box} className={clsx('relative', caption && 'flex w-[3.6rem] shrink-0 flex-col items-center gap-1.5 sm:w-16')}>
       <button
         onClick={() => {
           void refresh();

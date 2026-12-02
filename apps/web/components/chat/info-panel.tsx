@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
-import { Ban, Camera, Flag, Clock, Link2, LogOut, MoreVertical, Pencil, ShieldCheck, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { Ban, Camera, Check, Flag, Clock, Link2, LogOut, MoreVertical, Pencil, ShieldCheck, Trash2, UserCheck, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { uploadPhoto } from '@/lib/chat/media';
 import * as e2ee from '@talkie/e2ee';
 import { Avatar, Button, IconButton, Segmented, Switch, TextField } from '@/components/ui/primitives';
@@ -15,6 +15,7 @@ import { conversationTitle, nameOf, useChat } from '@/lib/chat/store';
 import { chatStrings } from '@/lib/chat/strings';
 import { deviceKeys } from '@/lib/chat/keys';
 import * as engine from '@/lib/chat/engine';
+import { realtime } from '@/lib/realtime';
 import { NewChatDialog } from './new-chat-dialog';
 import { ReportDialog } from './report-dialog';
 
@@ -74,7 +75,7 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
       initial={{ x: 40, opacity: 0 }}
       animate={{ x: 0, opacity: 1 }}
       exit={{ x: 40, opacity: 0 }}
-      className="absolute inset-0 z-30 flex flex-col border-l border-border bg-surface lg:static lg:w-[380px]"
+      className="absolute inset-y-0 right-0 z-30 flex w-full flex-col border-l border-border bg-surface shadow-float sm:w-[380px] xl:static xl:shadow-none"
       aria-label={group ? s.groupInfo : s.contactInfo}
     >
       <header className="flex h-16 shrink-0 items-center gap-2 border-b border-border px-3">
@@ -190,6 +191,8 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
           </Section>
         )}
 
+        {group && isAdmin && conversation.active && <JoinRequests conversationId={conversationId} />}
+
         {group && (
           <Section title={s.members.replace('{n}', String(members.length))}>
             <div className="-mx-3 space-y-0.5">
@@ -278,6 +281,23 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
         )}
 
         <div className="space-y-1 px-3 py-4">
+          {!group && peer && !peer.blockedByMe && (
+            <button
+              onClick={async () => {
+                try {
+                  await api(`/users/me/contacts/${peer.id}`, peer.isContact ? { method: 'DELETE' } : { method: 'PUT', body: {} });
+                  await engine.refreshProfile(peer.id);
+                  toast(peer.isContact ? (locale === 'bn' ? 'কন্টাক্ট থেকে সরানো হয়েছে' : 'Removed from contacts') : locale === 'bn' ? 'কন্টাক্টে যোগ হয়েছে' : 'Added to contacts', 'success');
+                } catch (error) {
+                  fail(error);
+                }
+              }}
+              className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left font-semibold text-text hover:bg-surface-2"
+            >
+              {peer.isContact ? <UserMinus className="size-5 text-muted" aria-hidden /> : <UserCheck className="size-5 text-brand" aria-hidden />}
+              {peer.isContact ? (locale === 'bn' ? 'কন্টাক্ট থেকে সরান' : 'Remove from contacts') : locale === 'bn' ? 'কন্টাক্টে যোগ করুন' : 'Add to contacts'}
+            </button>
+          )}
           {!group && peer && (
             <button
               onClick={async () => {
@@ -372,6 +392,73 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
         </div>
       </Dialog>
     </motion.aside>
+  );
+}
+
+/** People who asked to join through the invite link; admins let them in or turn them down. */
+function JoinRequests({ conversationId }: { conversationId: string }) {
+  const { locale } = useI18n();
+  const toast = useToast();
+  const state = useChat();
+  const [requests, setRequests] = useState<Array<{ userId: string; requestedAt: string }>>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      api<{ requests: Array<{ userId: string; requestedAt: string }> }>(`/chat/groups/${conversationId}/join-requests`)
+        .then(({ requests: list }) => {
+          if (!alive) return;
+          setRequests(list);
+          void engine.loadProfiles(list.map((r) => r.userId));
+        })
+        .catch(() => {});
+    void load();
+    const socket = realtime();
+    const refresh = (event: { conversationId: string }) => event.conversationId === conversationId && void load();
+    socket?.on('chat:conversation', refresh);
+    return () => {
+      alive = false;
+      socket?.off('chat:conversation', refresh);
+    };
+  }, [conversationId]);
+
+  if (!requests.length) return null;
+  const answer = async (userId: string, approve: boolean) => {
+    setBusy(userId);
+    try {
+      await api(`/chat/groups/${conversationId}/join-requests/${userId}${approve ? '/approve' : ''}`, { method: approve ? 'POST' : 'DELETE', ...(approve ? { body: {} } : {}) });
+      setRequests((list) => list.filter((r) => r.userId !== userId));
+      if (approve) await engine.reload(conversationId);
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : 'Something went wrong', 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Section title={locale === 'bn' ? `যোগ দেওয়ার অনুরোধ (${requests.length})` : `Join requests (${requests.length})`}>
+      <div className="-mx-3 space-y-0.5">
+        {requests.map((request) => {
+          const profile = state.profiles[request.userId];
+          return (
+            <div key={request.userId} className="flex items-center gap-3 rounded-2xl px-3 py-2">
+              <Avatar name={nameOf(state, request.userId)} src={profile?.avatarUrl} size={40} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold">{nameOf(state, request.userId)}</p>
+                {profile && <p className="truncate text-xs text-subtle">@{profile.username}</p>}
+              </div>
+              <button type="button" disabled={busy === request.userId} onClick={() => void answer(request.userId, false)} aria-label={locale === 'bn' ? 'বাতিল' : 'Decline'} title={locale === 'bn' ? 'বাতিল' : 'Decline'} className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-2 text-muted transition-colors hover:bg-danger-soft hover:text-danger disabled:opacity-50">
+                <X className="size-4" aria-hidden />
+              </button>
+              <button type="button" disabled={busy === request.userId} onClick={() => void answer(request.userId, true)} aria-label={locale === 'bn' ? 'গ্রহণ' : 'Approve'} title={locale === 'bn' ? 'গ্রহণ' : 'Approve'} className="bg-brand-gradient inline-flex size-9 shrink-0 items-center justify-center rounded-full text-on-brand disabled:opacity-50">
+                <Check className="size-4" aria-hidden />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </Section>
   );
 }
 

@@ -315,7 +315,7 @@ function ActiveCall() {
 
 function Control({ label, caption, onClick, active, highlight, danger, className, children }: { label: string; caption?: string; onClick: () => void; active?: boolean; highlight?: boolean; danger?: boolean; className?: string; children: React.ReactNode }) {
   return (
-    <div className={clsx('flex w-16 shrink-0 flex-col items-center gap-1.5', className?.includes('hidden') && 'hidden sm:flex')}>
+    <div className={clsx('flex w-[3.6rem] shrink-0 flex-col items-center gap-1.5 sm:w-16', className?.includes('hidden') && 'hidden sm:flex')}>
       <button
         onClick={onClick}
         aria-label={label}

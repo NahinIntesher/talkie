@@ -33,7 +33,7 @@ class SettingsScreen extends StatelessWidget {
     final user = session.user ?? {};
     final name = user['displayName'] as String? ?? '';
     return Scaffold(
-      appBar: AppBar(title: Text(t('সেটিংস', 'Settings')), titleSpacing: 20),
+      appBar: AppBar(title: PageTitle(t('সেটিংস', 'Settings')), titleSpacing: 20),
       body: ListView(padding: EdgeInsets.only(top: 8, bottom: 32 + MediaQuery.paddingOf(context).bottom), children: [
         // Profile card, then grouped rows with coloured icons (as WhatsApp and iOS settings do).
         Padding(
@@ -264,7 +264,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final user = context.watch<Session>().user ?? {};
     final p = context.palette;
     return Scaffold(
-      appBar: AppBar(title: Text(t('প্রোফাইল', 'Profile'))),
+      appBar: AppBar(title: PageTitle(t('প্রোফাইল', 'Profile'))),
       body: ListView(padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.paddingOf(context).bottom), children: [
         Center(
           child: GestureDetector(
@@ -350,7 +350,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     };
     final audiences = {'everyone': t('সবাই', 'Everyone'), 'contacts': t('কন্টাক্ট', 'Contacts'), 'nobody': t('কেউ না', 'Nobody')};
     return Scaffold(
-      appBar: AppBar(title: Text(t('প্রাইভেসি', 'Privacy'))),
+      appBar: AppBar(title: PageTitle(t('প্রাইভেসি', 'Privacy'))),
       body: privacy == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: EdgeInsets.only(top: 8, bottom: 16 + MediaQuery.paddingOf(context).bottom), children: [
@@ -583,7 +583,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final p = context.palette;
     final ownKey = context.watch<Session>().keys?.publicKey;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.historyFirst ? t('চ্যাট রিকভারি', 'Chat recovery') : t('ডিভাইস', 'Devices')), actions: [
+      appBar: AppBar(title: PageTitle(widget.historyFirst ? t('চ্যাট রিকভারি', 'Chat recovery') : t('ডিভাইস', 'Devices')), actions: [
         IconButton(tooltip: t('রিফ্রেশ করুন', 'Refresh'), onPressed: load, icon: const Icon(LucideIcons.refreshCw)),
       ]),
       body: ListView(padding: (widget.historyFirst ? const EdgeInsets.all(12) : const EdgeInsets.only(top: 8)).add(EdgeInsets.only(bottom: 16 + MediaQuery.paddingOf(context).bottom)), children: [

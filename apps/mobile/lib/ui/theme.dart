@@ -96,7 +96,7 @@ ThemeData buildTheme(Brightness brightness, {required bool bangla}) {
       titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
       bodyMedium: text.bodyMedium?.copyWith(fontSize: 15, fontWeight: FontWeight.w500),
     ),
-    appBarTheme: AppBarTheme(systemOverlayStyle: _bars(brightness), backgroundColor: p.surface, foregroundColor: p.text, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleLarge?.copyWith(fontSize: 23, fontWeight: FontWeight.w800, letterSpacing: -0.4, height: 1.25, leadingDistribution: TextLeadingDistribution.even)),
+    appBarTheme: AppBarTheme(systemOverlayStyle: _bars(brightness), backgroundColor: p.bg, toolbarHeight: 64, foregroundColor: p.text, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleLarge?.copyWith(fontSize: 23, fontWeight: FontWeight.w800, letterSpacing: -0.4, height: 1.25, leadingDistribution: TextLeadingDistribution.even)),
     dividerTheme: DividerThemeData(color: p.border, thickness: 1, space: 1),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,

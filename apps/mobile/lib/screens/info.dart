@@ -26,16 +26,40 @@ class ConversationInfoScreen extends StatefulWidget {
 class _ConversationInfoScreenState extends State<ConversationInfoScreen> {
   late final Chat chat = context.read<Chat>();
   bool uploading = false;
+  /// People waiting for an admin to let them in (only admins can load this).
+  List<Json> requests = [];
 
   @override
   void initState() {
     super.initState();
     chat.reload(widget.conversationId);
+    _loadRequests();
     final peer = chat.conversations[widget.conversationId]?.peerId;
     if (peer != null) chat.refreshProfile(peer).catchError((_) => chat.profiles[peer]!);
   }
 
   String Function(String, String) get t => context.read<Prefs>().t;
+
+  Future<void> _loadRequests() async {
+    final c = chat.conversations[widget.conversationId];
+    if (c == null || !c.isGroup) return;
+    try {
+      final r = await api.get('/chat/groups/${widget.conversationId}/join-requests');
+      final list = (r['requests'] as List).cast<Json>();
+      chat.loadProfiles(list.map((x) => x['userId'] as String));
+      if (mounted) setState(() => requests = list);
+    } catch (_) {}
+  }
+
+  Future<void> _answer(String userId, bool approve) => _run(() async {
+        if (approve) {
+          await api.post('/chat/groups/${widget.conversationId}/join-requests/$userId/approve', {});
+        } else {
+          await api.delete('/chat/groups/${widget.conversationId}/join-requests/$userId');
+        }
+        if (mounted) setState(() => requests.removeWhere((x) => x['userId'] == userId));
+        if (approve) await chat.reload(widget.conversationId);
+      });
 
   Future<void> _run(Future<void> Function() action) async {
     try {
@@ -206,7 +230,7 @@ class _ConversationInfoScreenState extends State<ConversationInfoScreen> {
     final disappearing = c.disappearingSeconds ?? 0;
 
     return Scaffold(
-      appBar: AppBar(title: Text(group != null ? t('গ্রুপের তথ্য', 'Group info') : t('কন্টাক্টের তথ্য', 'Contact info'))),
+      appBar: AppBar(title: PageTitle(group != null ? t('গ্রুপের তথ্য', 'Group info') : t('কন্টাক্টের তথ্য', 'Contact info'))),
       body: ListView(padding: EdgeInsets.only(top: 8, bottom: 32 + MediaQuery.paddingOf(context).bottom), children: [
         const SizedBox(height: 16),
         Center(
@@ -269,6 +293,34 @@ class _ConversationInfoScreenState extends State<ConversationInfoScreen> {
               _Switch(label: t('নতুন সদস্য অনুমোদন করুন', 'Approve new members'), value: group['approvalRequired'] == true, onChanged: (v) => _run(() => chat.updateGroup(c.id, {'approvalRequired': v}))),
             ]),
           ),
+        if (group != null && isAdmin && c.active && requests.isNotEmpty)
+          _Card(
+            title: t('যোগ দেওয়ার অনুরোধ (${requests.length})', 'Join requests (${requests.length})'),
+            child: Column(children: [
+              for (final request in requests)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Avatar(name: chat.nameOf(request['userId'] as String), url: chat.profiles[request['userId']]?.avatarUrl, size: 42),
+                  title: Text(chat.nameOf(request['userId'] as String), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: chat.profiles[request['userId']] == null ? null : Text('@${chat.profiles[request['userId']]!.username}', style: TextStyle(color: p.subtle)),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton.filledTonal(
+                      tooltip: t('বাতিল', 'Decline'),
+                      style: IconButton.styleFrom(backgroundColor: p.surface2, foregroundColor: p.muted),
+                      icon: const Icon(LucideIcons.x, size: 18),
+                      onPressed: () => _answer(request['userId'] as String, false),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton.filled(
+                      tooltip: t('গ্রহণ', 'Approve'),
+                      style: IconButton.styleFrom(backgroundColor: p.brand, foregroundColor: Colors.white),
+                      icon: const Icon(LucideIcons.check, size: 18),
+                      onPressed: () => _answer(request['userId'] as String, true),
+                    ),
+                  ]),
+                ),
+            ]),
+          ),
         if (group != null)
           _Card(
             title: t('${members.length} জন সদস্য', '${members.length} members'),
@@ -311,6 +363,16 @@ class _ConversationInfoScreenState extends State<ConversationInfoScreen> {
         _Card(
           child: Column(children: [
             if (group == null && peer != null) ...[
+              if (!peer.blockedByMe)
+                _Action(
+                  icon: peer.isContact ? LucideIcons.userMinus : LucideIcons.userCheck,
+                  label: peer.isContact ? t('কন্টাক্ট থেকে সরান', 'Remove from contacts') : t('কন্টাক্টে যোগ করুন', 'Add to contacts'),
+                  onTap: () => _run(() async {
+                    final adding = !peer.isContact;
+                    await chat.setContact(peer.id, adding);
+                    if (context.mounted) showMessage(context, adding ? t('কন্টাক্টে যোগ হয়েছে', 'Added to contacts') : t('কন্টাক্ট থেকে সরানো হয়েছে', 'Removed from contacts'));
+                  }),
+                ),
               _Action(
                 icon: LucideIcons.ban,
                 danger: true,

@@ -100,6 +100,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final scaffold = Scaffold(
       backgroundColor: p.wallpaper,
       appBar: selecting ? AppBar(
+        backgroundColor: p.surface,
         leading: IconButton(tooltip: t('নির্বাচন বাতিল করুন', 'Clear selection'), icon: const Icon(Icons.close), onPressed: processingSelection ? null : _clearSelection),
         title: Text(t('$bnCount নির্বাচিত', '${selected.length} selected')),
         actions: [
@@ -112,6 +113,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
             IconButton(tooltip: t('আরও অপশন', 'More options'), icon: const Icon(LucideIcons.ellipsisVertical), onPressed: processingSelection ? null : () => _actions(selected.single)),
         ],
       ) : AppBar(
+        backgroundColor: p.surface,
         leading: widget.floating ? IconButton(
           tooltip: t('বাবল ছোট করুন', 'Collapse bubble'),
           icon: const Icon(Icons.keyboard_arrow_down),

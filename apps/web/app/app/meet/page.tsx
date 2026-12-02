@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
-import { CalendarClock, CalendarPlus, Copy, Keyboard, Link2, Lock, Plus, UserPlus, Video } from 'lucide-react';
+import { CalendarClock, CalendarPlus, Check, Copy, EyeOff, UserCheck, Keyboard, Link2, Lock, MoreVertical, Pencil, Plus, Trash2, UserPlus, Video, X } from 'lucide-react';
 import type { MeetingInfo } from '@talkie/contracts';
 import { Avatar, Button, TextField } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
@@ -15,6 +15,7 @@ import { dayLabel, timeOf } from '@/lib/chat/strings';
 import { conversationTitle, nameOf, useChat } from '@/lib/chat/store';
 import { loadProfiles } from '@/lib/chat/engine';
 import { realtime } from '@/lib/realtime';
+import { AccessPicker } from '@/components/meet/access-picker';
 
 const copy = {
   en: {
@@ -37,11 +38,30 @@ const copy = {
     ends: 'Ends',
     access: 'Who can join without asking',
     open: 'Anyone with the link',
-    trusted: 'Invited people',
-    restricted: 'Only invited people (others can’t ask)',
+    openNote: 'No one waits to be let in',
+    trusted: 'Only invited people',
+    trustedNote: 'Others with the link ask to join',
+    restricted: 'Only invited people, no one else',
+    restrictedNote: 'Others can’t even ask',
+    whoJoins: 'Who can join',
+    hide: 'Remove from my list',
+    hideAsk: 'Remove from your list?',
+    hideBody: 'You stay invited and can still join with the link.',
+    declineAsk: 'Decline this invitation?',
+    declineBody: 'To join later, the host will have to let you in.',
+    cancel: 'Cancel',
+    yesRemove: 'Remove',
     create: 'Create',
     host: 'Host',
     start: 'Join now',
+    edit: 'Edit meeting',
+    save: 'Save',
+    remove: 'Delete meeting',
+    removeAsk: 'Delete this meeting?',
+    removeBody: 'The link stops working. If the meeting is on, everyone in it leaves.',
+    decline: 'Decline',
+    leave: 'Remove from my list',
+    more: 'More',
   },
   bn: {
     title: 'সবার জন্য মিটিং',
@@ -61,13 +81,32 @@ const copy = {
     namePlaceholder: 'যেমন: সাপ্তাহিক টিম মিটিং',
     starts: 'শুরু',
     ends: 'শেষ',
-    access: 'কে না জিজ্ঞেস করেই যোগ দিতে পারবে',
-    open: 'লিংক আছে এমন যে কেউ',
-    trusted: 'আমন্ত্রিতরা',
-    restricted: 'শুধু আমন্ত্রিতরা (অন্যরা অনুরোধও করতে পারবে না)',
+    access: 'কে অনুমতি ছাড়া ঢুকতে পারবে',
+    open: 'লিংক থাকলেই যে কেউ',
+    openNote: 'কাউকে অপেক্ষা করতে হবে না',
+    trusted: 'শুধু আমন্ত্রিতরা',
+    trustedNote: 'লিংক পাওয়া অন্যরা অনুমতি চাইবে',
+    restricted: 'শুধু আমন্ত্রিতরা, আর কেউ না',
+    restrictedNote: 'অন্যরা অনুমতিও চাইতে পারবে না',
+    whoJoins: 'কে ঢুকতে পারবে',
+    hide: 'আমার তালিকা থেকে সরান',
+    hideAsk: 'তালিকা থেকে সরাবেন?',
+    hideBody: 'আমন্ত্রণ থাকবে, লিংক দিয়ে আগের মতোই ঢুকতে পারবেন।',
+    declineAsk: 'আমন্ত্রণ প্রত্যাখ্যান করবেন?',
+    declineBody: 'পরে ঢুকতে চাইলে হোস্টের অনুমতি লাগবে।',
+    cancel: 'বাতিল',
+    yesRemove: 'সরান',
     create: 'তৈরি করুন',
     host: 'হোস্ট',
     start: 'এখন যোগ দিন',
+    edit: 'মিটিং এডিট করুন',
+    save: 'সেভ করুন',
+    remove: 'মিটিং মুছুন',
+    removeAsk: 'মিটিংটি মুছবেন?',
+    removeBody: 'লিংকটি আর কাজ করবে না। মিটিং চলতে থাকলে সবাই বের হয়ে যাবে।',
+    decline: 'প্রত্যাখ্যান',
+    leave: 'আমার তালিকা থেকে সরান',
+    more: 'আরও',
   },
 };
 
@@ -87,6 +126,11 @@ export default function MeetPage() {
   const [scheduling, setScheduling] = useState(false);
   const [busy, setBusy] = useState(false);
   const [inviting, setInviting] = useState<MeetingInfo | null>(null);
+  const [editing, setEditing] = useState<MeetingInfo | null>(null);
+  const [removing, setRemoving] = useState<MeetingInfo | null>(null);
+  const [hiding, setHiding] = useState<MeetingInfo | null>(null);
+  const [declining, setDeclining] = useState<MeetingInfo | null>(null);
+  const [accessFor, setAccessFor] = useState<MeetingInfo | null>(null);
 
   const load = useCallback(() =>
     api<{ meetings: MeetingInfo[]; invitations?: MeetingInfo[] }>('/meet/meetings')
@@ -101,7 +145,7 @@ export default function MeetPage() {
     void load();
     const socket = realtime();
     const refresh = (event: { change?: string }) => {
-      if (event.change === 'invited' || event.change === 'cancelled') void load();
+      if (event.change === 'invited' || event.change === 'cancelled' || event.change === 'updated' || event.change === 'declined') void load();
     };
     socket?.on('meeting:update', refresh);
     window.addEventListener('focus', load);
@@ -121,13 +165,73 @@ export default function MeetPage() {
     }
   };
 
+  const declineInvitation = async (meeting: MeetingInfo) => {
+    try {
+      await api(`/meet/meetings/${meeting.code}/invitation/decline`, { method: 'POST', body: {} });
+      setInvitations((list) => list.filter((m) => m.id !== meeting.id));
+      setMeetings((list) => list?.filter((m) => m.id !== meeting.id) ?? null);
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : 'Could not decline', 'error');
+    }
+  };
+
+  const update = async (meeting: MeetingInfo, body: object) => {
+    try {
+      await api(`/meet/meetings/${meeting.code}`, { method: 'PATCH', body });
+      setEditing(null);
+      toast(locale === 'bn' ? 'মিটিং আপডেট হয়েছে' : 'Meeting updated', 'success');
+      void load();
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : 'Could not update the meeting', 'error');
+    }
+  };
+
+  const hideMeeting = async (meeting: MeetingInfo) => {
+    setHiding(null);
+    try {
+      await api(`/meet/meetings/${meeting.code}/hide`, { method: 'POST', body: {} });
+      setMeetings((list) => list?.filter((m) => m.id !== meeting.id) ?? null);
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : 'Something went wrong', 'error');
+    }
+  };
+
+  // The host changes who walks straight in; opening it up lets in anyone already waiting.
+  const changeAccess = async (meeting: MeetingInfo, access: MeetingInfo['access']) => {
+    try {
+      await api(`/meet/meetings/${meeting.code}`, { method: 'PATCH', body: { access } });
+      if (access === 'open' && meeting.status === 'live') await api(`/meet/meetings/${meeting.code}/admit-all`, { method: 'POST', body: {} }).catch(() => {});
+      const next = { ...meeting, access };
+      setMeetings((list) => list?.map((m) => (m.id === next.id ? next : m)) ?? null);
+      setCreated((value) => (value?.id === next.id ? next : value));
+      setAccessFor((value) => (value?.id === next.id ? next : value));
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : 'Something went wrong', 'error');
+    }
+  };
+
+  const remove = async (meeting: MeetingInfo) => {
+    try {
+      await api(`/meet/meetings/${meeting.code}`, { method: 'DELETE' });
+      setRemoving(null);
+      setMeetings((list) => list?.filter((m) => m.id !== meeting.id) ?? null);
+      toast(locale === 'bn' ? 'মিটিং মুছে ফেলা হয়েছে' : 'Meeting deleted', 'success');
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : 'Could not delete the meeting', 'error');
+    }
+  };
+
   const invite = async (meeting: MeetingInfo, userId: string) => {
     try {
-      await api(`/meet/meetings/${meeting.code}/invitees`, { method: 'POST', body: { userId } });
-      setInviting(null);
-      toast(locale === 'bn' ? 'আমন্ত্রণ পাঠানো হয়েছে' : 'Invitation sent', 'success');
+      const invited = meeting.inviteeIds.includes(userId);
+      await api(`/meet/meetings/${meeting.code}/invitees${invited ? `/${userId}` : ''}`, invited ? { method: 'DELETE' } : { method: 'POST', body: { userId } });
+      // The host can take an invitation back from the same list.
+      const next = { ...meeting, inviteeIds: invited ? meeting.inviteeIds.filter((id) => id !== userId) : [...meeting.inviteeIds, userId] };
+      setInviting(next);
+      setMeetings((list) => list?.map((m) => (m.id === next.id ? next : m)) ?? null);
+      toast(invited ? (locale === 'bn' ? 'আমন্ত্রণ ফেরত নেওয়া হয়েছে' : 'Invitation withdrawn') : locale === 'bn' ? 'আমন্ত্রণ পাঠানো হয়েছে' : 'Invitation sent', 'success');
     } catch (error) {
-      toast(error instanceof ApiError ? error.message : 'Could not send invitation', 'error');
+      toast(error instanceof ApiError ? error.message : 'Could not update the invitation', 'error');
     }
   };
 
@@ -238,9 +342,14 @@ export default function MeetPage() {
                         {meeting.status === 'live' ? ` · ${t.live}` : meeting.scheduledStartAt ? ` · ${dayLabel(meeting.scheduledStartAt, locale)}, ${timeOf(meeting.scheduledStartAt, locale)}` : ''}
                       </p>
                     </div>
-                    <Button size="sm" className="shrink-0 !rounded-full" onClick={() => void acceptInvitation(meeting)}>
-                      {meeting.status === 'live' ? t.join : locale === 'bn' ? 'গ্রহণ করুন' : 'Accept'}
-                    </Button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button type="button" aria-label={t.decline} title={t.decline} onClick={() => setDeclining(meeting)} className="inline-flex size-9 items-center justify-center rounded-full bg-surface-2 text-muted transition-colors hover:bg-danger-soft hover:text-danger">
+                        <X className="size-4" aria-hidden />
+                      </button>
+                      <Button size="sm" className="!rounded-full" onClick={() => void acceptInvitation(meeting)}>
+                        {meeting.status === 'live' ? t.join : locale === 'bn' ? 'গ্রহণ করুন' : 'Accept'}
+                      </Button>
+                    </div>
                   </motion.div>
                 ))}
               </div>
@@ -254,6 +363,26 @@ export default function MeetPage() {
                 {all.map((meeting, index) => {
                   const live = meeting.status === 'live';
                   const mine = meeting.myRole === 'host' || meeting.myRole === 'cohost';
+                  const host = meeting.hostId === chat.me?.userId;
+                  const more = (
+                    <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                      <Menu
+                        label={t.more}
+                        trigger={(props) => (
+                          <button type="button" aria-label={t.more} title={t.more} {...props} className="inline-flex size-9 items-center justify-center rounded-full bg-surface-2 text-muted transition-colors hover:text-text">
+                            <MoreVertical className="size-4" aria-hidden />
+                          </button>
+                        )}
+                        items={host
+                          ? [
+                              { label: t.edit, icon: <Pencil />, onSelect: () => setEditing(meeting) },
+                              { label: t.whoJoins, icon: <UserCheck />, onSelect: () => setAccessFor(meeting) },
+                              { label: t.remove, icon: <Trash2 />, danger: true, onSelect: () => setRemoving(meeting) },
+                            ]
+                          : [{ label: t.hide, icon: <EyeOff />, danger: true, onSelect: () => setHiding(meeting) }]}
+                      />
+                    </span>
+                  );
                   return (
                     <motion.li
                       key={meeting.id}
@@ -290,9 +419,12 @@ export default function MeetPage() {
                             </p>
                           </div>
                           {live ? (
-                            <Button size="sm" className="shrink-0 !rounded-full !bg-success !text-[#04150c] !shadow-none" onClick={(event) => (event.stopPropagation(), router.push(`/meet/${meeting.code}`))}>
-                              {t.join}
-                            </Button>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <Button size="sm" className="!rounded-full !bg-success !text-[#04150c] !shadow-none" onClick={(event) => (event.stopPropagation(), router.push(`/meet/${meeting.code}`))}>
+                                {t.join}
+                              </Button>
+                              {more}
+                            </div>
                           ) : (
                             <div className="flex shrink-0 gap-1.5">
                               <button type="button" aria-label={t.copy} title={t.copy} onClick={(event) => (event.stopPropagation(), copyLink(meeting.code))} className="inline-flex size-9 items-center justify-center rounded-full bg-surface-2 text-muted transition-colors hover:text-text">
@@ -303,6 +435,7 @@ export default function MeetPage() {
                                   <UserPlus className="size-4" aria-hidden />
                                 </button>
                               )}
+                              {more}
                             </div>
                           )}
                         </div>
@@ -332,7 +465,15 @@ export default function MeetPage() {
           {Object.values(chat.conversations).filter((item) => item.active && item.peerId).map((item) => (
             <button key={item.id} type="button" onClick={() => inviting && item.peerId && void invite(inviting, item.peerId)} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left font-semibold transition-colors hover:bg-surface-2">
               <Avatar name={conversationTitle(chat, item)} src={item.peerId ? chat.profiles[item.peerId]?.avatarUrl : null} size={40} />
-              <span className="truncate">{conversationTitle(chat, item)}</span>
+              <span className="min-w-0 flex-1 truncate">{conversationTitle(chat, item)}</span>
+              {item.peerId && inviting?.inviteeIds.includes(item.peerId) ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success-soft px-2.5 py-1 text-xs font-extrabold text-success">
+                  <Check className="size-3.5" aria-hidden />
+                  {locale === 'bn' ? 'আমন্ত্রিত' : 'Invited'}
+                </span>
+              ) : (
+                <UserPlus className="size-4 shrink-0 text-subtle" aria-hidden />
+              )}
             </button>
           ))}
         </div>
@@ -346,11 +487,49 @@ export default function MeetPage() {
                 {t.copy}
               </Button>
             </div>
+            <AccessPicker value={created.access} onChange={(access) => void changeAccess(created, access)} />
             <Button block onClick={() => router.push(`/meet/${created.code}`)}>
               {t.start}
             </Button>
           </div>
         )}
+      </Dialog>
+
+      <Dialog open={!!accessFor} onClose={() => setAccessFor(null)} title={t.whoJoins}>
+        {accessFor && (
+          <div className="space-y-4 px-5 pb-6">
+            <AccessPicker label={false} value={accessFor.access} onChange={(access) => void changeAccess(accessFor, access)} />
+            <Button block variant="secondary" onClick={() => setAccessFor(null)}>{locale === 'bn' ? 'ঠিক আছে' : 'Done'}</Button>
+          </div>
+        )}
+      </Dialog>
+      <Dialog open={!!hiding} onClose={() => setHiding(null)} title={t.hideAsk}>
+        <div className="space-y-5 px-5 pb-6">
+          <p className="font-semibold text-muted">{t.hideBody}</p>
+          <div className="grid grid-cols-2 gap-3">
+            <Button variant="secondary" block onClick={() => setHiding(null)}>{t.cancel}</Button>
+            <Button block className="!bg-danger !text-white" onClick={() => hiding && void hideMeeting(hiding)}>{t.yesRemove}</Button>
+          </div>
+        </div>
+      </Dialog>
+      <Dialog open={!!declining} onClose={() => setDeclining(null)} title={t.declineAsk}>
+        <div className="space-y-5 px-5 pb-6">
+          <p className="font-semibold text-muted">{t.declineBody}</p>
+          <div className="grid grid-cols-2 gap-3">
+            <Button variant="secondary" block onClick={() => setDeclining(null)}>{t.cancel}</Button>
+            <Button block className="!bg-danger !text-white" onClick={() => { const m = declining; setDeclining(null); if (m) void declineInvitation(m); }}>{t.decline}</Button>
+          </div>
+        </div>
+      </Dialog>
+      <ScheduleDialog open={!!editing} meeting={editing} onClose={() => setEditing(null)} onCreate={(body) => editing && void update(editing, body)} />
+      <Dialog open={!!removing} onClose={() => setRemoving(null)} title={t.removeAsk}>
+        <div className="space-y-5 px-5 pb-6">
+          <p className="font-semibold text-muted">{t.removeBody}</p>
+          <div className="grid grid-cols-2 gap-3">
+            <Button variant="secondary" block onClick={() => setRemoving(null)}>{locale === 'bn' ? 'বাতিল' : 'Cancel'}</Button>
+            <Button block className="!bg-danger !text-white" onClick={() => removing && void remove(removing)}>{locale === 'bn' ? 'মুছুন' : 'Delete'}</Button>
+          </div>
+        </div>
       </Dialog>
 
       <ScheduleDialog
@@ -365,7 +544,7 @@ export default function MeetPage() {
   );
 }
 
-function ScheduleDialog({ open, onClose, onCreate }: { open: boolean; onClose: () => void; onCreate: (body: object) => void }) {
+function ScheduleDialog({ open, onClose, onCreate, meeting }: { open: boolean; onClose: () => void; onCreate: (body: object) => void; meeting?: MeetingInfo | null }) {
   const { locale } = useI18n();
   const t = copy[locale];
   const local = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -375,13 +554,20 @@ function ScheduleDialog({ open, onClose, onCreate }: { open: boolean; onClose: (
   const [access, setAccess] = useState<'open' | 'trusted' | 'restricted'>('trusted');
   useEffect(() => {
     if (!open) return;
+    if (meeting) {
+      setTitle(meeting.title);
+      setStart(meeting.scheduledStartAt ? local(new Date(meeting.scheduledStartAt)) : '');
+      setEnd(meeting.scheduledEndAt ? local(new Date(meeting.scheduledEndAt)) : '');
+      setAccess(meeting.access);
+      return;
+    }
     const next = new Date(Math.ceil(Date.now() / 1_800_000) * 1_800_000);
     setTitle('');
     setStart(local(next));
     setEnd(local(new Date(next.getTime() + 3_600_000)));
-  }, [open]);
+  }, [open, meeting]);
   return (
-    <Dialog open={open} onClose={onClose} title={t.schedule}>
+    <Dialog open={open} onClose={onClose} title={meeting ? t.edit : t.schedule}>
       <form
         className="space-y-4 px-5 pb-6"
         onSubmit={(event) => {
@@ -390,21 +576,13 @@ function ScheduleDialog({ open, onClose, onCreate }: { open: boolean; onClose: (
         }}
       >
         <TextField label={t.name} placeholder={t.namePlaceholder} value={title} maxLength={160} onChange={(e) => setTitle(e.target.value)} />
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-3 min-[420px]:grid-cols-2">
           <TextField label={t.starts} type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
           <TextField label={t.ends} type="datetime-local" value={end} min={start} onChange={(e) => setEnd(e.target.value)} />
         </div>
-        <fieldset className="space-y-2">
-          <legend className="mb-2 text-sm font-semibold">{t.access}</legend>
-          {(['open', 'trusted', 'restricted'] as const).map((value) => (
-            <label key={value} className={clsx('flex cursor-pointer items-center gap-3 rounded-2xl border p-3 text-sm', access === value ? 'border-brand bg-brand-soft' : 'border-border')}>
-              <input type="radio" name="access" value={value} checked={access === value} onChange={() => setAccess(value)} className="accent-[var(--brand)]" />
-              {t[value]}
-            </label>
-          ))}
-        </fieldset>
+        <AccessPicker value={access} onChange={setAccess} />
         <Button type="submit" block>
-          {t.create}
+          {meeting ? t.save : t.create}
         </Button>
       </form>
     </Dialog>
@@ -420,6 +598,7 @@ function SectionTitle({ children, count }: { children: React.ReactNode; count?: 
     </h2>
   );
 }
+
 
 
 

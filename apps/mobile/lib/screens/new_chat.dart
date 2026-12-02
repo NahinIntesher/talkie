@@ -139,7 +139,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     ].where((person) => !widget.existing.contains(person.id)).toList();
     final adding = widget.addTo != null;
     return Scaffold(
-      appBar: AppBar(title: Text(adding ? t('সদস্য যোগ করুন', 'Add members') : widget.group ? t('নতুন গ্রুপ', 'New group') : t('নতুন চ্যাট', 'New chat'))),
+      appBar: AppBar(title: PageTitle(adding ? t('সদস্য যোগ করুন', 'Add members') : widget.group ? t('নতুন গ্রুপ', 'New group') : t('নতুন চ্যাট', 'New chat'))),
       floatingActionButton: selected.isNotEmpty && (adding || (widget.group && groupName.text.trim().isNotEmpty))
           ? FloatingActionButton.extended(
               onPressed: busy ? null : (adding ? addToGroup : createGroup),

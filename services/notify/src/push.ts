@@ -75,7 +75,7 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
   };
 
   /** Sends to every device of each user; forgets tokens Firebase says are dead. */
-  const deliver = async (userIds: string[], build: (userId: string) => PushMessage | null) => {
+  const deliver = async (userIds: string[], build: (userId: string, deviceId: string) => PushMessage | null) => {
     if (!userIds.length) return;
     const tokens = await db.query<{ device_id: string; user_id: string; token: string; inline_reply: number; phone_ringtone: number; full_screen_calls: number }>(
       `SELECT device_id, user_id, token, inline_reply, phone_ringtone, full_screen_calls FROM push_tokens WHERE provider = 'fcm' AND user_id IN (${placeholders(userIds)})`,
@@ -83,7 +83,7 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
     );
     await Promise.all(
       tokens.map(async (row) => {
-        const message = build(row.user_id);
+        const message = build(row.user_id, row.device_id);
         if (!message) return;
         // Only the Android app understands the silent "stop ringing" message.
         if (message.data.type === 'call-ended' && !row.full_screen_calls) return;
@@ -111,6 +111,7 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
         kind: string;
         mutedBy?: string[];
         groupName?: string | null;
+        sealed?: { ciphertext: string; nonce: string; senderDeviceId: string; senderIdentityKey: string; keys: Record<string, string> };
       };
       if (p.kind === 'system' || p.kind === 'call') return;
       const muted = new Set(p.mutedBy ?? []);
@@ -124,9 +125,14 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
       const byId = new Map(people.map((person) => [person.id, person]));
       const sender = byId.get(p.senderId)?.displayName ?? 'Talkie';
       const group = p.groupName ?? null;
-      await deliver(targets, (userId) => {
+      await deliver(targets, (userId, deviceId) => {
         const pref = prefer(userId);
         if (group ? !pref.groups_enabled : !pref.messages) return null;
+        // Still encrypted: only this phone's own key opens it, to put the real text in the notification.
+        const sealedKey = pref.show_preview ? p.sealed?.keys[deviceId] : undefined;
+        const envelope: Record<string, string> = sealedKey && p.sealed
+          ? { c: p.sealed.ciphertext, n: p.sealed.nonce, k: sealedKey, sd: p.sealed.senderDeviceId, si: p.sealed.senderIdentityKey }
+          : {};
         const w = words[byId.get(userId)?.locale ?? 'bn'];
         const what = w[p.kind] ?? w.text;
         const preview = !!pref.show_preview;
@@ -135,6 +141,7 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
           body: preview ? (group ? `${sender}: ${what}` : what) : w.hidden,
           data: {
             type: 'message', conversationId: p.conversationId, messageId: p.messageId, locale: byId.get(userId)?.locale ?? 'bn',
+            ...envelope, ...(preview ? { sn: sender, ...(group ? { g: '1' } : {}) } : {}),
             ...(preview && photo?.avatarUrl && photoRecipients.has(userId) ? { avatarUrl: photo.avatarUrl, senderName: sender } : {}),
           },
           channel: 'messages',

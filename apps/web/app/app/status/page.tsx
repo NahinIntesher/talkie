@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Heart, Image as ImageIcon, Pause, Pencil, Play, Plus, SendHorizontal, Trash2, Type, X } from 'lucide-react';
+import { Bell, BellOff, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Heart, MoreVertical, Image as ImageIcon, Pause, Pencil, Play, Plus, SendHorizontal, Trash2, Type, X } from 'lucide-react';
 import { Avatar, Button, IconButton } from '@/components/ui/primitives';
-import { Dialog } from '@/components/ui/overlay';
+import { Dialog, Menu } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
 import { useI18n } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
@@ -18,6 +18,7 @@ import {
   deleteStatus,
   loadStatus,
   markViewed,
+  muteStatus,
   postMediaStatus,
   postTextStatus,
   reactToStatus,
@@ -35,6 +36,7 @@ const copy = {
     myStatus: 'My status',
     recent: 'Recent updates',
     viewed: 'Viewed updates',
+    mutedTitle: 'Muted updates',
     none: 'No updates from your contacts yet',
     text: 'Text',
     photo: 'Photo or video',
@@ -55,6 +57,7 @@ const copy = {
     myStatus: 'আমার স্ট্যাটাস',
     recent: 'সাম্প্রতিক আপডেট',
     viewed: 'দেখা আপডেট',
+    mutedTitle: 'মিউট করা আপডেট',
     none: 'আপনার কন্টাক্টদের কোনো আপডেট এখনো নেই',
     text: 'লেখা',
     photo: 'ছবি বা ভিডিও',
@@ -94,6 +97,7 @@ export default function StatusPage() {
 
   const recent = status.groups.filter((g) => !g.allViewed && !status.muted.includes(g.ownerId));
   const seen = status.groups.filter((g) => g.allViewed && !status.muted.includes(g.ownerId));
+  const quiet = status.groups.filter((g) => status.muted.includes(g.ownerId));
   const ownerItems = (ownerId: string) => (ownerId === user?.id ? status.mine : status.groups.find((g) => g.ownerId === ownerId)?.items ?? []);
 
   const share = async (job: () => Promise<number>) => {
@@ -183,6 +187,10 @@ export default function StatusPage() {
           {!!seen.length && <ListTitle>{t.viewed}</ListTitle>}
           {seen.map((group) => (
             <OwnerRow key={group.ownerId} ownerId={group.ownerId} items={group.items} onOpen={() => setViewing({ ownerId: group.ownerId, index: 0 })} />
+          ))}
+          {!!quiet.length && <ListTitle>{t.mutedTitle}</ListTitle>}
+          {quiet.map((group) => (
+            <OwnerRow key={group.ownerId} muted ownerId={group.ownerId} items={group.items} onOpen={() => setViewing({ ownerId: group.ownerId, index: 0 })} />
           ))}
           {status.loaded && !status.groups.length && (
             <div className="px-8 py-12 text-center">
@@ -290,20 +298,34 @@ function StatusRing({ count, viewed, size, children }: { count: number; viewed: 
   );
 }
 
-function OwnerRow({ ownerId, items, onOpen }: { ownerId: string; items: StatusItem[]; onOpen: () => void }) {
+function OwnerRow({ ownerId, items, onOpen, muted = false }: { ownerId: string; items: StatusItem[]; onOpen: () => void; muted?: boolean }) {
   const { locale } = useI18n();
+  const toast = useToast();
   const chat = useChat();
   const profile = chat.profiles[ownerId];
+  const name = nameOf(chat, ownerId);
+  const label = muted ? (locale === 'bn' ? 'আনমিউট করুন' : 'Unmute') : locale === 'bn' ? 'মিউট করুন' : 'Mute';
   return (
-    <button onClick={onOpen} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-surface-2">
-      <StatusRing count={items.length} viewed={items.filter((i) => i.viewed).length} size={56}>
-        <Avatar name={nameOf(chat, ownerId)} src={profile?.avatarUrl} size={48} />
-      </StatusRing>
-      <span className="min-w-0">
-        <span className="block truncate font-semibold">{nameOf(chat, ownerId)}</span>
-        <span className="block text-sm text-muted">{timeOf(items.at(-1)!.createdAt, locale)}</span>
-      </span>
-    </button>
+    <div className={clsx('group flex items-center rounded-2xl transition-colors hover:bg-surface-2', muted && 'opacity-60')}>
+      <button onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left">
+        <StatusRing count={items.length} viewed={items.filter((i) => i.viewed).length} size={56}>
+          <Avatar name={name} src={profile?.avatarUrl} size={48} />
+        </StatusRing>
+        <span className="min-w-0">
+          <span className="block truncate font-semibold">{name}</span>
+          <span className="block text-sm text-muted">{timeOf(items.at(-1)!.createdAt, locale)}</span>
+        </span>
+      </button>
+      <Menu
+        label={label}
+        trigger={(props) => (
+          <button type="button" aria-label={locale === 'bn' ? 'আরও' : 'More'} {...props} className="mr-2 inline-flex size-9 shrink-0 items-center justify-center rounded-full text-subtle transition-colors hover:bg-surface-3 hover:text-text">
+            <MoreVertical className="size-4" aria-hidden />
+          </button>
+        )}
+        items={[{ label, icon: muted ? <Bell /> : <BellOff />, onSelect: () => void muteStatus(ownerId, !muted).catch(() => toast(locale === 'bn' ? 'কিছু একটা সমস্যা হয়েছে' : 'Something went wrong', 'error')) }]}
+      />
+    </div>
   );
 }
 

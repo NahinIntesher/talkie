@@ -855,6 +855,15 @@ class Chat extends ChangeNotifier {
     await refreshProfile(userId);
   }
 
+  Future<void> setContact(String userId, bool contact) async {
+    if (contact) {
+      await api.put('/users/me/contacts/$userId', {});
+    } else {
+      await api.delete('/users/me/contacts/$userId');
+    }
+    await refreshProfile(userId);
+  }
+
   Future<void> report(String userId, String reason, String note, bool block) async {
     await api.post('/users/$userId/report', {'reason': reason, 'note': note, 'block': block});
     if (block) await refreshProfile(userId);

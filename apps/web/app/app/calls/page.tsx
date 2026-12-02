@@ -4,22 +4,24 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
-import { ChevronRight, Copy, Link2, Loader2, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Users, Video } from 'lucide-react';
+import { ChevronRight, Copy, Link2, Loader2, MoreVertical, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Trash2, Users, Video } from 'lucide-react';
 import type { CallInfo } from '@talkie/contracts';
 import { Avatar, Button } from '@/components/ui/primitives';
-import { Dialog } from '@/components/ui/overlay';
+import { Dialog, Menu } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
-import { api, retryTemporary } from '@/lib/api';
+import { api, ApiError, retryTemporary } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { loadProfiles, reload } from '@/lib/chat/engine';
 import { conversationTitle, nameOf, useChat } from '@/lib/chat/store';
 import { dayLabel, timeOf } from '@/lib/chat/strings';
 import { startCall, useCall } from '@/lib/call/engine';
 import { realtime } from '@/lib/realtime';
+import { AccessPicker } from '@/components/meet/access-picker';
+import type { MeetingInfo } from '@talkie/contracts';
 
 const copy = {
-  en: { title: 'Calls', recent: 'Recent', empty: 'No calls yet', missed: 'Missed', incoming: 'Incoming', outgoing: 'Outgoing', all: 'All', voice: 'Voice call', video: 'Video call' },
-  bn: { title: 'কল', recent: 'সাম্প্রতিক', empty: 'এখনো কোনো কল নেই', missed: 'মিসড', incoming: 'ইনকামিং', outgoing: 'আউটগোয়িং', all: 'সব', voice: 'ভয়েস কল', video: 'ভিডিও কল' },
+  en: { title: 'Calls', recent: 'Recent', empty: 'No calls yet', missed: 'Missed', incoming: 'Incoming', outgoing: 'Outgoing', all: 'All', voice: 'Voice call', video: 'Video call', more: 'More', remove: 'Delete from call log', clear: 'Clear call log', clearAsk: 'Clear your call log?', cancel: 'Cancel', clearYes: 'Clear' },
+  bn: { title: 'কল', recent: 'সাম্প্রতিক', empty: 'এখনো কোনো কল নেই', missed: 'মিসড', incoming: 'ইনকামিং', outgoing: 'আউটগোয়িং', all: 'সব', voice: 'ভয়েস কল', video: 'ভিডিও কল', more: 'আরও', remove: 'কল লগ থেকে মুছুন', clear: 'কল লগ মুছে ফেলুন', clearAsk: 'পুরো কল লগ মুছবেন?', cancel: 'বাতিল', clearYes: 'মুছুন' },
 };
 
 export default function CallsPage() {
@@ -34,12 +36,24 @@ export default function CallsPage() {
   const [retry, setRetry] = useState(0);
   const [linking, setLinking] = useState(false);
   const [link, setLink] = useState<string | null>(null);
+  const [linkMeeting, setLinkMeeting] = useState<{ code: string; access: MeetingInfo['access'] } | null>(null);
+  const [clearing, setClearing] = useState(false);
+  // Deleting only hides calls from my own log; the other person keeps theirs.
+  const hide = async (body: { ids?: string[]; all?: boolean }) => {
+    try {
+      await api('/meet/calls/hide', { method: 'POST', body });
+      setCalls((list) => (body.all ? (list ?? []).filter((c) => c.state === 'ringing' || c.state === 'active') : (list ?? []).filter((c) => !body.ids?.includes(c.id))));
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : 'Something went wrong', 'error');
+    }
+  };
 
   /** "Create call link": a meeting link anyone invited can open, ready to copy. */
   const createLink = async () => {
     setLinking(true);
     try {
-      const { meeting } = await api<{ meeting: { code: string } }>('/meet/meetings', { method: 'POST', body: { title: '', access: 'trusted' } });
+      const { meeting } = await api<{ meeting: { code: string; access: MeetingInfo['access'] } }>('/meet/meetings', { method: 'POST', body: { title: '', access: 'trusted' } });
+      setLinkMeeting({ code: meeting.code, access: meeting.access });
       setLink(`${window.location.origin}/meet/${meeting.code}`);
     } catch {
       toast(locale === 'bn' ? 'লিংক তৈরি করা যায়নি' : 'Couldn’t create the link', 'error');
@@ -83,8 +97,17 @@ export default function CallsPage() {
   return (
     <div className="flex h-full">
       <section className="flex h-full w-full flex-col border-r border-border bg-surface md:w-[380px] lg:w-[420px]">
-        <div className="flex h-[4.25rem] shrink-0 items-center px-5 pt-2">
+        <div className="flex h-[4.25rem] shrink-0 items-center justify-between gap-3 px-5 pt-2">
           <h1 className="text-2xl font-extrabold tracking-tight">{t.title}</h1>
+          <Menu
+            label={t.more}
+            trigger={(props) => (
+              <button type="button" aria-label={t.more} title={t.more} {...props} className="inline-flex size-10 items-center justify-center rounded-full bg-surface-2 text-muted transition-colors hover:text-text">
+                <MoreVertical className="size-5" aria-hidden />
+              </button>
+            )}
+            items={[{ label: t.clear, icon: <Trash2 />, danger: true, hidden: !calls?.length, onSelect: () => setClearing(true) }]}
+          />
         </div>
         <div className="flex gap-2 px-4 pt-2 pb-3" role="tablist">
           {(['all', 'missed'] as const).map((value) => (
@@ -146,6 +169,17 @@ export default function CallsPage() {
                     {call.media === 'video' ? <Video className="size-[1.1rem]" /> : <Phone className="size-[1.1rem]" />}
                   </button>
                 )}
+                {call.state !== 'ringing' && call.state !== 'active' && (
+                  <Menu
+                    label={t.more}
+                    trigger={(props) => (
+                      <button type="button" aria-label={t.more} title={t.more} {...props} className="-mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-subtle transition-colors hover:bg-surface-3 hover:text-text">
+                        <MoreVertical className="size-4" aria-hidden />
+                      </button>
+                    )}
+                    items={[{ label: t.remove, icon: <Trash2 />, danger: true, onSelect: () => void hide({ ids: [call.id] }) }]}
+                  />
+                )}
               </motion.div>
             );
           })}
@@ -164,6 +198,12 @@ export default function CallsPage() {
           <Phone className="size-11" aria-hidden />
         </span>
       </section>
+      <Dialog open={clearing} onClose={() => setClearing(false)} title={t.clearAsk}>
+        <div className="grid grid-cols-2 gap-3 px-5 pb-6">
+          <Button variant="secondary" block onClick={() => setClearing(false)}>{t.cancel}</Button>
+          <Button block className="!bg-danger !text-white" onClick={() => { setClearing(false); void hide({ all: true }); }}>{t.clearYes}</Button>
+        </div>
+      </Dialog>
       <Dialog open={!!link} onClose={() => setLink(null)} title={locale === 'bn' ? 'কল লিংক' : 'Call link'}>
         <div className="space-y-4 px-5 pb-6">
           <div className="flex items-center gap-2 rounded-2xl bg-surface-2 p-2 pl-4">
@@ -177,6 +217,16 @@ export default function CallsPage() {
               {locale === 'bn' ? 'কপি' : 'Copy'}
             </Button>
           </div>
+          {linkMeeting && (
+            <AccessPicker
+              value={linkMeeting.access}
+              onChange={(access) =>
+                void api(`/meet/meetings/${linkMeeting.code}`, { method: 'PATCH', body: { access } })
+                  .then(() => setLinkMeeting({ ...linkMeeting, access }))
+                  .catch(() => toast(locale === 'bn' ? 'কিছু একটা সমস্যা হয়েছে' : 'Something went wrong', 'error'))
+              }
+            />
+          )}
         </div>
       </Dialog>
     </div>

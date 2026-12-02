@@ -340,7 +340,12 @@ export const admitAll = () => api(path('/admit-all'), { method: 'POST', body: {}
 export const muteAll = () => api(path('/mute-all'), { method: 'POST', body: {} });
 export const setCohost = (userId: string, cohost: boolean) => api(path(`/cohosts/${userId}`), { method: 'PUT', body: { cohost } }).then(refreshAll);
 export const updateControls = (controls: Partial<MeetingControls>) => api<{ meeting: MeetingInfo }>(path(), { method: 'PATCH', body: { controls } }).then(({ meeting }) => set({ meeting }));
-export const updateAccess = (access: 'open' | 'trusted' | 'restricted') => api<{ meeting: MeetingInfo }>(path(), { method: 'PATCH', body: { access } }).then(({ meeting }) => set({ meeting }));
+// Opening the meeting to anyone with the link also lets in whoever is already waiting.
+export const updateAccess = (access: 'open' | 'trusted' | 'restricted') =>
+  api<{ meeting: MeetingInfo }>(path(), { method: 'PATCH', body: { access } }).then(({ meeting }) => {
+    set({ meeting });
+    if (access === 'open') return admitAll().catch(() => {});
+  });
 export const createPoll = (question: string, options: string[], multipleChoice: boolean) => api(path('/polls'), { method: 'POST', body: { question, options, multipleChoice } }).then(refreshPolls);
 export const votePoll = (pollId: string, optionIds: string[]) => api(path(`/polls/${pollId}/vote`), { method: 'POST', body: { optionIds } }).then(refreshPolls);
 export const closePoll = (pollId: string) => api(path(`/polls/${pollId}/close`), { method: 'POST', body: {} }).then(refreshPolls);

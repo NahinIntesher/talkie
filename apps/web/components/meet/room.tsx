@@ -45,6 +45,7 @@ import { useI18n } from '@/lib/i18n';
 import { nameOf, useChat } from '@/lib/chat/store';
 import { timeOf } from '@/lib/chat/strings';
 import * as meet from '@/lib/meet/engine';
+import { AccessPicker } from './access-picker';
 import { useMeet, type Layout } from '@/lib/meet/engine';
 
 const REACTIONS = ['💖', '👍', '🎉', '👏', '😂', '😮', '😢', '🤔', '👎'];
@@ -261,6 +262,8 @@ export function MeetingRoom() {
   const host = meeting.myRole !== 'participant';
   const waiting = state.participants.filter((p) => p.admission === 'waiting').length;
   const hands = new Set(state.participants.filter((p) => p.handRaisedAt).map((p) => p.userId));
+  // Phones keep the bar to the essentials; the rest moves into the More menu.
+  const phone = typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches;
 
   return (
     <div className="fixed inset-0 flex flex-col bg-[#0b0c14] text-white">
@@ -302,12 +305,14 @@ export function MeetingRoom() {
           <Round label={t.cam} off={!state.camOn} onClick={() => void meet.toggleCam()}>
             {state.camOn ? <Video className="size-5" /> : <VideoOff className="size-5" />}
           </Round>
-          <AudioOutputButton room={state.room} className="inline-flex size-12 items-center justify-center rounded-full bg-white/12 transition hover:bg-white/20" />
+          <span className="hidden sm:contents">
+            <AudioOutputButton room={state.room} className="inline-flex size-12 items-center justify-center rounded-full bg-white/12 transition hover:bg-white/20" />
+          </span>
           <Round label={state.screenOn ? t.stopPresent : t.present} on={state.screenOn} onClick={() => void meet.toggleScreen()} className="hidden sm:inline-flex">
             <MonitorUp className="size-5" />
           </Round>
           <ReactionButton t={t} />
-          <Round label={state.handRaised ? t.lower : t.hand} on={state.handRaised} onClick={() => void meet.raiseHand()}>
+          <Round label={state.handRaised ? t.lower : t.hand} on={state.handRaised} onClick={() => void meet.raiseHand()} className="hidden sm:inline-flex">
             <Hand className="size-5" />
           </Round>
           <Menu
@@ -318,6 +323,8 @@ export function MeetingRoom() {
               </Round>
             )}
             items={[
+              { label: state.handRaised ? t.lower : t.hand, icon: <Hand />, hidden: !phone, onSelect: () => void meet.raiseHand() },
+              { label: t.people, icon: <Users />, hidden: typeof window === 'undefined' || !window.matchMedia('(max-width: 399px)').matches, onSelect: () => meet.setPanel('people') },
               { label: t.layout, icon: <LayoutGrid />, onSelect: () => meet.setLayout(nextLayout(state.layout)) },
               { label: `${t.blur}${state.blur ? ' ✓' : ''}`, icon: <Sparkles />, onSelect: () => void meet.toggleBlur() },
               { label: t.present, icon: <MonitorUp />, onSelect: () => void meet.toggleScreen() },
@@ -333,7 +340,7 @@ export function MeetingRoom() {
               { label: t.endAll, icon: <PhoneOff />, danger: true, hidden: !host, onSelect: () => void meet.endForAll() },
             ]}
           />
-          <button onClick={() => void meet.leave()} aria-label={t.leave} title={t.leave} className="inline-flex h-12 w-16 items-center justify-center rounded-full bg-red-500 transition hover:bg-red-600">
+          <button onClick={() => void meet.leave()} aria-label={t.leave} title={t.leave} className="inline-flex h-11 w-14 items-center sm:h-12 sm:w-16 justify-center rounded-full bg-red-500 transition hover:bg-red-600">
             <PhoneOff className="size-5" />
           </button>
         </div>
@@ -341,7 +348,7 @@ export function MeetingRoom() {
           <PanelButton label={t.info} panel="info" className="hidden sm:inline-flex">
             <Info className="size-5" />
           </PanelButton>
-          <PanelButton label={t.people} panel="people" badge={host ? waiting : 0} count={room.remoteParticipants.size + 1}>
+          <PanelButton label={t.people} panel="people" badge={host ? waiting : 0} count={room.remoteParticipants.size + 1} className="hidden min-[400px]:inline-flex">
             <Users className="size-5" />
           </PanelButton>
           <PanelButton label={t.chat} panel="chat" badge={state.unreadChat}>
@@ -380,7 +387,7 @@ function Round({ label, onClick, off, on, className, children, ...rest }: { labe
       aria-label={label}
       title={label}
       aria-pressed={off || on}
-      className={clsx('inline-flex size-12 items-center justify-center rounded-full transition', off ? 'bg-red-500 hover:bg-red-600' : on ? 'bg-sky-500 text-white' : 'bg-white/12 hover:bg-white/20', className)}
+      className={clsx('inline-flex size-11 items-center justify-center rounded-full transition sm:size-12', off ? 'bg-red-500 hover:bg-red-600' : on ? 'bg-sky-500 text-white' : 'bg-white/12 hover:bg-white/20', className)}
       {...rest}
     >
       {children}
@@ -402,7 +409,7 @@ function PanelButton({ label, panel, badge = 0, count, className, children }: { 
 function ReactionButton({ t }: { t: T }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="relative">
+    <div className="relative hidden sm:block">
       <Round label={t.react} on={open} onClick={() => setOpen(!open)}>
         <SmilePlus className="size-5" />
       </Round>
@@ -926,15 +933,9 @@ function ControlsPanel({ t }: { t: T }) {
         {row(t.allowVideo, c.allowVideo, (v) => void meet.updateControls({ allowVideo: v }), !c.hostManagement)}
       </div>
       {row(t.lock, c.locked, (v) => void meet.updateControls({ locked: v }))}
-      <fieldset className="space-y-2 py-3">
-        <legend className="mb-2 text-sm font-semibold">{t.access}</legend>
-        {(['open', 'trusted', 'restricted'] as const).map((value) => (
-          <label key={value} className={clsx('flex cursor-pointer items-center gap-3 rounded-xl border p-2.5 text-sm', meeting.access === value ? 'border-brand bg-brand-soft' : 'border-border')}>
-            <input type="radio" checked={meeting.access === value} onChange={() => void meet.updateAccess(value)} className="accent-[var(--brand)]" />
-            {t[value]}
-          </label>
-        ))}
-      </fieldset>
+      <div className="py-3">
+        <AccessPicker value={meeting.access} onChange={(value) => void meet.updateAccess(value)} />
+      </div>
     </div>
   );
 }

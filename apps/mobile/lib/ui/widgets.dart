@@ -30,6 +30,30 @@ const _tones = [
   [Color(0xFFF43F5E), Color(0xFFEF4444)],
 ];
 
+/// A page title for app bars. Bangla glyphs sit high on the line, so they get a small nudge down
+/// to line up with the round buttons beside them.
+class PageTitle extends StatelessWidget {
+  const PageTitle(this.text, {super.key});
+  final String text;
+  static final _bangla = RegExp(r'[\u0980-\u09FF]');
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.only(top: _bangla.hasMatch(text) ? 5 : 0),
+        child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+      );
+}
+
+/// A small section label (RECENT, VIEWED…).
+class SectionLabel extends StatelessWidget {
+  const SectionLabel(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+        child: Text(text.toUpperCase(), style: TextStyle(fontSize: 12.5, letterSpacing: 1.1, fontWeight: FontWeight.w800, color: context.palette.subtle)),
+      );
+}
+
 /// A round, softly filled icon button for app bars (camera, menu, …).
 class BarButton extends StatelessWidget {
   const BarButton({super.key, required this.icon, required this.tooltip, this.onPressed});

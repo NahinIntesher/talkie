@@ -342,10 +342,26 @@ export function registerCallRoutes(app: FastifyInstance, ctx: Context) {
     const { before } = z.object({ before: contract.id.optional() }).parse(request.query);
     const rows = await db.query<CallRow>(
       `SELECT c.* FROM call_participants p JOIN calls c ON c.id = p.call_id
-       WHERE p.user_id = ? AND c.id < ? ORDER BY c.id DESC LIMIT 50`,
+       WHERE p.user_id = ? AND p.hidden_at IS NULL AND c.id < ? ORDER BY c.id DESC LIMIT 50`,
       [me.userId, before ?? '18446744073709551615'],
     );
     return { calls: await Promise.all(rows.map((row) => view(row, me))) };
+  });
+
+  /** Removes calls from the caller's own history only; the other side keeps theirs. Calls still ringing or live stay. */
+  app.post('/meet/calls/hide', auth, async (request) => {
+    const me = caller(request);
+    const { ids, all } = z.object({ ids: z.array(contract.id).max(200).optional(), all: z.boolean().optional() }).parse(request.body);
+    if (!all && !ids?.length) fail('bad_request', 'Choose calls to delete.');
+    const finished = "c.state NOT IN ('ringing','active')";
+    const result = all
+      ? await db.run(`UPDATE call_participants p JOIN calls c ON c.id = p.call_id SET p.hidden_at = CURRENT_TIMESTAMP(3) WHERE p.user_id = ? AND p.hidden_at IS NULL AND ${finished}`, [me.userId])
+      : await db.run(
+          `UPDATE call_participants p JOIN calls c ON c.id = p.call_id SET p.hidden_at = CURRENT_TIMESTAMP(3)
+           WHERE p.user_id = ? AND p.hidden_at IS NULL AND ${finished} AND p.call_id IN (${ids!.map(() => '?').join(',')})`,
+          [me.userId, ...ids!],
+        );
+    return { hidden: result.affectedRows };
   });
 
   // The webhook only reports an empty room. A peer can crash while the other peer is still connected.
