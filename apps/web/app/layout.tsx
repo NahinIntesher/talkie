@@ -12,7 +12,8 @@ const bangla = Baloo_Da_2({ subsets: ['bengali'], variable: '--font-bangla', dis
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://talkie.kodofact.com'),
-  title: { default: 'Talkie: Private messaging and meetings', template: '%s · Talkie' },
+  // Static pages show just "Talkie"; the app sets live names itself ("Nahin | Talkie", "Weekly sync | Talkie Meet").
+  title: { default: 'Talkie', template: '%s | Talkie' },
   description: 'End-to-end encrypted messaging, voice and video calls, and beautiful meetings, on Android and the web.',
   applicationName: 'Talkie',
   icons: {
