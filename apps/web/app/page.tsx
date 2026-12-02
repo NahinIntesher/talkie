@@ -20,11 +20,16 @@ import {
   Video,
   Hand,
   CircleDashed,
+  Download,
+  Smartphone,
 } from 'lucide-react';
 import { Avatar, Button, Logo } from '@/components/ui/primitives';
 import { PreferenceControls } from '@/components/ui/preferences';
 import { useI18n } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
+
+/** The Android app, served from the web app's public folder. */
+const APK_URL = '/Talkie.apk';
 
 const enter = { initial: { opacity: 0, y: 24 }, animate: { opacity: 1, y: 0 } };
 const rise = { initial: { opacity: 0, y: 24 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, margin: '-60px' } };
@@ -118,6 +123,17 @@ export default function Landing() {
                 </Button>
               </Link>
             </motion.div>
+            <motion.a
+              {...enter}
+              transition={{ delay: 0.31 }}
+              href={APK_URL}
+              download="Talkie.apk"
+              className="mt-4 inline-flex items-center gap-2 rounded-full border border-border bg-surface/80 px-4 py-2 text-sm font-bold text-text shadow-soft transition-colors hover:border-brand/50 hover:text-brand"
+            >
+              <Smartphone className="size-4 text-brand" aria-hidden />
+              {t.android.download}
+              <Download className="size-4" aria-hidden />
+            </motion.a>
             <motion.p {...enter} transition={{ delay: 0.34 }} className="mt-6 flex items-center gap-2 text-sm text-subtle">
               <ShieldCheck className="size-4 text-success" aria-hidden />
               {t.hero.trust}
@@ -192,6 +208,35 @@ export default function Landing() {
       </section>
 
       {/* CTA */}
+      <section id="android" className="mx-auto max-w-6xl scroll-mt-24 px-4 pb-20 sm:px-6">
+        <motion.div {...rise} className="grid items-center gap-8 rounded-[2rem] border border-border bg-surface p-6 shadow-soft sm:p-10 md:grid-cols-[1fr_auto]">
+          <div>
+            <span className="inline-flex size-12 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+              <Smartphone className="size-6" aria-hidden />
+            </span>
+            <h2 className="mt-5 text-3xl font-extrabold tracking-tight">{t.android.title}</h2>
+            <p className="mt-3 max-w-xl text-lg text-muted">{t.android.body}</p>
+            <ul className="mt-5 grid gap-2.5 sm:grid-cols-3">
+              {t.android.points.map((point) => (
+                <li key={point} className="flex items-start gap-2 text-sm font-semibold text-text">
+                  <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                  {point}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="flex flex-col items-stretch gap-2.5 md:w-72">
+            <a href={APK_URL} download="Talkie.apk">
+              <Button size="lg" block leading={<Download className="size-5" aria-hidden />}>
+                {t.android.button}
+              </Button>
+            </a>
+            <p className="text-center text-sm font-semibold text-muted">{t.android.file}</p>
+            <p className="text-center text-[0.8rem] leading-snug text-muted">{t.android.install}</p>
+          </div>
+        </motion.div>
+      </section>
+
       <section className="mx-auto max-w-6xl px-4 pb-24 sm:px-6">
         <motion.div {...rise} className="bg-brand-gradient relative overflow-hidden rounded-[2rem] px-6 py-14 text-center text-on-brand shadow-float sm:px-12">
           <div className="grid-fade pointer-events-none absolute inset-0 opacity-20" aria-hidden />
