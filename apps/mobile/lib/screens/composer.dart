@@ -19,6 +19,7 @@ import '../chat/models.dart';
 import '../core/api.dart';
 import '../core/prefs.dart';
 import '../ui/format.dart';
+import '../ui/emoji_panel.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 
@@ -38,6 +39,7 @@ class _ComposerState extends State<Composer> {
   bool typing = false;
   final recorder = AudioRecorder();
   bool recording = false;
+  bool emoji = false;
   DateTime? recordStart;
   final levels = <double>[];
   StreamSubscription<Amplitude>? ampSub;
@@ -45,6 +47,44 @@ class _ComposerState extends State<Composer> {
 
   Chat get chat => context.read<Chat>();
   String t(String bn, String en) => context.read<Prefs>().t(bn, en);
+
+  @override
+  void initState() {
+    super.initState();
+    // The keyboard and the emoji panel take turns.
+    focus.addListener(() {
+      if (focus.hasFocus && emoji) setState(() => emoji = false);
+    });
+  }
+
+  void toggleEmoji() {
+    if (emoji) {
+      focus.requestFocus();
+      SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+    } else {
+      focus.unfocus();
+      setState(() => emoji = true);
+    }
+  }
+
+  void insertEmoji(String value) {
+    final sel = text.selection;
+    final start = sel.isValid ? sel.start : text.text.length;
+    final end = sel.isValid ? sel.end : text.text.length;
+    text.value = TextEditingValue(text: text.text.replaceRange(start, end, value), selection: TextSelection.collapsed(offset: start + value.length));
+    _onChanged(text.text);
+    setState(() {});
+  }
+
+  void backspace() {
+    final sel = text.selection;
+    final end = sel.isValid ? sel.end : text.text.length;
+    if (end == 0) return;
+    final before = text.text.substring(0, end).characters.skipLast(1).toString();
+    text.value = TextEditingValue(text: before + text.text.substring(end), selection: TextSelection.collapsed(offset: before.length));
+    _onChanged(text.text);
+    setState(() {});
+  }
 
   @override
   void didUpdateWidget(Composer old) {
@@ -308,16 +348,21 @@ class _ComposerState extends State<Composer> {
     final prefs = context.read<Prefs>();
     final hasText = text.text.trim().isNotEmpty;
     final quoted = widget.editing ?? widget.replyTo;
-    return Container(
-      color: p.surface,
+    final shadow = [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 12, offset: const Offset(0, 3))];
+    return PopScope(
+      canPop: !emoji,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) setState(() => emoji = false);
+      },
       child: SafeArea(
         top: false,
+        bottom: !emoji,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           if (quoted != null)
             Container(
-              margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              margin: const EdgeInsets.fromLTRB(10, 8, 10, 0),
               padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-              decoration: BoxDecoration(color: p.brandSoft, borderRadius: BorderRadius.circular(14), border: Border(left: BorderSide(color: p.brand, width: 3))),
+              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(18), border: Border(left: BorderSide(color: p.brand, width: 3)), boxShadow: shadow),
               child: Row(children: [
                 Icon(widget.editing != null ? LucideIcons.pencil : LucideIcons.reply, size: 18, color: p.brand),
                 const SizedBox(width: 10),
@@ -337,12 +382,12 @@ class _ComposerState extends State<Composer> {
               ]),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Expanded(
                 child: Container(
                   constraints: const BoxConstraints(minHeight: 48),
-                  decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(24)),
+                  decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(24), boxShadow: shadow),
                   child: recording
                       ? Row(children: [
                           const SizedBox(width: 16),
@@ -353,8 +398,11 @@ class _ComposerState extends State<Composer> {
                           IconButton(icon: Icon(LucideIcons.trash2, color: p.danger), onPressed: () => stopRecording(send: false)),
                         ])
                       : Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                          if (widget.editing == null) IconButton(icon: Icon(LucideIcons.paperclip, color: p.muted), onPressed: attachMenu),
-                          if (widget.editing != null) const SizedBox(width: 16),
+                          IconButton(
+                            tooltip: emoji ? t('কিবোর্ড', 'Keyboard') : t('ইমোজি', 'Emoji'),
+                            icon: Icon(emoji ? LucideIcons.keyboard : LucideIcons.smile, color: p.muted),
+                            onPressed: toggleEmoji,
+                          ),
                           Expanded(
                             child: TextField(
                               controller: text,
@@ -372,11 +420,13 @@ class _ComposerState extends State<Composer> {
                               ),
                             ),
                           ),
-                          if (!hasText && widget.editing == null) IconButton(icon: Icon(LucideIcons.camera, color: p.muted), onPressed: () => pickMedia(ImageSource.camera)),
+                          if (widget.editing == null) IconButton(tooltip: t('ফাইল', 'Attach'), visualDensity: VisualDensity.compact, icon: Icon(LucideIcons.paperclip, color: p.muted), onPressed: attachMenu),
+                          if (!hasText && widget.editing == null) IconButton(tooltip: t('ক্যামেরা', 'Camera'), visualDensity: VisualDensity.compact, icon: Icon(LucideIcons.camera, color: p.muted), onPressed: () => pickMedia(ImageSource.camera)),
+                          const SizedBox(width: 4),
                         ]),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               GestureDetector(
                 onTap: hasText ? send : (recording ? () => stopRecording(send: true) : startRecording),
                 child: AnimatedContainer(
@@ -398,6 +448,7 @@ class _ComposerState extends State<Composer> {
               ),
             ]),
           ),
+          if (emoji) EmojiPanel(onPick: insertEmoji, onBackspace: backspace),
         ]),
       ),
     );

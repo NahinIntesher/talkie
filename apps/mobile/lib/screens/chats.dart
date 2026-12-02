@@ -12,8 +12,10 @@ import '../core/realtime.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'camera_share.dart';
 import 'info.dart';
 import 'new_chat.dart';
+import 'settings.dart';
 import 'thread.dart';
 
 void openThread(BuildContext context, String conversationId) {
@@ -193,6 +195,24 @@ class _ChatsScreenState extends State<ChatsScreen> {
     }
   }
 
+  Future<void> _homeAction(Chat chat, String action) async {
+    final navigator = Navigator.of(context);
+    switch (action) {
+      case 'group':
+        navigator.push(MaterialPageRoute(builder: (_) => const NewChatScreen(group: true)));
+      case 'archived':
+        navigator.push(MaterialPageRoute(builder: (_) => const ChatsScreen(archived: true)));
+      case 'read':
+        final unread = chat.ordered(archived: false).where((c) => c.unreadCount > 0 || c.markedUnread).toList();
+        await _run(() => Future.wait([for (final c in unread) chat.markConversationRead(c.id)]));
+      case 'select':
+        final first = chat.ordered(archived: false).firstOrNull;
+        if (first != null) setState(() => selected.add(first.id));
+      case 'settings':
+        navigator.push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
+    }
+  }
+
   PreferredSizeWidget _selectionBar(Chat chat, Prefs prefs) {
     final t = prefs.t;
     final p = context.palette;
@@ -296,9 +316,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
         title: widget.archived
             ? Text(t('আর্কাইভ', 'Archived'))
             : Row(children: [
-                const LogoMark(size: 30),
+                const LogoMark(size: 32),
                 const SizedBox(width: 10),
-                const Text('Talkie'),
+                const Text('Talkie', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
                 const SizedBox(width: 10),
                 ValueListenableBuilder(
                   valueListenable: realtime.state,
@@ -312,6 +332,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   },
                 ),
               ]),
+        actions: widget.archived
+            ? null
+            : [
+                BarButton(icon: LucideIcons.camera, tooltip: t('ক্যামেরা', 'Camera'), onPressed: () => openCameraShare(context)),
+                _HomeMenu(onAction: (action) => _homeAction(chat, action)),
+                const SizedBox(width: 12),
+              ],
       ),
       floatingActionButton: widget.archived || selecting
           ? null
@@ -548,5 +575,44 @@ class Ticks extends StatelessWidget {
     if (read) return Icon(LucideIcons.checkCheck, size: size, color: onBubble ? const Color(0xFF9EF0FF) : p.brand);
     if (delivered) return Icon(LucideIcons.checkCheck, size: size, color: base);
     return Icon(LucideIcons.check, size: size, color: base);
+  }
+}
+
+
+/// The ⋮ menu on the Chats app bar.
+class _HomeMenu extends StatelessWidget {
+  const _HomeMenu({required this.onAction});
+  final ValueChanged<String> onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = context.watch<Prefs>().t;
+    final hasUnread = context.select<Chat, bool>((c) => c.unreadChats > 0);
+    PopupMenuItem<String> item(String value, IconData icon, String label, {bool enabled = true}) => PopupMenuItem(
+          value: value,
+          enabled: enabled,
+          child: Row(children: [
+            Icon(icon, size: 19, color: enabled ? p.muted : p.subtle),
+            const SizedBox(width: 14),
+            Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: enabled ? p.text : p.subtle)),
+          ]),
+        );
+    return PopupMenuButton<String>(
+      tooltip: t('আরও', 'More'),
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      color: p.surface,
+      onSelected: onAction,
+      itemBuilder: (_) => [
+        item('group', LucideIcons.users, t('নতুন গ্রুপ', 'New group')),
+        item('archived', LucideIcons.archive, t('আর্কাইভ', 'Archived')),
+        item('select', LucideIcons.listChecks, t('চ্যাট নির্বাচন করুন', 'Select chats')),
+        item('read', LucideIcons.checkCheck, t('সব পঠিত করুন', 'Read all'), enabled: hasUnread),
+        item('settings', LucideIcons.settings, t('সেটিংস', 'Settings')),
+      ],
+      child: BarButton(icon: LucideIcons.ellipsisVertical, tooltip: t('আরও', 'More')),
+    );
   }
 }

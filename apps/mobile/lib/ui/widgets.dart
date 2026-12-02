@@ -30,6 +30,33 @@ const _tones = [
   [Color(0xFFF43F5E), Color(0xFFEF4444)],
 ];
 
+/// A round, softly filled icon button for app bars (camera, menu, …).
+class BarButton extends StatelessWidget {
+  const BarButton({super.key, required this.icon, required this.tooltip, this.onPressed});
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: p.surface2,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onPressed,
+            child: SizedBox.square(dimension: 40, child: Icon(icon, size: 20, color: p.text)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class Avatar extends StatelessWidget {
   const Avatar({super.key, required this.name, this.url, this.size = 44, this.group = false});
   final String name;
