@@ -52,9 +52,10 @@ export function StoreButtons({ className }: { className?: string }) {
         href={APK_URL}
         download="Talkie.apk"
         aria-label={t.label}
-        className="bg-brand-gradient group col-span-full flex min-h-[4.25rem] min-w-0 items-center gap-3 rounded-2xl px-3.5 py-3 text-on-brand sm:gap-3.5 shadow-[0_14px_34px_-14px_var(--brand)] transition-[transform,box-shadow,filter] duration-200 hover:-translate-y-0.5 hover:brightness-105 hover:shadow-[0_18px_40px_-14px_var(--brand)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]"
+        // Store-badge colours: black on the light theme, white on the dark theme (the page's text colour, inverted).
+        className="group col-span-full flex min-h-[4.25rem] min-w-0 items-center gap-3 rounded-2xl bg-text px-3.5 py-3 text-bg shadow-card transition-[transform,box-shadow,opacity] duration-200 hover:-translate-y-0.5 hover:opacity-95 hover:shadow-float focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)] sm:gap-3.5"
       >
-        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm sm:size-11">
+        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-bg/12 sm:size-11">
           <AndroidLogo className="size-6 text-[#3ddc84] sm:size-7" />
         </span>
         {/* Wraps instead of cutting off on narrow phones and in Bangla. */}
@@ -62,7 +63,7 @@ export function StoreButtons({ className }: { className?: string }) {
           <span className="block text-[clamp(0.92rem,3.4vw,1.02rem)] font-extrabold [overflow-wrap:anywhere]">{t.label}</span>
           <span className="mt-0.5 block text-xs font-bold opacity-70">Talkie.apk</span>
         </span>
-        <span className="hidden size-10 shrink-0 items-center justify-center rounded-full bg-black/10 transition-transform group-hover:translate-y-0.5 min-[340px]:inline-flex">
+        <span className="hidden size-10 shrink-0 items-center justify-center rounded-full bg-bg/12 transition-transform group-hover:translate-y-0.5 min-[340px]:inline-flex">
           <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />
           </svg>
