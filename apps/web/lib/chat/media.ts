@@ -18,8 +18,8 @@ async function mediaFetch(path: string, init: RequestInit = {}, retried = false)
   return response;
 }
 
-const json = async <T>(path: string, body: unknown) =>
-  (await (await mediaFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json()) as T;
+const json = async <T>(path: string, body: unknown, signal?: AbortSignal) =>
+  (await (await mediaFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })).json()) as T;
 
 async function putPart(mediaId: string, index: number, data: Uint8Array, signal?: AbortSignal) {
   for (let attempt = 0; ; attempt++) {
@@ -44,8 +44,9 @@ export async function uploadEncrypted(
   signal?: AbortSignal,
 ): Promise<{ mediaId: string; key: string; header: string }> {
   await e2ee.ready();
+  signal?.throwIfAborted();
   const total = e2ee.encryptedSize(file.size);
-  const created = await json<UploadCreated>('/media/uploads', { purpose, byteSize: total, contentType: 'application/octet-stream' });
+  const created = await json<UploadCreated>('/media/uploads', { purpose, byteSize: total, contentType: 'application/octet-stream' }, signal);
   const encryptor = e2ee.fileEncryptor();
   let pending: Uint8Array[] = [];
   let pendingBytes = 0;
@@ -80,7 +81,7 @@ export async function uploadEncrypted(
     await flush(false);
   }
   await flush(true);
-  await json(`/media/uploads/${created.mediaId}/complete`, {});
+  await json(`/media/uploads/${created.mediaId}/complete`, {}, signal);
   return { mediaId: created.mediaId, key: encryptor.key, header: encryptor.header };
 }
 
@@ -96,10 +97,23 @@ export async function uploadPhoto(file: Blob, purpose: 'avatar' | 'group_avatar'
 // ───────── Download ─────────
 
 const cache = new Map<string, Promise<string>>();
+type CachedRef = Pick<AttachmentRef, 'mediaId' | 'key' | 'header'>;
+const cacheKey = (ref: CachedRef) => JSON.stringify([ref.mediaId, ref.key, ref.header]);
+
+export function clearAttachmentCache() {
+  for (const job of cache.values()) void job.then((url) => URL.revokeObjectURL(url), () => {});
+  cache.clear();
+}
+
+export function embeddedThumb(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length <= 32_768 && /^data:image\/(?:png|jpe?g|webp);base64,[a-z0-9+/]+={0,2}$/i.test(value)
+    ? value : undefined;
+}
 
 /** Downloads, verifies and decrypts an attachment; returns an object URL (cached for the session). */
 export function openAttachment(ref: AttachmentRef, onProgress?: (fraction: number) => void): Promise<string> {
-  const hit = cache.get(ref.mediaId);
+  const key = cacheKey(ref);
+  const hit = cache.get(key);
   if (hit) return hit;
   const job = (async () => {
     await e2ee.ready();
@@ -138,18 +152,19 @@ export function openAttachment(ref: AttachmentRef, onProgress?: (fraction: numbe
     if (!finished) throw new Error('The file is incomplete.');
     return URL.createObjectURL(new Blob(out, { type: ref.mime }));
   })();
-  cache.set(ref.mediaId, job);
-  job.catch(() => cache.delete(ref.mediaId));
+  cache.set(key, job);
+  void job.catch(() => { if (cache.get(key) === job) cache.delete(key); });
   return job;
 }
 
-export function cachedAttachment(mediaId: string): Promise<string> | undefined {
-  return cache.get(mediaId);
+export function cachedAttachment(ref: CachedRef): Promise<string> | undefined {
+  return cache.get(cacheKey(ref));
 }
 
 /** Lets the sender see their own attachment at once, without downloading it again. */
-export function primeAttachment(mediaId: string, blob: Blob) {
-  cache.set(mediaId, Promise.resolve(URL.createObjectURL(blob)));
+export function primeAttachment(ref: CachedRef, blob: Blob) {
+  const key = cacheKey(ref);
+  if (!cache.has(key)) cache.set(key, Promise.resolve(URL.createObjectURL(blob)));
 }
 
 // ───────── Preparing files ─────────

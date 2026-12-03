@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,12 +14,12 @@ import '../chat/chat.dart';
 import '../chat/media.dart';
 import '../chat/models.dart';
 import '../core/prefs.dart';
-import '../core/config.dart';
 import '../core/session.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'status.dart';
+import 'status_photo_editor.dart';
 
 class StatusScreen extends StatelessWidget {
   const StatusScreen({super.key});
@@ -164,33 +163,54 @@ class StatusScreen extends StatelessWidget {
 
 /// Posts a picked photo or video as the user's status.
 Future<void> postStatusMedia(BuildContext context, XFile picked) async {
-    final statuses = context.read<Statuses>();
-    final t = context.read<Prefs>().t;
-    final mime = lookupMimeType(picked.path) ?? 'image/jpeg';
-    final video = mime.startsWith('video/');
+  final statuses = context.read<Statuses>();
+  final t = context.read<Prefs>().t;
+  final mime = picked.mimeType ?? lookupMimeType(picked.path) ?? 'image/jpeg';
+  final video = mime.startsWith('video/');
+  try {
     final bytes = await picked.readAsBytes();
     if (!context.mounted) return;
-    if (bytes.length > 64 * 1024 * 1024) return showMessage(context, t('সর্বোচ্চ ৬৪ MB', 'Up to 64 MB'), error: true);
-    showMessage(context, t('পোস্ট হচ্ছে…', 'Posting…'));
-    try {
-      final extra = <String, dynamic>{};
-      if (video) {
-        final c = VideoPlayerController.file(File(picked.path));
-        try {
-          await c.initialize();
-          extra.addAll({'width': c.value.size.width.round(), 'height': c.value.size.height.round(), 'durationMs': c.value.duration.inMilliseconds});
-        } finally {
-          c.dispose();
-        }
-      } else {
-        final info = await Media.describeImage(bytes);
-        extra.addAll({'width': info.width, 'height': info.height, 'thumb': info.thumb});
-      }
-      final count = await statuses.postMedia(bytes, video: video, name: picked.name, mime: mime, extra: extra);
-      if (context.mounted) _posted(context, count);
-    } catch (err) {
-      if (context.mounted) showMessage(context, '$err', error: true);
+    if (bytes.length > 64 * 1024 * 1024) {
+      return showMessage(context, t('সর্বোচ্চ ৬৪ MB', 'Up to 64 MB'), error: true);
     }
+    final extra = <String, dynamic>{};
+    var output = bytes;
+    var outputMime = mime;
+    var outputName = picked.name;
+    if (video) {
+      showMessage(context, t('পোস্ট হচ্ছে…', 'Posting…'));
+      final c = VideoPlayerController.file(File(picked.path));
+      try {
+        await c.initialize();
+        extra.addAll({'width': c.value.size.width.round(), 'height': c.value.size.height.round(), 'durationMs': c.value.duration.inMilliseconds});
+      } finally {
+        await c.dispose();
+      }
+    } else {
+      final info = await Media.describeImage(bytes);
+      if (!context.mounted) return;
+      final photo = MemoryImage(bytes);
+      await precacheImage(photo, context);
+      if (!context.mounted) return;
+      final edited = await Navigator.of(context).push<Uint8List>(MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => StatusPhotoEditor(photo: photo, pixelSize: Size(info.width.toDouble(), info.height.toDouble())),
+      ));
+      if (edited == null || !context.mounted) return;
+      showMessage(context, t('পোস্ট হচ্ছে…', 'Posting…'));
+      output = edited;
+      if (!identical(edited, bytes)) {
+        outputMime = 'image/png';
+        outputName = '${picked.name.replaceFirst(RegExp(r'\.[^.]+$'), '')}.png';
+      }
+      final preview = identical(edited, bytes) ? info : await Media.describeImage(edited);
+      extra.addAll({'width': preview.width, 'height': preview.height, 'thumb': preview.thumb});
+    }
+    final count = await statuses.postMedia(output, video: video, name: outputName, mime: outputMime, extra: extra);
+    if (context.mounted) _posted(context, count);
+  } catch (err) {
+    if (context.mounted) showMessage(context, '$err', error: true);
+  }
 }
 
 void _posted(BuildContext context, int count) {
@@ -230,7 +250,6 @@ class _StoryCard extends StatelessWidget {
           onLongPress: onLongPress,
           child: Stack(fit: StackFit.expand, children: [
             if (thumb != null) Image.memory(thumb, fit: BoxFit.cover, gaplessPlayback: true),
-            if (thumb == null && avatarUrl != null) _StoryBackdrop(url: avatarUrl!),
             if (thumb == null && text.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(10, 44, 10, 34),
@@ -259,20 +278,6 @@ class _StoryCard extends StatelessWidget {
       ),
     );
   }
-}
-
-class _StoryBackdrop extends StatelessWidget {
-  const _StoryBackdrop({required this.url});
-  final String url;
-
-  @override
-  Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
-    ImageFiltered(
-      imageFilter: ImageFilter.blur(sigmaX: 3, sigmaY: 3),
-      child: Image.network(Config.asset(url), fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink()),
-    ),
-    const ColoredBox(color: Color(0x60000000)),
-  ]);
 }
 
 class _Header extends StatelessWidget {
@@ -559,8 +564,6 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
           if ((d.primaryVelocity ?? 0) < -300 && mine) showViewers();
         },
         child: Stack(fit: StackFit.expand, children: [
-          if (chat.profiles[item.ownerId]?.avatarUrl case final String url when attachment == null)
-            _StoryBackdrop(url: url),
           if (attachment == null)
             Center(
               child: Padding(

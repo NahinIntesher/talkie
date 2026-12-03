@@ -97,11 +97,13 @@ class _BubbleSettingsRowState extends State<BubbleSettingsRow>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    floatingModeChanges.addListener(_refresh);
     _refresh();
   }
 
   @override
   void dispose() {
+    floatingModeChanges.removeListener(_refresh);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -194,11 +196,13 @@ class _ChatHeadsRowState extends State<ChatHeadsRow> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    floatingModeChanges.addListener(_refresh);
     _refresh();
   }
 
   @override
   void dispose() {
+    floatingModeChanges.removeListener(_refresh);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -216,8 +220,6 @@ class _ChatHeadsRowState extends State<ChatHeadsRow> with WidgetsBindingObserver
   Future<void> _turnOn() async {
     final device = context.read<Session>().deviceId;
     await setChatHeads(device, true);
-    // Chat heads replace Android's own bubbles, so only one kind floats at a time.
-    await setChatBubbles(device, false);
     final status = await chatHeadStatus(device);
     if (status.permission || !mounted) return;
     final go = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (sheet) => const _HeadsPermissionSheet());
@@ -230,7 +232,7 @@ class _ChatHeadsRowState extends State<ChatHeadsRow> with WidgetsBindingObserver
     if (status == null || !status.supported) return const SizedBox.shrink();
     final t = context.watch<Prefs>().t;
     final p = context.palette;
-    final on = status.enabled && status.permission;
+    final on = status.enabled;
     return Column(children: [
       SwitchListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 14),

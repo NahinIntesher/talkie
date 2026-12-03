@@ -8,7 +8,7 @@ import { Check, Download, FileArchive, FileAudio, FileSpreadsheet, FileText, Fil
 import type { AttachmentRef, PollBody } from '@talkie/contracts';
 import { Avatar } from '@/components/ui/primitives';
 import { useI18n } from '@/lib/i18n';
-import { cachedAttachment, formatBytes, formatDuration, openAttachment } from '@/lib/chat/media';
+import { cachedAttachment, embeddedThumb, formatBytes, formatDuration, openAttachment } from '@/lib/chat/media';
 import { nameOf, useChat } from '@/lib/chat/store';
 import { chatStrings, fill } from '@/lib/chat/strings';
 import * as engine from '@/lib/chat/engine';
@@ -23,7 +23,7 @@ function useAttachment(ref: AttachmentRef, auto: boolean) {
   const load = useCallback(() => {
     setFailed(false);
     setProgress(0);
-    const job = cachedAttachment(ref.mediaId) ?? (local ? undefined : openAttachment(ref, setProgress));
+    const job = cachedAttachment(ref) ?? (local ? undefined : openAttachment(ref, setProgress));
     if (!job) return;
     job
       .then((value) => {
@@ -36,8 +36,8 @@ function useAttachment(ref: AttachmentRef, auto: boolean) {
       });
   }, [ref, local]);
   useEffect(() => {
-    if (cachedAttachment(ref.mediaId) || auto) load();
-  }, [ref.mediaId, auto, load]);
+    if (cachedAttachment(ref) || auto) load();
+  }, [ref, auto, load]);
   return { url, progress, failed, load };
 }
 
@@ -57,25 +57,26 @@ function ProgressRing({ value, size = 48, label }: { value: number | null; size?
 
 // ───────── Photo ─────────
 
-export function ImageAttachment({ attachment, uploading }: { attachment: AttachmentRef; uploading: number | null }) {
+export function ImageAttachment({ attachment, uploading, tile = false }: { attachment: AttachmentRef; uploading: number | null; tile?: boolean }) {
   const { locale } = useI18n();
   const s = chatStrings(locale);
-  const auto = attachment.size < 15 * 1024 * 1024;
+  const auto = !tile && attachment.size < 15 * 1024 * 1024;
   const { url, progress, failed, load } = useAttachment(attachment, auto);
   const [open, setOpen] = useState(false);
+  const thumb = embeddedThumb(attachment.thumb);
   const ratio = attachment.width && attachment.height ? attachment.width / attachment.height : 4 / 3;
   const width = Math.min(320, ratio >= 1 ? 320 : 320 * ratio);
   return (
     <>
       <button
-        onClick={() => (url ? setOpen(true) : load())}
-        className="relative -mx-2 -mt-0.5 mb-1 block overflow-hidden rounded-xl bg-surface-3"
-        style={{ width: `min(${width}px, 62vw)`, aspectRatio: String(Math.max(0.5, Math.min(2.2, ratio))) }}
+        onClick={() => { setOpen(true); if (!url) load(); }}
+        className={clsx('relative block overflow-hidden bg-surface-3', tile ? 'aspect-square w-full rounded-md' : '-mx-2 -mt-0.5 mb-1 rounded-xl')}
+        style={tile ? undefined : { width: `min(${width}px, 62vw)`, aspectRatio: String(Math.max(0.5, Math.min(2.2, ratio))) }}
         aria-label={s.photo}
       >
-        {attachment.thumb && <img src={attachment.thumb} alt="" className="absolute inset-0 size-full scale-110 object-cover blur-md" />}
+        {thumb && <img src={thumb} alt="" className="absolute inset-0 size-full scale-110 object-cover blur-md" />}
         {url && <motion.img initial={{ opacity: 0 }} animate={{ opacity: 1 }} src={url} alt="" className="absolute inset-0 size-full object-cover" />}
-        {(!url || uploading !== null) && (
+        {((!url && (!tile || !thumb || progress !== null || failed)) || uploading !== null) && (
           <span className="absolute inset-0 flex items-center justify-center">
             {failed ? <RotateCw className="size-8 text-white drop-shadow" aria-label={s.downloadFailed} /> : <ProgressRing value={uploading ?? progress} label={uploading !== null ? s.uploading : s.download} />}
           </span>
@@ -87,6 +88,30 @@ export function ImageAttachment({ attachment, uploading }: { attachment: Attachm
   );
 }
 
+export function PhotoAlbum({ attachments, uploading }: { attachments: AttachmentRef[]; uploading: number | null }) {
+  const { locale } = useI18n();
+  const [open, setOpen] = useState(false);
+  const title = locale === 'bn' ? 'সব ছবি দেখুন' : 'View all photos';
+  return (
+    <>
+      <div className="mb-1 grid w-[min(56vw,340px)] max-w-full grid-cols-2 gap-1 overflow-hidden rounded-xl">
+        {attachments.slice(0, 4).map((attachment, index) => index === 3 && attachments.length > 4 ? (
+          <button key={attachment.mediaId} type="button" onClick={() => setOpen(true)} aria-label={title}
+            className="relative aspect-square overflow-hidden rounded-md bg-surface-3 text-white">
+            <img src={embeddedThumb(attachment.thumb)} alt="" className="absolute inset-0 size-full object-cover" />
+            <span className="absolute inset-0 grid place-items-center bg-black/55 text-2xl font-bold">+{attachments.length - 3}</span>
+          </button>
+        ) : <ImageAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} tile />)}
+      </div>
+      {open && <Dialog open onClose={() => setOpen(false)} title={title}>
+        <div className="grid max-h-[65dvh] grid-cols-2 gap-1 overflow-y-auto px-4 pb-4">
+          {attachments.map((attachment) => <ImageAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} tile />)}
+        </div>
+      </Dialog>}
+    </>
+  );
+}
+
 // ───────── Video ─────────
 
 export function VideoAttachment({ attachment, uploading }: { attachment: AttachmentRef; uploading: number | null }) {
@@ -94,6 +119,7 @@ export function VideoAttachment({ attachment, uploading }: { attachment: Attachm
   const s = chatStrings(locale);
   const { url, progress, failed, load } = useAttachment(attachment, false);
   const [open, setOpen] = useState(false);
+  const thumb = embeddedThumb(attachment.thumb);
   const ratio = attachment.width && attachment.height ? attachment.width / attachment.height : 16 / 9;
   const width = Math.min(320, ratio >= 1 ? 320 : 320 * ratio);
   useEffect(() => {
@@ -107,7 +133,7 @@ export function VideoAttachment({ attachment, uploading }: { attachment: Attachm
         style={{ width: `min(${width}px, 62vw)`, aspectRatio: String(Math.max(0.5, Math.min(2.2, ratio))) }}
         aria-label={s.video}
       >
-        {attachment.thumb && <img src={attachment.thumb} alt="" className="absolute inset-0 size-full object-cover blur-[2px]" />}
+        {thumb && <img src={thumb} alt="" className="absolute inset-0 size-full object-cover blur-[2px]" />}
         <span className="absolute inset-0 flex items-center justify-center">
           {uploading !== null || progress !== null ? (
             <ProgressRing value={uploading ?? progress} label={uploading !== null ? s.uploading : s.download} />

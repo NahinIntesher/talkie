@@ -148,7 +148,7 @@ export async function postMediaStatus(file: File, caption: string, onProgress?: 
     Object.assign(ref, { width: prepared.width, height: prepared.height, thumb: prepared.thumb, size: prepared.blob.size, mime: prepared.blob.type || file.type });
   }
   const uploaded = await uploadEncrypted(upload, 'status', onProgress);
-  primeAttachment(uploaded.mediaId, upload);
+  primeAttachment(uploaded, upload);
   return post(video ? 'video' : 'image', { v: 1, ...(caption ? { text: caption } : {}), attachment: { ...(ref as AttachmentRef), ...uploaded } }, uploaded.mediaId);
 }
 

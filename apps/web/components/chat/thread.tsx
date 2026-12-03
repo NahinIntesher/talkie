@@ -47,6 +47,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const [highlight, setHighlight] = useState<string | null>(null);
   const [unreadMark, setUnreadMark] = useState<string | null>(null);
   const loadingOlder = useRef(false);
+  const scrollIntent = useRef(0);
   const [dropped, setDropped] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
 
@@ -106,9 +107,10 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
     loadingOlder.current = true;
     const before = el.scrollHeight;
     const position = el.scrollTop;
+    const intent = scrollIntent.current;
     const loaded = await engine.loadOlder(conversationId);
     requestAnimationFrame(() => {
-      if (loaded && scroller.current === el) el.scrollTop = position + el.scrollHeight - before;
+      if (loaded && scroller.current === el && scrollIntent.current === intent) el.scrollTop = position + el.scrollHeight - before;
       loadingOlder.current = false;
     });
   };
@@ -117,6 +119,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
     const el = scroller.current;
     if (!el) return;
     atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    setShowJump(!atBottom.current);
     if (atBottom.current) {
       setShowJump(false);
       engine.markRead(conversationId);
@@ -164,7 +167,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
           fail(error);
         }
       },
-      retry: (message) => message.body?.text && void engine.sendText(conversationId, message.body.text, message.replyToId ?? undefined, message).catch(fail),
+      retry: (message) => void engine.retrySend(message).catch(fail),
       jumpTo: (id) => void jumpTo(id),
       copy: (text) => void navigator.clipboard.writeText(text).then(() => toast(s.copied, 'success')),
       forward: (message) => setForwarding([message]),
@@ -499,10 +502,10 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.8 }}
             onClick={() => {
+              scrollIntent.current++;
               scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
-              setShowJump(false);
             }}
-            aria-label={s.newMessages}
+            aria-label={locale === 'bn' ? 'সর্বশেষ বার্তায় যান' : 'Jump to latest message'}
             className="absolute right-6 bottom-24 z-20 inline-flex size-11 items-center justify-center rounded-full border border-border bg-surface text-muted shadow-float hover:text-text"
           >
             <ChevronDown className="size-5" />
@@ -530,7 +533,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
           const reply = replyTo?.id;
           setReplyTo(null);
           atBottom.current = true;
-          files.forEach((file, index) => void engine.sendFile(conversationId, file, { caption: index === 0 ? caption : undefined, hd, replyToId: index === 0 ? reply : undefined }).catch(fail));
+          void engine.sendFiles(conversationId, files, { caption, hd, replyToId: reply }).catch(fail);
         }}
         onSendVoice={(result) => {
           atBottom.current = true;
@@ -587,7 +590,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
               variant="outline"
               block
               onClick={() => {
-                if (deleting.local) useChat.setState((st) => ({ threads: { ...st.threads, [conversationId]: { ...st.threads[conversationId]!, items: st.threads[conversationId]!.items.filter((m) => m.id !== deleting.id) } } }));
+                if (deleting.local) engine.discardFailed(deleting);
                 else {
                   // Gone from the screen at once; the server is asked only after the Undo window (easy reversal).
                   const id = deleting.id;

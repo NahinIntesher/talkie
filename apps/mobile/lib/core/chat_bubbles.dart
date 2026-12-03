@@ -10,6 +10,8 @@ typedef BubbleStatus = ({
 
 const bubbleChannel = MethodChannel('talkie/bubbles');
 final _idPattern = RegExp(r'^[1-9][0-9]{0,19}$');
+final _floatingModeChanges = ValueNotifier(0);
+Listenable get floatingModeChanges => _floatingModeChanges;
 
 bool validBubbleId(String? id) => id != null && _idPattern.hasMatch(id);
 bool get bubblePlatform =>
@@ -34,6 +36,7 @@ Future<void> setChatBubbles(String? device, bool enable) async {
     await bubbleChannel.invokeMethod<void>(enable ? 'enable' : 'disable', {
       'device': device,
     });
+    _floatingModeChanges.value++;
   }
 }
 
@@ -50,6 +53,7 @@ Future<ChatHeadStatus> chatHeadStatus(String? device) async {
 Future<void> setChatHeads(String? device, bool enable) async {
   if (!bubblePlatform || !validBubbleId(device)) return;
   await bubbleChannel.invokeMethod<void>(enable ? 'headsEnable' : 'headsDisable', {'device': device});
+  _floatingModeChanges.value++;
 }
 
 Future<void> openChatHeadPermission() async {
@@ -57,12 +61,13 @@ Future<void> openChatHeadPermission() async {
 }
 
 /// Shows (or bumps) the head for this chat. False when chat heads are off or not allowed.
-Future<bool> showChatHead({required String? device, required String conversation, required String title, String? text, Uint8List? avatar}) async {
+Future<bool> showChatHead({required String? device, required String conversation, required String title, String? text, Uint8List? avatar, bool unread = true}) async {
   if (!bubblePlatform || !validBubbleId(device) || !validBubbleId(conversation)) return false;
   final shown = await bubbleChannel.invokeMethod<bool>('showHead', {
     'device': device,
     'conversation': conversation,
     'title': title,
+    'unread': unread,
     'text': ?text,
     'avatar': ?avatar,
   }).catchError((Object _) => false);

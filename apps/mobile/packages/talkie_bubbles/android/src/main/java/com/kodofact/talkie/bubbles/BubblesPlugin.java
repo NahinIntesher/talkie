@@ -127,6 +127,8 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                 case "status" -> {
                     Map<String, Boolean> status = new HashMap<>();
                     status.put("supported", Build.VERSION.SDK_INT >= 30);
+                    if (validId(device) && device.equals(preferences().getString(DEVICE, null))
+                            && device.equals(ChatHeads.prefs(context).getString(ChatHeads.ENABLED_DEVICE, null))) disable(device);
                     status.put("enabled", validId(device) && device.equals(preferences().getString(DEVICE, null)));
                     status.put("notifications", notifications().areNotificationsEnabled());
                     status.put("allowed", allowed());
@@ -134,6 +136,7 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                 }
                 case "enable" -> {
                     if (Build.VERSION.SDK_INT >= 30 && validId(device)) {
+                        disableHeads(device);
                         preferences().edit().putString(DEVICE, device).apply();
                     }
                     result.success(null);
@@ -249,12 +252,16 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                     result.success(status);
                 }
                 case "headsEnable" -> {
-                    if (validId(device)) ChatHeads.prefs(context).edit().putString(ChatHeads.ENABLED_DEVICE, device).apply();
+                    if (validId(device)) {
+                        if (device.equals(preferences().getString(DEVICE, null))) disable(device);
+                        var prefs = ChatHeads.prefs(context);
+                        if (!device.equals(prefs.getString(ChatHeads.ENABLED_DEVICE, null))) ChatHeads.get(context).clear();
+                        prefs.edit().putString(ChatHeads.ENABLED_DEVICE, device).apply();
+                    }
                     result.success(ChatHeads.canDraw(context));
                 }
                 case "headsDisable" -> {
-                    ChatHeads.prefs(context).edit().remove(ChatHeads.ENABLED_DEVICE).apply();
-                    ChatHeads.get(context).clear();
+                    disableHeads(device);
                     result.success(null);
                 }
                 case "headsPermission" -> {
@@ -270,9 +277,20 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                 }
                 case "showHead" -> {
                     String conversation = call.argument("conversation");
-                    boolean shown = ChatHeads.active(context, device) && validId(conversation);
-                    if (shown) ChatHeads.get(context).show(device, conversation, call.argument("title"), call.argument("text"), call.argument("avatar"));
+                    boolean shown = ChatHeads.active(context, device) && validId(conversation)
+                            && ChatHeads.get(context).show(device, conversation, call.argument("title"), call.argument("text"), call.argument("avatar"), !Boolean.FALSE.equals(call.argument("unread")));
                     result.success(shown);
+                }
+                case "headList" -> result.success(ChatHeads.active(context, device) ? ChatHeads.get(context).list(device) : java.util.Collections.emptyList());
+                case "selectHead" -> {
+                    String conversation = call.argument("conversation");
+                    boolean selected = false;
+                    if (binding != null && binding.getActivity() instanceof FloatingChatActivity panel && panel.isChatHead()
+                            && ChatHeads.active(context, device) && validId(conversation)) {
+                        selected = ChatHeads.get(context).select(device, conversation);
+                        if (selected) panel.getIntent().putExtra(CONVERSATION, conversation);
+                    }
+                    result.success(selected);
                 }
                 case "hideHead" -> {
                     String conversation = call.argument("conversation");
@@ -315,6 +333,14 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
         if (!ids.isEmpty()) {
             manager.removeDynamicShortcuts(ids);
             manager.removeLongLivedShortcuts(ids);
+        }
+    }
+
+    private void disableHeads(String device) {
+        var prefs = ChatHeads.prefs(context);
+        if (validId(device) && device.equals(prefs.getString(ChatHeads.ENABLED_DEVICE, null))) {
+            prefs.edit().remove(ChatHeads.ENABLED_DEVICE).apply();
+            ChatHeads.get(context).clear();
         }
     }
 

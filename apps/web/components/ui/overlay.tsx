@@ -27,7 +27,9 @@ export function Dialog({
   useEffect(() => {
     if (!open) return;
     const opener = document.activeElement as HTMLElement | null;
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).at(-1) === panel.current) onClose();
+    };
     document.addEventListener('keydown', onKey);
     setTimeout(() => panel.current?.querySelector<HTMLElement>('input, button:not([data-close]), [tabindex]')?.focus(), 30);
     return () => {

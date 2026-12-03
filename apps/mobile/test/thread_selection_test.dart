@@ -28,6 +28,31 @@ class _TestChat extends Chat {
 }
 
 void main() {
+  testWidgets('jump to latest returns to the newest message after scrolling back', (tester) async {
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2', 'active': false});
+    chat.threads['10'] = Thread()
+      ..loaded = true
+      ..items = [
+        for (var i = 1; i <= 40; i++)
+          ChatMessage(id: '${100 + i}', conversationId: '10', senderId: '1', senderDeviceId: '3',
+            kind: 'text', createdAt: '2026-12-03T10:00:00Z', body: {'text': 'Message $i'}),
+      ];
+    await tester.pumpWidget(MultiProvider(
+      providers: [ChangeNotifierProvider<Chat>.value(value: chat), ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en')],
+      child: const MaterialApp(home: ThreadScreen(conversationId: '10')),
+    ));
+    final jump = find.byTooltip('Jump to latest message');
+    expect(jump, findsNothing);
+    await tester.drag(find.byType(ListView), const Offset(0, 460));
+    await tester.pumpAndSettle();
+    expect(jump, findsOneWidget);
+    await tester.tap(jump);
+    await tester.pumpAndSettle();
+    expect(jump, findsNothing);
+    expect(find.text('Message 40').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('long press starts selection and subsequent taps toggle messages', (tester) async {
     final chat = _TestChat();
     final prefs = Prefs()..locale = 'en';

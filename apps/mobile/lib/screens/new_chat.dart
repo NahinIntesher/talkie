@@ -14,12 +14,13 @@ import 'thread.dart';
 
 /// Start a chat by username or from contacts, or pick people for a new group.
 class NewChatScreen extends StatefulWidget {
-  const NewChatScreen({super.key, this.group = false, this.initialQuery = '', this.addTo, this.existing = const []});
+  const NewChatScreen({super.key, this.group = false, this.initialQuery = '', this.addTo, this.existing = const [], this.returnConversation = false});
   final bool group;
   final String initialQuery;
   /// Picking people to add to this existing group (instead of creating one).
   final String? addTo;
   final List<String> existing;
+  final bool returnConversation;
   @override
   State<NewChatScreen> createState() => _NewChatScreenState();
 }
@@ -92,6 +93,11 @@ class _NewChatScreenState extends State<NewChatScreen> {
     try {
       chat.profiles[profile.id] ??= profile;
       final id = await chat.startDirect(profile.id);
+      if (!mounted) return;
+      if (widget.returnConversation) {
+        navigator.pop(id);
+        return;
+      }
       navigator.pushReplacement(MaterialPageRoute(builder: (_) => ThreadScreen(conversationId: id)));
     } catch (err) {
       if (mounted) showMessage(context, '$err', error: true);

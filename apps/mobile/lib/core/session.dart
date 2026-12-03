@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../chat/chat_cache.dart';
+import '../chat/media.dart';
 import 'api.dart';
 import 'chat_bubbles.dart';
 import 'crypto.dart';
@@ -59,6 +60,7 @@ class Session extends ChangeNotifier {
       if (stored != null) {
         final json = jsonDecode(stored) as Map<String, dynamic>;
         deviceId = json['deviceId'] as String?;
+        api.mediaCacheDevice = deviceId;
         keys = DeviceKeyPair.fromJson(json['keys'] as Map<String, dynamic>);
         user = json['user'] as Map<String, dynamic>?;
       }
@@ -86,6 +88,7 @@ class Session extends ChangeNotifier {
       keys = candidate;
     }
     deviceId = currentDevice;
+    api.mediaCacheDevice = currentDevice;
     user = {...(results[0]['profile'] as Map<String, dynamic>), 'email': results[1]['email'], 'role': results[1]['role']};
     if (expectedDevice == null) await _saveDevice();
   }
@@ -154,6 +157,7 @@ class Session extends ChangeNotifier {
     await _applyTokens(result['tokens'] as Map<String, dynamic>);
     user = result['user'] as Map<String, dynamic>;
     deviceId = result['deviceId'] as String;
+    api.mediaCacheDevice = deviceId;
     keys = _pending;
     _pending = null;
     await _saveDevice();
@@ -184,9 +188,12 @@ class Session extends ChangeNotifier {
     _generation++;
     final oldDevice = deviceId;
     api.accessToken = null;
+    api.mediaCacheDevice = null;
     user = null;
     keys = null;
     deviceId = null;
+    await setChatHeads(oldDevice, false).catchError((Object _) {});
+    if (oldDevice != null) await Media.clearDeviceCache(oldDevice).catchError((Object _) {});
     if (expectedDevice == null || await _ownsStoredDevice(expectedDevice!)) {
       await _storage.delete(key: _refreshKey);
       await _storage.delete(key: _deviceKey);

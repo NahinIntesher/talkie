@@ -6,14 +6,14 @@ import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
 import { AlertCircle, Ban, ChevronDown, Clock, Copy, Forward, Info, Lock, Pencil, Pin, PinOff, Reply, SmilePlus, SquareCheck, Star, StarOff, Trash2 } from 'lucide-react';
 import { DELETE_FOR_EVERYONE_WINDOW_MS, EDIT_WINDOW_MS, type AttachmentRef, type PollBody } from '@talkie/contracts';
-import { DocumentAttachment, ImageAttachment, PollView, VideoAttachment, VoiceAttachment } from './attachments';
+import { DocumentAttachment, ImageAttachment, PhotoAlbum, PollView, VideoAttachment, VoiceAttachment } from './attachments';
 import { CallLine } from './call-line';
 import { useI18n } from '@/lib/i18n';
 import { nameOf, useChat, type ChatMessage } from '@/lib/chat/store';
 import { chatStrings, timeOf } from '@/lib/chat/strings';
 import { Ticks } from './conversation-list';
 import { previewText, systemText } from './text';
-import { canForward } from '@/lib/chat/engine';
+import { canForward, canRetrySend } from '@/lib/chat/engine';
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -175,7 +175,7 @@ export const MessageBubble = memo(function MessageBubble({
             </p>
           ) : message.body ? (
             <>
-              {attachments?.map((attachment) =>
+              {message.kind === 'image' && attachments && attachments.length > 1 ? <PhotoAlbum attachments={attachments} uploading={uploading} /> : attachments?.map((attachment) =>
                 message.kind === 'image' ? (
                   <ImageAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} />
                 ) : message.kind === 'video' ? (
@@ -205,9 +205,9 @@ export const MessageBubble = memo(function MessageBubble({
         </motion.div>
 
         {message.local === 'failed' && (
-          <button onClick={() => actions.retry(message)} className="mt-1 text-xs font-semibold text-danger hover:underline">
+          canRetrySend(message) ? <button onClick={() => actions.retry(message)} className="mt-1 text-xs font-semibold text-danger hover:underline">
             {s.failed}
-          </button>
+          </button> : <span className="mt-1 text-xs font-semibold text-danger">{message.kind === 'text' ? s.failed : (locale === 'bn' ? 'ফাইলটি আবার বেছে নিন' : 'Choose the file again to resend')}</span>
         )}
 
         {message.reactions.length > 0 && (

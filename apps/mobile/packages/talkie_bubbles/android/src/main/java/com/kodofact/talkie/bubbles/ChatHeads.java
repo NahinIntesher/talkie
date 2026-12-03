@@ -2,6 +2,8 @@ package com.kodofact.talkie.bubbles;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import io.flutter.embedding.android.FlutterActivity;
+import io.flutter.embedding.android.FlutterActivityLaunchConfigs;
 import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
@@ -107,30 +109,58 @@ final class ChatHeads implements Application.ActivityLifecycleCallbacks {
 
     // ───────── What Talkie asks for ─────────
 
-    void show(String device, String conversation, String title, String text, byte[] avatar) {
-        main.post(() -> {
-            if (!canDraw(context) || (visibleActivities > 0 && panelConversation == null)) return;
-            Head head = find(conversation);
-            if (head == null) {
-                head = new Head();
-                head.conversation = conversation;
-                heads.add(head);
-                if (heads.size() > MAX_STACK) heads.remove(0);
-            } else {
-                heads.remove(head);
-                heads.add(head);
+    boolean show(String device, String conversation, String title, String text, byte[] avatar, boolean unread) {
+        if (!canDraw(context) || (visibleActivities > 0 && panelConversation == null)) return false;
+        heads.removeIf(head -> !device.equals(head.device));
+        Head head = find(conversation);
+        if (head == null) {
+            head = new Head();
+            head.conversation = conversation;
+        } else {
+            heads.remove(head);
+        }
+        heads.add(head);
+        if (heads.size() > MAX_STACK) heads.remove(0);
+        head.device = device;
+        head.title = title == null || title.trim().isEmpty() ? "Talkie" : title.trim();
+        if (unread && !conversation.equals(panelConversation)) head.unread++;
+        Bitmap decoded = avatar == null ? null : BitmapFactory.decodeByteArray(avatar, 0, avatar.length);
+        if (decoded != null) head.photo = Avatars.round(decoded, dp(112));
+        else if (head.photo == null) head.photo = Avatars.placeholder(head.title, dp(112));
+        if (visibleActivities > 0) return true;
+        if (expanded != null) collapse();
+        drawStack(true);
+        if (stack != null && text != null && !text.trim().isEmpty()) showPreview(head, text.trim());
+        return stack != null;
+    }
+
+    java.util.List<java.util.Map<String, Object>> list(String device) {
+        var result = new java.util.ArrayList<java.util.Map<String, Object>>();
+        for (int i = heads.size() - 1; i >= 0; i--) {
+            Head head = heads.get(i);
+            if (!device.equals(head.device)) continue;
+            var entry = new java.util.HashMap<String, Object>();
+            entry.put("id", head.conversation);
+            entry.put("title", head.title);
+            if (head.photo != null) {
+                var bytes = new java.io.ByteArrayOutputStream();
+                if (head.photo.compress(Bitmap.CompressFormat.PNG, 100, bytes)) entry.put("photo", bytes.toByteArray());
             }
-            head.device = device;
-            head.title = title == null || title.trim().isEmpty() ? "Talkie" : title.trim();
-            if (!conversation.equals(panelConversation)) head.unread++;
-            Bitmap decoded = avatar == null ? null : BitmapFactory.decodeByteArray(avatar, 0, avatar.length);
-            if (decoded != null) head.photo = Avatars.round(decoded, dp(112));
-            else if (head.photo == null) head.photo = Avatars.placeholder(head.title, dp(112));
-            if (visibleActivities > 0) return;
-            if (expanded != null) collapse();
-            drawStack(true);
-            if (text != null && !text.trim().isEmpty()) showPreview(head, text.trim());
-        });
+            result.add(entry);
+        }
+        return result;
+    }
+
+    boolean select(String device, String conversation) {
+        Head head = find(conversation);
+        if (head != null && device.equals(head.device)) {
+            head.unread = 0;
+            panelConversation = conversation;
+            heads.remove(head);
+            heads.add(head);
+            return true;
+        }
+        return false;
     }
 
     void hide(String conversation) {
@@ -144,10 +174,9 @@ final class ChatHeads implements Application.ActivityLifecycleCallbacks {
     }
 
     void clear() {
-        main.post(() -> {
-            heads.clear();
-            removeAll();
-        });
+        heads.clear();
+        panelConversation = null;
+        removeAll();
     }
 
     private Head find(String conversation) {
@@ -370,7 +399,9 @@ final class ChatHeads implements Application.ActivityLifecycleCallbacks {
     private String panelConversation;
 
     private void launch(Head head) {
-        Intent launch = new Intent(context, FloatingChatActivity.class)
+        Intent launch = new FlutterActivity.NewEngineIntentBuilder(FloatingChatActivity.class)
+                .backgroundMode(FlutterActivityLaunchConfigs.BackgroundMode.transparent)
+                .build(context)
                 .putExtra(BubblesPlugin.DEVICE, head.device)
                 .putExtra(BubblesPlugin.CONVERSATION, head.conversation)
                 .putExtra(FloatingChatActivity.CHAT_HEAD, true)
