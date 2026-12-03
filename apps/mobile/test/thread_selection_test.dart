@@ -11,9 +11,15 @@ class _TestChat extends Chat {
   _TestChat() : super(Session()..user = {'id': '1'});
 
   final deleted = <String>[];
+  final reactions = <String>[];
 
   @override
-  Future<void> open(String? conversationId) async {}
+  Future<void> open(String? conversationId, {bool floating = false}) async {}
+
+  @override
+  Future<void> react(String conversationId, String messageId, String? emoji) async {
+    reactions.add('$messageId:$emoji');
+  }
 
   @override
   Future<void> deleteMessage(String conversationId, String messageId, String scope) async {
@@ -50,9 +56,11 @@ void main() {
     await tester.longPress(first);
     await tester.pumpAndSettle();
     expect(find.text('1 selected'), findsOneWidget);
+    expect(find.byTooltip('React 👍'), findsOneWidget);
     await tester.tapAt(tester.getCenter(second));
     await tester.pumpAndSettle();
     expect(find.text('2 selected'), findsOneWidget);
+    expect(find.byTooltip('React 👍'), findsNothing);
     await tester.tapAt(tester.getCenter(first));
     await tester.pumpAndSettle();
     expect(find.text('1 selected'), findsOneWidget);
@@ -61,6 +69,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 selected'), findsNothing);
     expect(first, findsOneWidget);
+
+    await tester.longPress(first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('React 👍'));
+    await tester.pumpAndSettle();
+    expect(chat.reactions, ['11:👍']);
+    expect(find.text('1 selected'), findsNothing);
 
     await tester.longPress(second);
     await tester.pumpAndSettle();

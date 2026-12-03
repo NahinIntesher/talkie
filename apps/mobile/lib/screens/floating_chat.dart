@@ -30,13 +30,14 @@ class _FloatingChatAppState extends State<FloatingChatApp>
   String? _device;
   String? _conversation;
   bool _loading = true;
+  bool get _head => widget.route.endsWith('/head');
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     final parts = widget.route.split('/');
-    if (parts.length == 4 &&
+    if ((parts.length == 4 || _head && parts.length == 5) &&
         validBubbleId(parts[2]) &&
         validBubbleId(parts[3])) {
       _device = parts[2];
@@ -47,7 +48,13 @@ class _FloatingChatAppState extends State<FloatingChatApp>
   }
 
   Future<bool> _ownsDevice() async {
-    if (_device == null || !(await bubbleStatus(_device)).enabled) return false;
+    if (_device == null) return false;
+    if (_head) {
+      final status = await chatHeadStatus(_device);
+      if (!status.enabled || !status.permission) return false;
+    } else if (!(await bubbleStatus(_device)).enabled) {
+      return false;
+    }
     final stored = await _storage.read(key: 'talkie.device');
     return stored != null && jsonDecode(stored)['deviceId'] == _device;
   }
@@ -121,6 +128,7 @@ class _FloatingChatAppState extends State<FloatingChatApp>
       value: prefs,
       child: MaterialApp(
         initialRoute: '/',
+        builder: _head ? (context, child) => ClipRRect(borderRadius: BorderRadius.circular(24), child: child) : null,
         title: 'Talkie',
         debugShowCheckedModeBanner: false,
         themeMode: prefs.theme,

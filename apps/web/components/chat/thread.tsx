@@ -16,7 +16,7 @@ import * as engine from '@/lib/chat/engine';
 import { startCall } from '@/lib/call/engine';
 import { Composer } from './composer';
 import Link from 'next/link';
-import { MessageBubble, type BubbleActions } from './message-bubble';
+import { MessageBubble, QUICK_REACTIONS, type BubbleActions } from './message-bubble';
 import { previewText } from './text';
 
 const canSelect = (message: ChatMessage) => message.kind !== 'system' && !message.deletedAt && !message.local && !message.id.startsWith('local:');
@@ -384,6 +384,8 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
           const newDay = !previous || dayLabel(previous.createdAt, locale) !== day;
           const selectable = canSelect(message);
           const checked = selectable && selectedIds.includes(message.id);
+          const canReact = checked && selected.length === 1 && message.kind !== 'call';
+          const myReaction = canReact ? message.reactions.find((reaction) => me && reaction.userIds.includes(me))?.emoji : null;
           const sameRun = (a?: ChatMessage, b?: ChatMessage) =>
             !!a && !!b && a.senderId === b.senderId && a.kind !== 'system' && b.kind !== 'system' && Math.abs(new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) < 5 * 60_000;
           return (
@@ -398,6 +400,19 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
                   <span className="h-px flex-1 bg-brand/30" />
                   <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-bold text-brand">{s.newMessages}</span>
                   <span className="h-px flex-1 bg-brand/30" />
+                </div>
+              )}
+              {canReact && (
+                <div className={clsx('relative z-10 mx-3 mb-1 flex sm:mx-6', message.senderId === me ? 'justify-end' : 'justify-start')}>
+                  <div role="group" aria-label={s.react} className="flex max-w-full flex-wrap rounded-3xl border border-border bg-surface p-1 shadow-float">
+                    {QUICK_REACTIONS.map((emoji) => (
+                      <button key={emoji} type="button" aria-label={`${s.react} ${emoji}`} aria-pressed={myReaction === emoji} disabled={processingSelection}
+                        onClick={() => { actions.react(message, myReaction === emoji ? null : emoji); clearSelection(); }}
+                        className={clsx('grid size-10 place-items-center rounded-full text-xl hover:bg-surface-2', myReaction === emoji && 'bg-brand-soft')}>
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
               <div

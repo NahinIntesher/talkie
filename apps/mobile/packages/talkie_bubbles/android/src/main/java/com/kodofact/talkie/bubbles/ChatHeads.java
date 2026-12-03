@@ -109,7 +109,7 @@ final class ChatHeads implements Application.ActivityLifecycleCallbacks {
 
     void show(String device, String conversation, String title, String text, byte[] avatar) {
         main.post(() -> {
-            if (!canDraw(context) || visibleActivities > 0) return;
+            if (!canDraw(context) || (visibleActivities > 0 && panelConversation == null)) return;
             Head head = find(conversation);
             if (head == null) {
                 head = new Head();
@@ -122,10 +122,11 @@ final class ChatHeads implements Application.ActivityLifecycleCallbacks {
             }
             head.device = device;
             head.title = title == null || title.trim().isEmpty() ? "Talkie" : title.trim();
-            head.unread++;
+            if (!conversation.equals(panelConversation)) head.unread++;
             Bitmap decoded = avatar == null ? null : BitmapFactory.decodeByteArray(avatar, 0, avatar.length);
             if (decoded != null) head.photo = Avatars.round(decoded, dp(112));
             else if (head.photo == null) head.photo = Avatars.placeholder(head.title, dp(112));
+            if (visibleActivities > 0) return;
             if (expanded != null) collapse();
             drawStack(true);
             if (text != null && !text.trim().isEmpty()) showPreview(head, text.trim());
@@ -359,21 +360,21 @@ final class ChatHeads implements Application.ActivityLifecycleCallbacks {
     }
 
     private void open(Head head) {
-        heads.remove(head);
-        if (heads.isEmpty()) removeAll();
-        else drawStack(false);
+        head.unread = 0;
+        removePreview();
+        drawStack(false);
         collapse();
-        // Open the chat once the head has gone, so the two animations don't overlap.
-        main.postDelayed(() -> launch(head), 180);
+        launch(head);
     }
 
+    private String panelConversation;
+
     private void launch(Head head) {
-        Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
-        if (launch == null) return;
-        launch.setAction(Intent.ACTION_VIEW)
+        Intent launch = new Intent(context, FloatingChatActivity.class)
                 .putExtra(BubblesPlugin.DEVICE, head.device)
                 .putExtra(BubblesPlugin.CONVERSATION, head.conversation)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                .putExtra(FloatingChatActivity.CHAT_HEAD, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
         try {
             context.startActivity(launch);
         } catch (RuntimeException ignored) {
@@ -616,15 +617,22 @@ final class ChatHeads implements Application.ActivityLifecycleCallbacks {
 
     @Override
     public void onActivityResumed(Activity activity) {
+        if (activity instanceof FloatingChatActivity panel && panel.isChatHead()) {
+            panelConversation = panel.getIntent().getStringExtra(BubblesPlugin.CONVERSATION);
+        }
         visibleActivities++;
         setHidden(true);
     }
 
     @Override
     public void onActivityPaused(Activity activity) {
+        if (activity instanceof FloatingChatActivity panel && panel.isChatHead()) panelConversation = null;
         visibleActivities = Math.max(0, visibleActivities - 1);
         main.postDelayed(() -> {
-            if (visibleActivities == 0) setHidden(false);
+            if (visibleActivities == 0 && !heads.isEmpty() && canDraw(context)) {
+                drawStack(false);
+                setHidden(false);
+            }
         }, 500);
     }
 

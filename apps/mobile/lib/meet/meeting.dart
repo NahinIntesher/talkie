@@ -148,6 +148,14 @@ class Meeting extends ChangeNotifier {
         dynacast: true,
         defaultAudioCaptureOptions: AudioCaptureOptions(echoCancellation: true, noiseSuppression: true, autoGainControl: true),
         defaultCameraCaptureOptions: CameraCaptureOptions(params: VideoParametersPresets.h720_169),
+        defaultScreenShareCaptureOptions: ScreenShareCaptureOptions(
+          params: VideoParametersPresets.screenShareH1080FPS30,
+          maxFrameRate: 30,
+        ),
+        defaultVideoPublishOptions: VideoPublishOptions(
+          screenShareEncoding: VideoEncoding(maxBitrate: 4500000, maxFramerate: 30),
+          screenShareSimulcastLayers: [VideoParametersPresets.screenShareH720FPS15],
+        ),
       ),
     );
     _listener = r.createListener()

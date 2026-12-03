@@ -1117,6 +1117,7 @@ class _InRoom extends StatefulWidget {
 class _InRoomState extends State<_InRoom> {
   /// A tile the person pinned (long press), shown large like Meet's "Pin".
   String? pinned;
+  String? pinnedShare;
   Offset? selfOffset;
 
   String _name(Participant person, Chat chat, String Function(String, String) t) =>
@@ -1321,13 +1322,20 @@ class _InRoomState extends State<_InRoom> {
   }
 
   /// The shared screen on its own, turned sideways to fill the phone. Pinch to zoom; Back returns.
-  Future<void> _fullScreen(BuildContext context, TrackPublication screen) async {
-    await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    if (!context.mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(
+  Future<void> _fullScreen(BuildContext context, Meeting meeting, TrackPublication screen) async {
+    final navigator = Navigator.of(context);
+    try {
+      await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      if (!context.mounted) return;
+      await navigator.push(MaterialPageRoute<void>(
       fullscreenDialog: true,
-      builder: (page) => Scaffold(
+      builder: (page) => ListenableBuilder(listenable: meeting, builder: (_, _) {
+        if (meeting.phase != MeetPhase.inRoom || screen.track == null || screen.muted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (page.mounted && ModalRoute.of(page)?.isCurrent == true) Navigator.pop(page);
+          });
+        }
+        return Scaffold(
         backgroundColor: Colors.black,
         body: Stack(children: [
           Positioned.fill(child: SharedScreenView(publication: screen)),
@@ -1339,6 +1347,7 @@ class _InRoomState extends State<_InRoom> {
                 color: Colors.black54,
                 shape: const CircleBorder(),
                 child: IconButton(
+                  tooltip: page.read<Prefs>().t('পুরো স্ক্রিন থেকে বের হন', 'Exit full screen'),
                   icon: const Icon(LucideIcons.minimize2, color: Colors.white),
                   onPressed: () => Navigator.pop(page),
                 ),
@@ -1346,15 +1355,61 @@ class _InRoomState extends State<_InRoom> {
             ),
           ),
         ]),
+        );
+      }),
+      ));
+    } finally {
+      await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    }
+  }
+
+  Widget _shareTile(BuildContext context, Meeting meeting, TrackPublication screen, String name, String Function(String, String) t) {
+    final pinned = pinnedShare == screen.sid;
+    final pinLabel = pinned ? t('পিন সরান', 'Unpin') : t('শুধু আমার জন্য পিন করুন', 'Pin for me');
+    final fullLabel = t('পুরো স্ক্রিন', 'Full screen');
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: ColoredBox(
+        color: Colors.black,
+        child: Stack(fit: StackFit.expand, children: [
+          SharedScreenView(publication: screen, onDoubleTap: () => _fullScreen(context, meeting, screen)),
+          Positioned(
+            top: 6,
+            right: 6,
+            child: Material(
+              color: Colors.black54,
+              borderRadius: BorderRadius.circular(24),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(tooltip: pinLabel, isSelected: pinned, icon: const Icon(LucideIcons.pin, size: 17, color: Colors.white),
+                  onPressed: () => setState(() => pinnedShare = pinned ? null : screen.sid)),
+                IconButton(tooltip: fullLabel, icon: const Icon(LucideIcons.maximize2, size: 17, color: Colors.white),
+                  onPressed: () => _fullScreen(context, meeting, screen)),
+              ]),
+            ),
+          ),
+          Positioned(
+            left: 8, right: 8, bottom: 6,
+            child: Align(alignment: Alignment.centerLeft, child: DecoratedBox(
+              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))),
+            )),
+          ),
+        ]),
       ),
-    ));
-    await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    );
   }
 
   Widget _tile(Meeting m, Chat chat, Participant person, String Function(String, String) t, {bool compact = false}) => GestureDetector(
         onLongPress: () => _personOptions(m, chat, person.identity, t),
-        onDoubleTap: () => setState(() => pinned = pinned == person.identity ? null : person.identity),
+        onDoubleTap: () {
+          final camera = person.videoTrackPublications.where((pub) => pub.source == TrackSource.camera && !pub.muted && pub.track != null).firstOrNull;
+          if (camera == null) {
+            setState(() => pinned = pinned == person.identity ? null : person.identity);
+          } else {
+            _fullScreen(context, m, camera);
+          }
+        },
         child: _Tile(
           participant: person,
           name: _name(person, chat, t),
@@ -1377,10 +1432,13 @@ class _InRoomState extends State<_InRoom> {
     final local = room.localParticipant;
     final remotes = room.remoteParticipants.values.toList();
     final people = <Participant>[?local, ...remotes];
-    final screen = room.remoteParticipants.values
-        .expand((r) => r.videoTrackPublications)
-        .where((pub) => pub.source == TrackSource.screenShareVideo && pub.subscribed && pub.track != null)
-        .firstOrNull;
+    final shares = [
+      for (final person in people)
+        for (final pub in person.videoTrackPublications)
+          if (pub.source == TrackSource.screenShareVideo && !pub.muted && pub.track != null) (person, pub),
+    ];
+    if (!shares.any((share) => share.$2.sid == pinnedShare)) pinnedShare = null;
+    final primaryShare = shares.where((share) => share.$2.sid == pinnedShare).firstOrNull ?? shares.firstOrNull;
     if (pinned != null && !people.any((p) => p.identity == pinned)) pinned = null;
     final focus = pinned == null ? null : people.firstWhere((p) => p.identity == pinned);
     final waiting = m.waiting;
@@ -1395,45 +1453,24 @@ class _InRoomState extends State<_InRoom> {
     ].take(m.tiles).toList();
 
     Widget stage;
-    if (screen != null) {
-      // Like Google Meet: the shared screen at its own shape, the cameras filling the rest.
-      // On a phone held upright that is the screen on top and the people below; tap it for full screen.
+    if (primaryShare != null) {
+      final (presenter, screen) = primaryShare;
       final dims = screen.dimensions;
       final ratio = dims != null && dims.width > 0 && dims.height > 0 ? dims.width / dims.height : 16 / 9;
       stage = LayoutBuilder(builder: (context, box) {
         final landscape = box.maxWidth > box.maxHeight;
-        final shared = GestureDetector(
-          onTap: () => _fullScreen(context, screen),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: ColoredBox(
-              color: Colors.black,
-              child: Stack(fit: StackFit.expand, children: [
-                SharedScreenView(publication: screen),
-                Positioned(
-                  top: 8,
-                  right: 8,
-                  child: Material(
-                    color: Colors.black54,
-                    shape: const CircleBorder(),
-                    child: IconButton(
-                      tooltip: t('পুরো স্ক্রিন', 'Full screen'),
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(LucideIcons.maximize2, color: Colors.white, size: 18),
-                      onPressed: () => _fullScreen(context, screen),
-                    ),
-                  ),
-                ),
-              ]),
-            ),
-          ),
-        );
+        final shared = _shareTile(context, m, screen, _name(presenter, chat, t), t);
+        final otherShares = shares.where((share) => share.$2.sid != screen.sid);
+        final secondary = [
+          for (final (person, publication) in otherShares)
+            _shareTile(context, m, publication, _name(person, chat, t), t),
+        ];
         if (landscape) {
           final strip = ListView.separated(
             padding: EdgeInsets.zero,
-            itemCount: shown.length,
+            itemCount: secondary.length + shown.length,
             separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (context, i) => SizedBox(height: 110, child: _tile(m, chat, shown[i], t, compact: true)),
+            itemBuilder: (context, i) => SizedBox(height: 110, child: i < secondary.length ? secondary[i] : _tile(m, chat, shown[i - secondary.length], t, compact: true)),
           );
           return Padding(
             padding: const EdgeInsets.all(8),
@@ -1444,7 +1481,15 @@ class _InRoomState extends State<_InRoom> {
         return Padding(
           padding: const EdgeInsets.all(8),
           child: Column(children: [
-            SizedBox(height: screenHeight.clamp(120.0, box.maxHeight * 0.6), width: double.infinity, child: shared),
+            SizedBox(height: screenHeight.clamp(0.0, box.maxHeight * (secondary.isEmpty ? 0.6 : 0.48)), width: double.infinity, child: shared),
+            if (secondary.isNotEmpty)
+              SizedBox(height: (box.maxHeight * 0.24).clamp(0.0, 112.0), child: ListView.separated(
+                padding: const EdgeInsets.only(top: 8),
+                scrollDirection: Axis.horizontal,
+                itemCount: secondary.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, i) => SizedBox(width: 160, child: secondary[i]),
+              )),
             const SizedBox(height: 8),
             Expanded(child: _grid(m, chat, shown, t, padding: EdgeInsets.zero)),
           ]),

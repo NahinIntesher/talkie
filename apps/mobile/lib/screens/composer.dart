@@ -397,7 +397,7 @@ class _ComposerState extends State<Composer> {
                           const Spacer(),
                           IconButton(icon: Icon(LucideIcons.trash2, color: p.danger), onPressed: () => stopRecording(send: false)),
                         ])
-                      : Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      : Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
                           IconButton(
                             tooltip: emoji ? t('কিবোর্ড', 'Keyboard') : t('ইমোজি', 'Emoji'),
                             icon: Icon(emoji ? LucideIcons.keyboard : LucideIcons.smile, color: p.muted),
@@ -409,6 +409,7 @@ class _ComposerState extends State<Composer> {
                               focusNode: focus,
                               minLines: 1,
                               maxLines: 6,
+                              textAlignVertical: TextAlignVertical.center,
                               textCapitalization: TextCapitalization.sentences,
                               onChanged: _onChanged,
                               decoration: InputDecoration(

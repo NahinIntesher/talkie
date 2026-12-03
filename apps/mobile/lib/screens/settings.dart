@@ -205,6 +205,32 @@ class _Row extends StatelessWidget {
   }
 }
 
+class _SettingsIntro extends StatelessWidget {
+  const _SettingsIntro({required this.icon, required this.title, required this.description});
+  final IconData icon;
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(color: p.brandSoft, borderRadius: BorderRadius.circular(24)),
+      child: Row(children: [
+        CircleAvatar(radius: 24, backgroundColor: p.surface, child: Icon(icon, color: p.brand)),
+        const SizedBox(width: 14),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(description, style: TextStyle(color: p.muted, fontWeight: FontWeight.w600)),
+        ])),
+      ]),
+    );
+  }
+}
+
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
   @override
@@ -316,17 +342,26 @@ class PrivacyScreen extends StatefulWidget {
 class _PrivacyScreenState extends State<PrivacyScreen> {
   Map<String, String>? privacy;
   bool readReceipts = true;
+  bool failed = false;
 
   @override
   void initState() {
     super.initState();
-    api.get('/users/me').then((r) {
+    load();
+  }
+
+  Future<void> load() async {
+    if (failed) setState(() => failed = false);
+    try {
+      final r = await api.get('/users/me');
       if (!mounted) return;
       setState(() {
         privacy = Map<String, String>.from(r['privacy'] as Map);
         readReceipts = r['readReceipts'] != false;
       });
-    }).catchError((_) {});
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+    }
   }
 
   Future<void> update(Json body) async {
@@ -350,30 +385,42 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
       'groups_add': t('গ্রুপে যোগ করা', 'Groups'),
     };
     final audiences = {'everyone': t('সবাই', 'Everyone'), 'contacts': t('কন্টাক্ট', 'Contacts'), 'nobody': t('কেউ না', 'Nobody')};
+    const icons = {
+      'last_seen': LucideIcons.clock, 'online': LucideIcons.wifi, 'profile_photo': LucideIcons.image,
+      'about': LucideIcons.info, 'status': LucideIcons.circleDashed, 'groups_add': LucideIcons.users,
+    };
     return Scaffold(
       appBar: AppBar(title: PageTitle(t('প্রাইভেসি', 'Privacy'))),
-      body: privacy == null
+      body: failed ? Center(child: OutlinedButton(onPressed: load, child: Text(t('আবার চেষ্টা করুন', 'Try again')))) : privacy == null
           ? const Center(child: CircularProgressIndicator())
-          : ListView(padding: EdgeInsets.only(top: 8, bottom: 16 + MediaQuery.paddingOf(context).bottom), children: [
+          : Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: ListView(padding: EdgeInsets.only(top: 8, bottom: 16 + MediaQuery.paddingOf(context).bottom), children: [
+              _SettingsIntro(icon: LucideIcons.shieldCheck, title: t('আপনার তথ্যের নিয়ন্ত্রণ', 'Control what others see'),
+                description: t('আপনার প্রোফাইল, উপস্থিতি ও স্ট্যাটাস কারা দেখতে পাবেন তা বেছে নিন।', 'Choose who can see your profile, activity, and status.')),
+              _Section(children: [
               for (final e in labels.entries)
-                ListTile(
-                  title: Text(e.value, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  trailing: Text(audiences[privacy![e.key]] ?? '', style: TextStyle(color: p.brand, fontWeight: FontWeight.w700)),
+                _Row(
+                  icon: icons[e.key]!,
+                  label: e.value,
+                  value: audiences[privacy![e.key]],
                   onTap: () => SettingsScreen._choose<String>(context, e.value, privacy![e.key] ?? 'everyone', audiences, (v) {
                     setState(() => privacy![e.key] = v);
                     update({'settings': [{'key': e.key, 'audience': v}]});
                   }),
                 ),
+              ]),
+              _Section(children: [
               SwitchListTile(
                 value: readReceipts,
                 activeThumbColor: p.brand,
                 title: Text(t('পড়ার রসিদ', 'Read receipts'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                secondary: Icon(LucideIcons.checkCheck, color: p.brand),
                 onChanged: (v) {
                   setState(() => readReceipts = v);
                   update({'readReceipts': v});
                 },
               ),
-            ]),
+              ]),
+            ]))),
     );
   }
 }
@@ -386,6 +433,7 @@ class DevicesScreen extends StatefulWidget {
 }
 
 class _DevicesScreenState extends State<DevicesScreen> {
+  bool devicesFailed = false;
   List<Json>? devices;
   List<Json> historyRequests = [];
   bool historyPending = false;
@@ -498,10 +546,13 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   Future<void> load() async {
+    if (devicesFailed) setState(() => devicesFailed = false);
     try {
       final r = await api.get('/auth/devices');
       if (mounted) setState(() => devices = (r['devices'] as List).cast<Json>());
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => devicesFailed = true);
+    }
     await Future.wait([_loadHistoryRequests(), _loadBackup()]);
   }
 
@@ -587,10 +638,17 @@ class _DevicesScreenState extends State<DevicesScreen> {
       appBar: AppBar(title: PageTitle(widget.historyFirst ? t('চ্যাট রিকভারি', 'Chat recovery') : t('ডিভাইস', 'Devices')), actions: [
         IconButton(tooltip: t('রিফ্রেশ করুন', 'Refresh'), onPressed: load, icon: const Icon(LucideIcons.refreshCw)),
       ]),
-      body: ListView(padding: (widget.historyFirst ? const EdgeInsets.all(12) : const EdgeInsets.only(top: 8)).add(EdgeInsets.only(bottom: 16 + MediaQuery.paddingOf(context).bottom)), children: [
-              BackupPinSection(onChanged: _loadBackup),
+      body: Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child:
+        ListView(padding: EdgeInsets.only(top: 8, bottom: 16 + MediaQuery.paddingOf(context).bottom), children: [
               if (!widget.historyFirst) ...[
-              Padding(padding: const EdgeInsets.all(16), child: Text(t('একসঙ্গে সর্বোচ্চ তিনটি ডিভাইস সক্রিয় থাকবে।', 'Up to three devices can stay signed in.'))),
+              _SettingsIntro(icon: LucideIcons.monitorSmartphone, title: t('সংযুক্ত ডিভাইস', 'Signed-in devices'),
+                description: t('একসঙ্গে সর্বোচ্চ তিনটি ডিভাইস সক্রিয় থাকবে।', 'Up to three devices can stay signed in.')),
+              if (devicesFailed)
+                Center(child: OutlinedButton.icon(onPressed: load, icon: const Icon(LucideIcons.refreshCw),
+                  label: Text(t('ডিভাইস আবার লোড করুন', 'Retry loading devices'))))
+              else if (devices == null)
+                const Padding(padding: EdgeInsets.all(16), child: LinearProgressIndicator()),
+              if (devices?.isNotEmpty == true) _Section(children: [
               for (final d in devices ?? const <Json>[])
                 ListTile(
                   leading: CircleAvatar(
@@ -612,7 +670,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
                           onPressed: () => _signOutDevice(d),
                         ),
                 ),
+              ]),
               ],
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: BackupPinSection(onChanged: _loadBackup)),
               if (transferring) const LinearProgressIndicator(),
               for (final request in historyRequests)
                 if ((devices ?? const <Json>[]).where((d) => d['id'] == request['deviceId']).firstOrNull case final device?)
@@ -653,7 +713,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
               )]),
                 ],
               ),
-            ]),
+            ]))),
     );
   }
 }

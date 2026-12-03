@@ -572,14 +572,20 @@ function Viewer({ ownerId, items, start, mine, onClose, onNextOwner }: { ownerId
           onPointerDown={() => setPaused(true)}
           onPointerUp={() => setPaused(false)}
         >
+          {item.kind === 'text' && chat.profiles[ownerId]?.avatarUrl && (
+            <>
+              <img src={chat.profiles[ownerId].avatarUrl!} alt="" className="absolute inset-0 size-full scale-105 object-cover blur-[3px]" />
+              <span className="absolute inset-0 bg-black/40" aria-hidden />
+            </>
+          )}
           <AnimatePresence mode="wait">
-            <motion.div key={item.id} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="flex h-full w-full items-center justify-center">
+            <motion.div key={item.id} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="relative flex h-full w-full items-center justify-center">
               {item.kind === 'text' ? (
                 <p className={clsx('px-8 text-center text-3xl leading-snug font-bold whitespace-pre-wrap text-white', STATUS_FONTS[body?.font ?? 0])}>{body?.text}</p>
               ) : media ? (
                 item.kind === 'video' ? <video src={media} autoPlay playsInline muted={false} className="max-h-full max-w-full" /> : <img src={media} alt="" className="max-h-full max-w-full object-contain" />
               ) : body?.attachment?.thumb ? (
-                <img src={body.attachment.thumb} alt="" className="size-full scale-110 object-cover blur-xl" />
+                <img src={body.attachment.thumb} alt="" className="size-full object-contain blur-[3px]" />
               ) : null}
             </motion.div>
           </AnimatePresence>
