@@ -39,4 +39,35 @@ void main() {
     expect(calls.map((call) => call.method), ['status', 'enable']);
     expect(calls.last.arguments, {'device': '1001'});
   });
+
+  test('adding a chat head from the panel does not mark it unread', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(bubbleChannel, (call) async {
+      calls.add(call);
+      return true;
+    });
+    expect(await showChatHead(device: 'bad-id', conversation: '12', title: 'Maya', unread: false), isFalse);
+    expect(calls, isEmpty);
+    expect(await showChatHead(device: '1001', conversation: '12', title: 'Maya', unread: false), isTrue);
+    expect(calls.single.arguments, {'device': '1001', 'conversation': '12', 'title': 'Maya', 'unread': false});
+  });
+
+  test('either mode change refreshes both settings rows', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final methods = <String>[];
+    messenger.setMockMethodCallHandler(bubbleChannel, (call) async {
+      methods.add(call.method);
+      return null;
+    });
+    var refreshes = 0;
+    void refresh() => refreshes++;
+    floatingModeChanges.addListener(refresh);
+    addTearDown(() => floatingModeChanges.removeListener(refresh));
+    await setChatBubbles('1001', true);
+    await setChatHeads('1001', true);
+    await setChatHeads('1001', false);
+    expect(methods, ['enable', 'headsEnable', 'headsDisable']);
+    expect(refreshes, 3);
+  });
 }

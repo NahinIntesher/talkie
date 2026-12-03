@@ -75,7 +75,10 @@ class _MessageBubbleState extends State<MessageBubble> {
       ]);
     } else {
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        for (final a in m.attachments) Padding(padding: EdgeInsets.only(bottom: (m.text ?? '').isNotEmpty ? 6 : 0), child: AttachmentView(message: m, attachment: a, mine: gold)),
+        if (m.kind == 'image' && m.attachments.length > 1)
+          PhotoAlbum(attachments: m.attachments)
+        else
+          for (final a in m.attachments) Padding(padding: EdgeInsets.only(bottom: (m.text ?? '').isNotEmpty ? 6 : 0), child: AttachmentView(message: m, attachment: a, mine: gold)),
         if (m.poll != null) PollView(message: m, mine: mine),
         if ((m.text ?? '').isNotEmpty) Padding(padding: EdgeInsets.symmetric(horizontal: media ? 6 : 0), child: _LinkText(text: m.text!, color: fg)),
       ]);

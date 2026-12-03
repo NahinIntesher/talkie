@@ -41,6 +41,7 @@ class Chat extends ChangeNotifier {
   final Map<String, Map<String, int>> typing = {};
   final Map<String, bool> online = {};
   final Map<String, double> uploads = {};
+  final _uploadRetries = <String, Future<({Json? body, List<String> mediaIds})> Function(String)>{};
   String? activeId;
 
   final _deviceCache = <String, List<Recipient>>{};
@@ -568,6 +569,7 @@ class Chat extends ChangeNotifier {
   }
 
   Future<void> _send(String conversationId, String kind, Json body, {String? replyToId, String? requestId, ChatMessage? retry, int forwardedCount = 0, Future<({Json? body, List<String> mediaIds})> Function(String localId)? prepare}) async {
+    if (_disposed || session.deviceId == null) throw StateError('This device signed out');
     final clientMessageId = retry?.id.substring(6) ?? requestId ?? _crypto.clientMessageId();
     final localId = 'local:$clientMessageId';
     final optimistic = retry?.copyWith(local: 'sending') ??
@@ -586,29 +588,52 @@ class Chat extends ChangeNotifier {
     _upsert(conversationId, optimistic);
     try {
       final prepared = prepare != null ? await prepare(localId) : (body: null, mediaIds: <String>[]);
+      if (_disposed || session.deviceId != optimistic.senderDeviceId) return;
       final finalBody = {...body, ...?prepared.body};
       final result = await sealAndPost(
         conversationId,
         finalBody,
-        (sealed) => retryTemporary(() => api.post('/chat/conversations/$conversationId/messages', {
+        (sealed) => retryTemporary(() {
+          if (_disposed || session.deviceId != optimistic.senderDeviceId) throw StateError('This device signed out');
+          return api.post('/chat/conversations/$conversationId/messages', {
           'clientMessageId': clientMessageId,
           'kind': kind,
           ...sealed.toJson(),
           'mediaIds': prepared.mediaIds,
           'forwardedCount': optimistic.forwardedCount,
           if (optimistic.replyToId != null) 'replyToId': optimistic.replyToId,
-        })),
+          });
+        }),
       );
+      if (_disposed || session.deviceId != optimistic.senderDeviceId) return;
+      _uploadRetries.remove(localId);
       final message = ChatMessage.fromWire(result['message'] as Json)..body = finalBody;
       _upsert(conversationId, message, replaceId: localId);
       _readSent[conversationId] = message.id;
     } catch (error) {
+      if (_disposed || session.deviceId != optimistic.senderDeviceId) return;
+      if (prepare != null) _uploadRetries[localId] = prepare;
       _upsert(conversationId, optimistic.copyWith(local: 'failed'));
       debugPrint('Talkie message send failed: ${error is ApiError ? '${error.status} ${error.code}' : error.runtimeType}');
       rethrow;
     } finally {
       uploads.remove(localId);
     }
+  }
+
+  bool canRetrySend(ChatMessage message) => message.local == 'failed' &&
+      (message.kind == 'text' || _uploadRetries.containsKey(message.id));
+
+  Future<void> retrySend(ChatMessage message) async {
+    final current = threads[message.conversationId]?.items.where((m) => m.id == message.id).firstOrNull;
+    if (current == null || !canRetrySend(current)) return;
+    await _send(current.conversationId, current.kind, current.body!, retry: current, prepare: _uploadRetries[current.id]);
+  }
+
+  void discardFailed(ChatMessage message) {
+    threads[message.conversationId]?.items.removeWhere((item) => item.id == message.id && item.local == 'failed');
+    _uploadRetries.remove(message.id);
+    _changed();
   }
 
   void setProgress(String localId, double? value) {

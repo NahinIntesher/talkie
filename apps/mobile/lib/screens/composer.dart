@@ -180,10 +180,55 @@ class _ComposerState extends State<Composer> {
 
   Future<void> pickGallery() async {
     final picked = await ImagePicker().pickMultipleMedia(maxWidth: 2560, maxHeight: 2560, imageQuality: 86, limit: 10);
-    for (final file in picked) {
-      final mime = lookupMimeType(file.path) ?? '';
-      await _sendPicked(file, mime.startsWith('video/'));
+    bool isVideo(XFile file) => (file.mimeType ?? lookupMimeType(file.path) ?? '').startsWith('video/');
+    Object? firstError;
+    for (var i = 0; i < picked.length && mounted;) {
+      try {
+        if (isVideo(picked[i])) {
+          await _sendPicked(picked[i++], true);
+          continue;
+        }
+        final start = i++;
+        while (i < picked.length && !isVideo(picked[i])) { i++; }
+        if (i == start + 1) {
+          await _sendPicked(picked[start], false);
+        } else {
+          await _sendAlbum(picked.sublist(start, i));
+        }
+      } catch (error) {
+        firstError ??= error;
+      }
     }
+    if (firstError != null) _fail(firstError);
+  }
+
+  Future<void> _sendAlbum(List<XFile> photos) async {
+    final client = chat;
+    final conversation = widget.conversationId;
+    final replyId = widget.replyTo?.id;
+    final previews = <Json>[];
+    final batch = DateTime.now().microsecondsSinceEpoch;
+    for (var i = 0; i < photos.length; i++) {
+      final photo = photos[i];
+      final bytes = await photo.readAsBytes();
+      final info = await Media.describeImage(bytes);
+      previews.add({'mediaId': 'local-$batch-$i', 'key': '', 'header': '',
+        'mime': photo.mimeType ?? lookupMimeType(photo.path) ?? 'image/jpeg', 'name': photo.name,
+        'size': bytes.length, 'width': info.width, 'height': info.height, 'thumb': info.thumb});
+    }
+    if (mounted) widget.onCancel();
+    final attachments = <Json>[];
+    final ids = <String>[];
+    await client.sendWithUpload(conversation, 'image', {'v': 1, 'attachments': previews}, (localId) async {
+      client.setProgress(localId, attachments.length / photos.length);
+      for (var i = attachments.length; i < photos.length; i++) {
+        final uploaded = await Media.uploadEncrypted(await photos[i].readAsBytes(), 'message',
+          onProgress: (progress) => client.setProgress(localId, (i + progress) / photos.length));
+        attachments.add({...previews[i], 'mediaId': uploaded.mediaId, 'key': uploaded.key, 'header': uploaded.header});
+        ids.add(uploaded.mediaId);
+      }
+      return (body: {'attachments': attachments}, mediaIds: ids);
+    }, replyToId: replyId);
   }
 
   Future<void> _sendPicked(XFile picked, bool video) async {

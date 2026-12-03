@@ -34,6 +34,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   final selectedIds = <String>{};
   bool processingSelection = false;
   bool loadFailed = false;
+  bool showLatest = false;
   late final Chat chat = context.read<Chat>();
 
   @override
@@ -41,6 +42,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
     super.initState();
     _open();
     scroll.addListener(() {
+      final position = scroll.position;
+      final away = position.pixels - position.minScrollExtent > 220;
+      if (mounted && away != showLatest) setState(() => showLatest = away);
       final thread = chat.threads[widget.conversationId];
       if (thread != null && thread.hasMore && !thread.olderFailed && thread.pageRequest == null &&
           scroll.position.pixels > scroll.position.maxScrollExtent - 200) {
@@ -159,7 +163,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
               if (mounted) await chat.loadOlder(widget.conversationId, initial: true).catchError((_) {});
             }),
         Expanded(
-          child: loadFailed && (c == null || (thread?.loaded != true && items.isEmpty))
+          child: Stack(fit: StackFit.expand, children: [
+          loadFailed && (c == null || (thread?.loaded != true && items.isEmpty))
               ? Center(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     const Icon(LucideIcons.messageCircle, size: 28),
@@ -246,6 +251,25 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     ]);
                   },
                 ),
+            if (showLatest && !selecting && items.isNotEmpty)
+              Positioned(
+                right: 14,
+                bottom: 12,
+                child: Material(
+                  elevation: 4,
+                  color: p.surface,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    tooltip: t('সর্বশেষ বার্তায় যান', 'Jump to latest message'),
+                    icon: Icon(LucideIcons.chevronDown, color: p.brand),
+                    onPressed: () {
+                      if (!scroll.hasClients) return;
+                      scroll.animateTo(scroll.position.minScrollExtent, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic);
+                    },
+                  ),
+                ),
+              ),
+          ]),
         ),
         if (c != null && canSend)
           Offstage(offstage: selecting, child: Composer(
@@ -503,15 +527,22 @@ class _ThreadScreenState extends State<ThreadScreen> {
       if (m.local == 'failed') {
         showModalBottomSheet<void>(
           context: context,
-          builder: (_) => SafeArea(
-            child: ListTile(
+          builder: (sheet) => SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (chat.canRetrySend(m)) ListTile(
               leading: const Icon(LucideIcons.rotateCw),
               title: Text(t('আবার পাঠান', 'Retry'), style: const TextStyle(fontWeight: FontWeight.w700)),
               onTap: () {
-                Navigator.pop(context);
-                if (m.kind == 'text') chat.sendText(widget.conversationId, m.text ?? '', retry: m).catchError((_) {});
+                Navigator.pop(sheet);
+                _guard(() => chat.retrySend(m));
               },
             ),
+            ListTile(
+              leading: const Icon(LucideIcons.trash2),
+              title: Text(t('সরিয়ে দিন', 'Remove failed message')),
+              onTap: () { Navigator.pop(sheet); chat.discardFailed(m); },
+            ),
+            ]),
           ),
         );
       }

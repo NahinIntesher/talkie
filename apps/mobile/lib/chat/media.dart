@@ -16,13 +16,17 @@ class Media {
 
   /// Encrypts and uploads; returns the reference fields to put inside the message.
   static Future<({String mediaId, String key, String header})> uploadEncrypted(Uint8List bytes, String purpose, {void Function(double)? onProgress}) async {
+    final device = _cacheDevice();
     final encrypted = await Crypto.instance.encryptFile(bytes);
+    _checkDevice(device);
     final created = await api.post('/media/uploads', {'purpose': purpose, 'byteSize': encrypted.data.length, 'contentType': 'application/octet-stream'});
     final mediaId = created['mediaId'] as String;
-    await _putParts(mediaId, encrypted.data, (created['partSize'] as num).toInt(), onProgress);
+    await _putParts(mediaId, encrypted.data, (created['partSize'] as num).toInt(), onProgress, device: device);
+    _checkDevice(device);
     await api.post('/media/uploads/$mediaId/complete');
-    final file = await _cacheFile(mediaId);
-    await file.writeAsBytes(bytes, flush: true);
+    _checkDevice(device);
+    final key = _cacheKey(mediaId, encrypted.key, encrypted.header);
+    await _writeCached(device, key, bytes);
     return (mediaId: mediaId, key: encrypted.key, header: encrypted.header);
   }
 
@@ -35,9 +39,10 @@ class Media {
     return mediaId;
   }
 
-  static Future<void> _putParts(String mediaId, Uint8List data, int partSize, void Function(double)? onProgress) async {
+  static Future<void> _putParts(String mediaId, Uint8List data, int partSize, void Function(double)? onProgress, {String? device}) async {
     var index = 0;
     for (var offset = 0; offset < data.length; offset += partSize, index++) {
+      if (device != null) _checkDevice(device);
       final end = (offset + partSize).clamp(0, data.length);
       await api.putBytes('/media/uploads/$mediaId/parts/$index', Uint8List.sublistView(data, offset, end));
       onProgress?.call(end / data.length);
@@ -46,27 +51,68 @@ class Media {
 
   static final _jobs = <String, Future<File>>{};
 
-  static Future<File> _cacheFile(String mediaId) async {
-    final dir = Directory('${(await getTemporaryDirectory()).path}/media');
-    if (!dir.existsSync()) dir.createSync(recursive: true);
-    return File('${dir.path}/$mediaId');
+  static final _id = RegExp(r'^[1-9][0-9]{0,19}$');
+  static String _cacheDevice() {
+    final device = api.mediaCacheDevice;
+    if (device == null || !_id.hasMatch(device)) throw StateError('No signed-in device');
+    return device;
+  }
+
+  static void _checkDevice(String device) {
+    if (api.mediaCacheDevice != device) throw StateError('This device signed out');
+  }
+
+  static String _cacheKey(String id, String key, String header) => base64UrlEncode(
+    Crypto.instance.sodium.crypto.genericHash(message: Uint8List.fromList(utf8.encode(jsonEncode([id, key, header]))), outLen: 32),
+  );
+
+  static Future<Directory> _cacheDirectory(String device) async => Directory('${(await getTemporaryDirectory()).path}/media-v2/$device');
+
+  static Future<void> clearDeviceCache(String device) async {
+    if (!_id.hasMatch(device)) return;
+    _jobs.removeWhere((key, _) => key.startsWith('$device:'));
+    final dir = await _cacheDirectory(device);
+    if (await dir.exists()) await dir.delete(recursive: true);
+  }
+
+  static Future<File> _writeCached(String device, String key, Uint8List bytes) async {
+    final dir = await _cacheDirectory(device);
+    _checkDevice(device);
+    await dir.create(recursive: true);
+    _checkDevice(device);
+    final file = File('${dir.path}/$key');
+    await file.writeAsBytes(bytes, flush: true);
+    _checkDevice(device);
+    return file;
   }
 
   /// The decrypted file on disk (downloaded once, then kept in the app's cache folder).
-  static Future<File> open(Json ref) {
+  static Future<File> open(Json ref) async {
     final mediaId = ref['mediaId'] as String;
-    return _jobs[mediaId] ??= () async {
-      final file = await _cacheFile(mediaId);
+    if (!_id.hasMatch(mediaId)) throw FormatException('Invalid media ID');
+    final device = _cacheDevice();
+    final key = ref['key'] as String;
+    final header = ref['header'] as String;
+    final cacheKey = _cacheKey(mediaId, key, header);
+    final jobId = '$device:$cacheKey';
+    final job = _jobs[jobId] ??= () async {
+      final dir = await _cacheDirectory(device);
+      _checkDevice(device);
+      final file = File('${dir.path}/$cacheKey');
       if (file.existsSync() && file.lengthSync() > 0) return file;
       final data = await api.getBytes('/media/files/$mediaId');
-      final plain = await Crypto.instance.decryptFile(data, ref['key'] as String, ref['header'] as String);
-      await file.writeAsBytes(plain, flush: true);
+      _checkDevice(device);
+      final plain = await Crypto.instance.decryptFile(data, key, header);
+      return _writeCached(device, cacheKey, plain);
+    }();
+    try {
+      final file = await job;
+      _checkDevice(device);
       return file;
-    }()
-      ..catchError((Object _) {
-        _jobs.remove(mediaId);
-        return File('');
-      });
+    } catch (_) {
+      if (identical(_jobs[jobId], job)) _jobs.remove(jobId);
+      rethrow;
+    }
   }
 
   /// Keeps the original file name and extension so other apps can open it.

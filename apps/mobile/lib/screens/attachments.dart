@@ -37,6 +37,57 @@ class AttachmentView extends StatelessWidget {
   }
 }
 
+class PhotoAlbum extends StatelessWidget {
+  const PhotoAlbum({super.key, required this.attachments});
+  final List<Json> attachments;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.read<Prefs>().t;
+    final count = attachments.length;
+    void open(int index) {
+      final item = attachments[index];
+      if ((item['key'] as String? ?? '').isEmpty) return;
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaViewer(attachment: item, video: false)));
+    }
+    Widget tile(int index, {bool more = false}) {
+      final thumb = Media.thumbBytes(attachments[index]['thumb'] as String?);
+      return Semantics(
+        button: true,
+        label: more ? t('সব ছবি দেখুন', 'View all photos') : t('ছবি ${index + 1}', 'Photo ${index + 1}'),
+        child: InkWell(
+          onTap: more ? () => showModalBottomSheet<void>(
+            context: context,
+            showDragHandle: true,
+            builder: (sheet) => SafeArea(child: GridView.count(
+              crossAxisCount: 2, crossAxisSpacing: 4, mainAxisSpacing: 4,
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              children: [for (var i = 0; i < count; i++) tile(i)],
+            )),
+          ) : () => open(index),
+          child: Stack(fit: StackFit.expand, children: [
+            ColoredBox(color: context.palette.surface2),
+            if (thumb != null) Image.memory(thumb, fit: BoxFit.cover),
+            if (more) ColoredBox(color: Colors.black54, child: Center(child: Text('+${count - 3}',
+              style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800)))),
+          ]),
+        ),
+      );
+    }
+    return SizedBox(
+      width: (MediaQuery.sizeOf(context).width * 0.68).clamp(0.0, 370.0),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(13),
+        child: GridView.count(
+          shrinkWrap: true, primary: false, physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: 2, crossAxisSpacing: 3, mainAxisSpacing: 3,
+          children: [for (var i = 0; i < count && i < 4; i++) tile(i, more: i == 3 && count > 4)],
+        ),
+      ),
+    );
+  }
+}
+
 class _Visual extends StatefulWidget {
   const _Visual({required this.attachment, required this.pending, required this.video});
   final Json attachment;

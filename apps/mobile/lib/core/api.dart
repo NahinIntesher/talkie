@@ -24,6 +24,7 @@ class Api {
 
   final http.Client _client = http.Client();
   String? accessToken;
+  String? mediaCacheDevice;
   Future<bool> Function()? refresh;
 
   /// The hosting firewall refuses requests from some networks for a while. Background polling waits

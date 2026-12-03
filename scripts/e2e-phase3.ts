@@ -66,6 +66,32 @@ export async function phase3(
   });
   check('nobody can attach someone else’s upload', stolen.status === 400, stolen.body);
 
+  const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWqQAAAAASUVORK5CYII=', 'base64');
+  const album = [];
+  for (const name of ['first.png', 'second.png']) {
+    const sealedPhoto = e2ee.encryptBytes(photo);
+    const result = await upload(ayesha, 'message', sealedPhoto.data);
+    album.push({ mediaId: result.body.mediaId as string, key: sealedPhoto.key, header: sealedPhoto.header, mime: 'image/png', name, size: photo.length });
+  }
+  const albumSent = await call('chat', `/chat/conversations/${conversationId}/messages`, {
+    token: ayesha.token,
+    body: { clientMessageId: e2ee.clientMessageId(), kind: 'image', mediaIds: album.map((item) => item.mediaId),
+      ...e2ee.seal({ v: 1, text: 'Two photos', attachments: album }, ayesha.keys, list.devices) },
+  });
+  check('a photo album is accepted as a single image message', albumSent.status === 201);
+  if (albumSent.status === 201) {
+    const { body: albumResponse } = await call('chat', `/chat/messages/${albumSent.body.message.id}`, { token: rafi.token });
+    const decoded = e2ee.open(albumResponse.message, ayesha.keys.publicKey, rafi.keys);
+    check('the recipient decrypts the album caption and photos in order', decoded.text === 'Two photos' &&
+      Array.isArray(decoded.attachments) &&
+      decoded.attachments.map((item) => item.mediaId).join(',') === album.map((item) => item.mediaId).join(','));
+    const downloads = await Promise.all(album.map(async ({ mediaId, key, header }) => {
+      const result = await fetch(`${media}/media/files/${mediaId}`, { headers: { authorization: `Bearer ${rafi.token}` } });
+      return result.ok && Buffer.from(e2ee.decryptBytes(new Uint8Array(await result.arrayBuffer()), key, header)).equals(photo);
+    }));
+    check('the recipient can download and decrypt each album photo', downloads.every(Boolean));
+  }
+
   // Poll in the group
   const { body: groupDevices } = await call('chat', `/chat/conversations/${groupId}/devices`, { token: ayesha.token });
   const poll = await call('chat', `/chat/conversations/${groupId}/messages`, {

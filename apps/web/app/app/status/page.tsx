@@ -7,12 +7,13 @@ import clsx from 'clsx';
 import { Bell, BellOff, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Heart, MoreVertical, Image as ImageIcon, Pause, Pencil, Play, Plus, SendHorizontal, Trash2, Type, X } from 'lucide-react';
 import { Avatar, Button, IconButton } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
+import { StatusPhotoEditor } from '@/components/chat/status-photo-editor';
 import { useToast } from '@/components/ui/toast';
 import { useI18n } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
 import { nameOf, useChat } from '@/lib/chat/store';
 import { lastSeenText, timeOf } from '@/lib/chat/strings';
-import { openAttachment } from '@/lib/chat/media';
+import { embeddedThumb, openAttachment } from '@/lib/chat/media';
 import * as engine from '@/lib/chat/engine';
 import {
   deleteStatus,
@@ -403,15 +404,17 @@ function MediaComposer({ file, onClose, onShare }: { file: File | null; onClose:
   const { locale } = useI18n();
   const t = copy[locale];
   const [caption, setCaption] = useState('');
-  const url = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+  const video = file?.type.startsWith('video/');
+  const url = useMemo(() => (file && video ? URL.createObjectURL(file) : null), [file, video]);
   useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url]);
   useEffect(() => setCaption(''), [file]);
   return (
     <Dialog open={!!file} onClose={onClose} title={t.photo} wide>
+      {file && !video && <StatusPhotoEditor key={`${file.name}:${file.lastModified}`} file={file} onShare={(photo) => onShare(photo, '')} />}
       {file && url && (
         <div className="space-y-4 px-5 pb-5">
           <div className="flex h-80 items-center justify-center overflow-hidden rounded-2xl bg-black">
-            {file.type.startsWith('video/') ? <video src={url} controls className="max-h-full" /> : <img src={url} alt="" className="max-h-full object-contain" />}
+            <video src={url} controls className="max-h-full" />
           </div>
           <div className="flex gap-3">
             <input value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={700} placeholder={t.caption} autoFocus onKeyDown={(e) => e.key === 'Enter' && onShare(file, caption.trim())} className="h-12 flex-1 rounded-2xl border border-border-strong bg-surface px-4 outline-none focus:border-transparent focus:ring-1 focus:ring-[var(--ring-field)]" />
@@ -572,20 +575,14 @@ function Viewer({ ownerId, items, start, mine, onClose, onNextOwner }: { ownerId
           onPointerDown={() => setPaused(true)}
           onPointerUp={() => setPaused(false)}
         >
-          {item.kind === 'text' && chat.profiles[ownerId]?.avatarUrl && (
-            <>
-              <img src={chat.profiles[ownerId].avatarUrl!} alt="" className="absolute inset-0 size-full scale-105 object-cover blur-[3px]" />
-              <span className="absolute inset-0 bg-black/40" aria-hidden />
-            </>
-          )}
           <AnimatePresence mode="wait">
-            <motion.div key={item.id} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="relative flex h-full w-full items-center justify-center">
+            <motion.div key={item.id} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="flex h-full w-full items-center justify-center">
               {item.kind === 'text' ? (
                 <p className={clsx('px-8 text-center text-3xl leading-snug font-bold whitespace-pre-wrap text-white', STATUS_FONTS[body?.font ?? 0])}>{body?.text}</p>
               ) : media ? (
                 item.kind === 'video' ? <video src={media} autoPlay playsInline muted={false} className="max-h-full max-w-full" /> : <img src={media} alt="" className="max-h-full max-w-full object-contain" />
-              ) : body?.attachment?.thumb ? (
-                <img src={body.attachment.thumb} alt="" className="size-full object-contain blur-[3px]" />
+              ) : embeddedThumb(body?.attachment?.thumb) ? (
+                <img src={embeddedThumb(body?.attachment?.thumb)} alt="" className="size-full scale-110 object-cover blur-xl" />
               ) : null}
             </motion.div>
           </AnimatePresence>

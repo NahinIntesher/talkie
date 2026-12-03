@@ -6,7 +6,7 @@ import { api, ApiError, refreshSession, retryTemporary } from '../api';
 import { connectRealtime, disconnectRealtime, onConnectionState, realtime, renewRealtimeToken } from '../realtime';
 import { deviceKeys, ensureDeviceKeys, isKeyOwner, rememberKeys, senderKeys } from './keys';
 import { resetChat, useChat, type ChatMessage, type Profile, type Thread } from './store';
-import { kindOf, prepareImage, prepareVideo, primeAttachment, uploadEncrypted } from './media';
+import { clearAttachmentCache, kindOf, prepareImage, prepareVideo, primeAttachment, uploadEncrypted } from './media';
 import type { AttachmentRef, MessageKind, PollBody } from '@talkie/contracts';
 
 /**
@@ -300,18 +300,21 @@ function acknowledgeDelivery(conversationId: string) {
 
 // ───────── Sending ─────────
 
-async function devicesFor(conversationId: string, fresh = false): Promise<DeviceKey[]> {
+async function devicesFor(conversationId: string, fresh: boolean, signal: AbortSignal): Promise<DeviceKey[]> {
+  signal.throwIfAborted();
   if (!fresh && deviceCache.has(conversationId)) return deviceCache.get(conversationId)!;
   const { devices } = await retryTemporary(() => api<{ devices: DeviceKey[] }>(
-    `/chat/conversations/${conversationId}/devices${fresh ? '?fresh=1' : ''}`, { signal: AbortSignal.timeout(12_000) },
+    `/chat/conversations/${conversationId}/devices${fresh ? '?fresh=1' : ''}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]) },
   ));
+  signal.throwIfAborted();
   deviceCache.set(conversationId, devices);
   rememberKeys(devices);
   return devices;
 }
 
 /** Encrypts for every device and posts; re-encrypts once if someone linked or removed a device meanwhile. */
-async function sealAndPost<T>(conversationId: string, body: e2ee.MessageBody, post: (sealed: e2ee.Sealed) => Promise<T>): Promise<T> {
+async function sealAndPost<T>(conversationId: string, body: e2ee.MessageBody, post: (sealed: e2ee.Sealed) => Promise<T>, signal = sendScope.signal): Promise<T> {
+  signal.throwIfAborted();
   const keys = deviceKeys();
   if (!keys) throw new Error('Device keys are not ready');
   const recipients = (devices: DeviceKey[]) => {
@@ -320,10 +323,11 @@ async function sealAndPost<T>(conversationId: string, body: e2ee.MessageBody, po
     return list;
   };
   try {
-    return await post(e2ee.seal(body, keys.pair, recipients(await devicesFor(conversationId))));
+    return await post(e2ee.seal(body, keys.pair, recipients(await devicesFor(conversationId, false, signal))));
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== 'devices_changed') throw error;
-    const devices = (error.details?.devices as DeviceKey[] | undefined) ?? (await devicesFor(conversationId, true));
+    const devices = (error.details?.devices as DeviceKey[] | undefined) ?? (await devicesFor(conversationId, true, signal));
+    signal.throwIfAborted();
     deviceCache.set(conversationId, devices);
     rememberKeys(devices);
     return post(e2ee.seal(body, keys.pair, recipients(devices)));
@@ -351,10 +355,16 @@ interface SendOptions {
   forwardedCount?: number;
   /** Runs before posting (e.g. uploads); returns body additions and the uploaded media ids. */
   prepare?: (localId: string) => Promise<{ body?: Partial<e2ee.MessageBody>; mediaIds?: string[] }>;
+  signal?: AbortSignal;
 }
+
+let sendScope = new AbortController();
+const uploadRetries = new Map<string, NonNullable<SendOptions['prepare']>>();
 
 /** Shows the message at once, prepares (uploads) if needed, encrypts for every device and posts it. */
 async function sendMessage(conversationId: string, kind: Exclude<MessageKind, 'system' | 'call'>, body: e2ee.MessageBody, options: SendOptions = {}) {
+  const signal = options.signal ?? sendScope.signal;
+  signal.throwIfAborted();
   const me = get().me!;
   const clientMessageId = options.local?.id.slice(6) ?? e2ee.clientMessageId();
   const localId = `local:${clientMessageId}`;
@@ -384,22 +394,45 @@ async function sendMessage(conversationId: string, kind: Exclude<MessageKind, 's
   upsertMessage(conversationId, optimistic);
   try {
     const prepared = options.prepare ? await options.prepare(localId) : {};
+    signal.throwIfAborted();
     const finalBody = { ...body, ...prepared.body } as e2ee.MessageBody;
     const { message } = await sealAndPost(conversationId, finalBody, (sealed) =>
       retryTemporary(() => api<{ message: WireMessage }>(`/chat/conversations/${conversationId}/messages`, {
         method: 'POST',
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
         body: { clientMessageId, kind, ...sealed, mediaIds: prepared.mediaIds ?? [], forwardedCount: optimistic.forwardedCount, ...(optimistic.replyToId ? { replyToId: optimistic.replyToId } : {}) },
-      })),
+      })), signal,
     );
+    signal.throwIfAborted();
     upsertMessage(conversationId, { ...message, body: finalBody }, localId);
+    uploadRetries.delete(localId);
     readSent.set(conversationId, message.id);
     setProgress(localId, null);
   } catch (error) {
-    upsertMessage(conversationId, { ...optimistic, local: 'failed' });
-    setProgress(localId, null);
+    if (!signal.aborted) {
+      if (options.prepare) uploadRetries.set(localId, options.prepare);
+      upsertMessage(conversationId, { ...optimistic, local: 'failed' });
+      setProgress(localId, null);
+    }
     throw error;
   }
+}
+
+export function canRetrySend(message: ChatMessage) {
+  return message.local === 'failed' && (message.kind === 'text' || uploadRetries.has(message.id));
+}
+
+export async function retrySend(message: ChatMessage) {
+  const current = get().threads[message.conversationId]?.items.find((item) => item.id === message.id);
+  if (!current?.body || !canRetrySend(current) || current.kind === 'system' || current.kind === 'call') return;
+  await sendMessage(current.conversationId, current.kind, current.body, { local: current, prepare: uploadRetries.get(current.id) });
+}
+
+export function discardFailed(message: ChatMessage) {
+  const thread = get().threads[message.conversationId];
+  if (!thread?.items.some((item) => item.id === message.id && item.local === 'failed')) return;
+  uploadRetries.delete(message.id);
+  updateThread(message.conversationId, { items: thread.items.filter((item) => item.id !== message.id) });
 }
 
 function setProgress(localId: string, value: number | null) {
@@ -451,8 +484,7 @@ export async function forwardMessage(conversationId: string, message: ChatMessag
 export const forwardText = forwardMessage;
 
 /** Photos, videos, documents and voice notes: encrypted on this device, uploaded, then sent. */
-export async function sendFile(
-  conversationId: string,
+async function prepareFile(
   file: File | Blob,
   options: { caption?: string; replyToId?: string; hd?: boolean; voice?: { durationMs: number; waveform: number[] }; name?: string } = {},
 ) {
@@ -468,16 +500,59 @@ export async function sendFile(
   } else if (kind === 'video') Object.assign(ref, await prepareVideo(named));
   // The bubble shows the local file right away, before the upload finishes.
   const preview: AttachmentRef = { ...(ref as AttachmentRef), mediaId: `local-${Math.random().toString(36).slice(2)}`, key: '', header: '' };
-  primeAttachment(preview.mediaId, upload);
-  await sendMessage(conversationId, kind, { v: 1, ...(options.caption ? { text: options.caption } : {}), attachments: [preview] }, {
+  return { kind, preview, upload };
+}
+
+async function sendPreparedFiles(conversationId: string, files: Awaited<ReturnType<typeof prepareFile>>[], options: { caption?: string; replyToId?: string }, signal: AbortSignal) {
+  signal.throwIfAborted();
+  for (const file of files) primeAttachment(file.preview, file.upload);
+  const attachments: AttachmentRef[] = [];
+  await sendMessage(conversationId, files[0]!.kind, { v: 1, ...(options.caption ? { text: options.caption } : {}), attachments: files.map((file) => file.preview) }, {
     replyToId: options.replyToId,
+    signal,
     prepare: async (localId) => {
-      setProgress(localId, 0);
-      const uploaded = await uploadEncrypted(upload, 'message', (fraction) => setProgress(localId, fraction));
-      primeAttachment(uploaded.mediaId, upload);
-      return { body: { attachments: [{ ...preview, ...uploaded }] }, mediaIds: [uploaded.mediaId] };
+      setProgress(localId, attachments.length / files.length);
+      for (const { preview, upload } of files.slice(attachments.length)) {
+        const uploaded = await uploadEncrypted(upload, 'message', (fraction) => {
+          if (!signal.aborted) setProgress(localId, (attachments.length + fraction) / files.length);
+        }, signal);
+        signal.throwIfAborted();
+        primeAttachment(uploaded, upload);
+        attachments.push({ ...preview, ...uploaded });
+      }
+      return { body: { attachments }, mediaIds: attachments.map((item) => item.mediaId) };
     },
   });
+}
+
+export async function sendFile(
+  conversationId: string,
+  file: File | Blob,
+  options: { caption?: string; replyToId?: string; hd?: boolean; voice?: { durationMs: number; waveform: number[] }; name?: string } = {},
+) {
+  const signal = sendScope.signal;
+  await sendPreparedFiles(conversationId, [await prepareFile(file, options)], options, signal);
+}
+
+export async function sendFiles(conversationId: string, files: File[], options: { caption?: string; replyToId?: string; hd?: boolean }) {
+  const signal = sendScope.signal;
+  const failures: unknown[] = [];
+  for (let start = 0; start < files.length;) {
+    if (signal.aborted) return;
+    let end = start + 1;
+    if (kindOf(files[start]!) === 'image') {
+      while (end < files.length && end - start < 10 && kindOf(files[end]!) === 'image') end++;
+    }
+    try {
+      const prepared = [];
+      for (const file of files.slice(start, end)) prepared.push(await prepareFile(file, { hd: options.hd }));
+      await sendPreparedFiles(conversationId, prepared, start === 0 ? options : {}, signal);
+    } catch (error) {
+      failures.push(error);
+    }
+    start = end;
+  }
+  if (failures.length) throw failures[0];
 }
 
 export async function sendPoll(conversationId: string, poll: PollBody) {
@@ -847,6 +922,10 @@ export async function refreshRestoredHistory() {
 }
 
 export function stopChat() {
+  sendScope.abort();
+  sendScope = new AbortController();
+  uploadRetries.clear();
+  clearAttachmentCache();
   startupGeneration++;
   started = false;
   cleanup.forEach((fn) => fn());
