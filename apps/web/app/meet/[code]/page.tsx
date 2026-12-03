@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
-import { ArrowLeft, Ban, Check, CheckCircle2, ChevronDown, Copy, Hourglass, Lock, Mic, MicOff, Sparkles, Users, Video, VideoOff } from 'lucide-react';
+import { ArrowLeft, Ban, Check, CheckCircle2, ChevronDown, Copy, Globe, Hourglass, Lock, Mic, MicOff, Smartphone, Sparkles, Users, Video, VideoOff } from 'lucide-react';
 import { Avatar, Button, Logo } from '@/components/ui/primitives';
 import { PreferenceControls } from '@/components/ui/preferences';
 import { MeetingRoom } from '@/components/meet/room';
@@ -80,10 +80,19 @@ const copy = {
 
 export default function MeetingPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = use(params);
+  const { locale } = useI18n();
   const { status } = useSession();
   const router = useRouter();
   const phase = useMeet((s) => s.phase);
   const meetingTitle = useMeet((s) => s.meeting?.title);
+  const [destination, setDestination] = useState<'checking' | 'choose' | 'web'>('checking');
+  useEffect(() => {
+    const android = /Android/i.test(navigator.userAgent);
+    const requestedWeb = new URLSearchParams(location.search).get('open') === 'web';
+    const validCode = /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(code);
+    setDestination(android && validCode && !requestedWeb ? 'choose' : 'web');
+  }, [code]);
+  const webPath = `/meet/${encodeURIComponent(code)}?open=web`;
 
   // The tab names the meeting, like Google Meet: "Weekly sync | Talkie Meet" (or its code).
   useEffect(() => {
@@ -92,7 +101,8 @@ export default function MeetingPage({ params }: { params: Promise<{ code: string
   useEffect(() => () => setTabTitle(null), []);
 
   useEffect(() => {
-    if (status === 'signed_out') router.replace(`/signin?next=${encodeURIComponent(`/meet/${code}`)}`);
+    if (destination !== 'web') return;
+    if (status === 'signed_out') router.replace(`/signin?next=${encodeURIComponent(webPath)}`);
     if (status === 'signed_in') {
       const existing = useMeet.getState();
       if (['in', 'joining', 'waiting'].includes(existing.phase)) {
@@ -105,10 +115,11 @@ export default function MeetingPage({ params }: { params: Promise<{ code: string
       if (s.phase === 'waiting' || s.phase === 'joining') void leave();
       resetMeet();
     };
-  }, [status, code, router]);
+  }, [status, code, router, destination, webPath]);
 
   // A room that is closing has no media left to show: the next screen (left / ended) replaces it.
-  if (phase === 'in') return <MeetingRoom />;
+  if (destination === 'web' && phase === 'in') return <MeetingRoom />;
+  const bn = locale === 'bn';
   return (
     <div className="ambient flex min-h-dvh flex-col">
       <header className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4">
@@ -117,7 +128,28 @@ export default function MeetingPage({ params }: { params: Promise<{ code: string
         </Link>
         <PreferenceControls />
       </header>
-      <main className="flex flex-1 items-center justify-center px-4 pt-2 pb-8 sm:px-6 sm:pb-12">{phase === 'lobby' || phase === 'joining' ? <Lobby /> : <Status />}</main>
+      <main className="flex flex-1 items-center justify-center px-4 pt-2 pb-8 sm:px-6 sm:pb-12">
+        {destination === 'checking' ? (
+          <div role="status" aria-label={bn ? 'লোড হচ্ছে' : 'Loading'} className="size-8 animate-spin rounded-full border-[3px] border-brand/25 border-t-brand" />
+        ) : destination === 'choose' ? (
+          <section className="w-full max-w-md rounded-3xl border border-border bg-surface p-6 shadow-soft sm:p-8">
+            <div className="grid size-12 place-items-center rounded-2xl bg-brand-soft text-brand"><Video className="size-6" aria-hidden /></div>
+            <h1 className="mt-4 text-2xl font-extrabold">{bn ? 'টকি মিট' : 'Talkie Meet'}</h1>
+            <p className="mt-1 font-mono text-sm text-subtle">{code}</p>
+            <div className="mt-5 grid gap-2">
+              <a href={`talkie://meet/${code}`} className="flex min-h-12 items-center gap-3 rounded-xl bg-brand-soft px-4 font-bold text-brand hover:opacity-80">
+                <Smartphone className="size-5" aria-hidden />{bn ? 'অ্যাপে খুলুন' : 'Open in app'}
+              </a>
+              <button type="button" onClick={() => {
+                history.replaceState(history.state, '', webPath);
+                setDestination('web');
+              }} className="flex min-h-12 items-center gap-3 rounded-xl border border-border px-4 text-left font-bold hover:bg-surface-2">
+                <Globe className="size-5" aria-hidden />{bn ? 'ওয়েবসাইটে খুলুন' : 'Open in website'}
+              </button>
+            </div>
+          </section>
+        ) : phase === 'lobby' || phase === 'joining' ? <Lobby /> : <Status />}
+      </main>
     </div>
   );
 }

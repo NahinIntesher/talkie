@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../call/calls.dart';
 import '../chat/chat.dart';
 import '../chat/models.dart';
+import '../core/config.dart';
 import '../core/prefs.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
@@ -80,11 +81,11 @@ class _MessageBubbleState extends State<MessageBubble> {
       ]);
     }
 
-    final time = Row(mainAxisSize: MainAxisSize.min, children: [
+    final time = Wrap(spacing: 3, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.end, children: [
       if (m.starred) Padding(padding: const EdgeInsets.only(right: 3), child: Icon(LucideIcons.star, size: 11, color: meta)),
       if (m.editedAt != null && !m.deleted) Text('${t('সম্পাদিত', 'edited')} · ', style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
       Text(clock(m.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
-      if (mine) ...[const SizedBox(width: 3), Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: gold)],
+      if (mine) Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: gold),
     ]);
 
     final reply = m.replyToId != null && !m.deleted ? _ReplyQuote(conversationId: m.conversationId, messageId: m.replyToId!, mine: gold) : null;
@@ -115,7 +116,7 @@ class _MessageBubbleState extends State<MessageBubble> {
             child: Text(t('চ্যাট ইতিহাস ফিরিয়ে আনুন', 'Restore chat history')),
           ),
         if (progress != null) Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: gold ? p.bubbleOutText : p.brand, backgroundColor: (gold ? p.bubbleOutText : p.text).withValues(alpha: 0.16))),
-        Padding(padding: EdgeInsets.only(top: 2, right: media ? 6 : 0), child: Align(alignment: Alignment.centerRight, widthFactor: 1, child: time)),
+        Padding(padding: media ? const EdgeInsets.fromLTRB(6, 4, 6, 3) : const EdgeInsets.only(top: 2), child: Align(alignment: Alignment.centerRight, widthFactor: 1, child: time)),
       ]),
     );
 
@@ -274,6 +275,31 @@ class _LinkText extends StatelessWidget {
   final String text;
   final Color color;
   static final _link = RegExp(r'(https?://[^\s]+)');
+  static final _meet = RegExp(r'^/meet/([a-z]{3}-[a-z]{4}-[a-z]{3})/?$');
+
+  Future<void> _open(BuildContext context, String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    final code = uri.origin == Uri.parse(Config.origin).origin ? _meet.firstMatch(uri.path)?.group(1) : null;
+    final t = context.read<Prefs>().t;
+    final choice = code == null ? 'web' : await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(title: Text(t('টকি মিট', 'Talkie Meet')), subtitle: Text(code)),
+        ListTile(leading: const Icon(LucideIcons.smartphone), title: Text(t('অ্যাপে খুলুন', 'Open in app')), onTap: () => Navigator.pop(sheet, 'app')),
+        ListTile(leading: const Icon(LucideIcons.globe), title: Text(t('ওয়েবসাইটে খুলুন', 'Open in website')), onTap: () => Navigator.pop(sheet, 'web')),
+      ])),
+    );
+    if (choice == null || !context.mounted) return;
+    final destination = choice == 'app'
+        ? Uri(scheme: 'talkie', host: 'meet', path: '/$code')
+        : code == null ? uri : uri.replace(queryParameters: {...uri.queryParameters, 'open': 'web'});
+    try {
+      if (await launchUrl(destination, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {}
+    if (context.mounted) showMessage(context, t('লিংকটি খোলা যায়নি', 'Couldn’t open this link'), error: true);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -288,7 +314,7 @@ class _LinkText extends StatelessWidget {
         alignment: PlaceholderAlignment.baseline,
         baseline: TextBaseline.alphabetic,
         child: GestureDetector(
-          onTap: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+          onTap: () => _open(context, url),
           child: Text(url, style: style.copyWith(decoration: TextDecoration.underline, decorationColor: color)),
         ),
       ));

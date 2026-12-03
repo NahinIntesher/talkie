@@ -17,10 +17,20 @@ class MainActivity : FlutterActivity() {
     private var pipEnabled = false
     private var openId: String? = null
     private var openAction = "open"
+    private var meetCode: String? = null
+    private var meetChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         readCallIntent(intent, false)
+        readMeetIntent(intent)
+        meetChannel = MethodChannel(engine.dartExecutor.binaryMessenger, "talkie/meet-link")
+        meetChannel?.setMethodCallHandler { call, result ->
+            if (call.method == "take") {
+                result.success(meetCode)
+                meetCode = null
+            } else result.notImplemented()
+        }
         channel = MethodChannel(engine.dartExecutor.binaryMessenger, "talkie/ongoing")
         channel?.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -140,9 +150,21 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readCallIntent(intent, true)
+        readMeetIntent(intent)
+    }
+
+    private fun readMeetIntent(intent: Intent) {
+        val uri = intent.data ?: return
+        if (intent.action != Intent.ACTION_VIEW || uri.scheme != "talkie" || uri.host != "meet") return
+        val code = uri.pathSegments.singleOrNull() ?: return
+        if (!code.matches(Regex("[a-z]{3}-[a-z]{4}-[a-z]{3}"))) return
+        meetCode = code
+        meetChannel?.invokeMethod("available", null)
     }
 
     override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        meetChannel?.setMethodCallHandler(null)
+        meetChannel = null
         channel?.setMethodCallHandler(null)
         channel = null
         // A call in progress ends with the app, but an incoming call keeps ringing until it is answered or declined.

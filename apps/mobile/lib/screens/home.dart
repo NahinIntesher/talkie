@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
@@ -31,6 +32,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  static const _meetLink = MethodChannel('talkie/meet-link');
   int tab = 0;
   final replies = ReplyListener();
 
@@ -46,6 +48,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // Push notifications: register this device, and open the chat whose notification was tapped.
     push.openConversation.addListener(_openFromPush);
     if (bubblePlatform) {
+      _meetLink.setMethodCallHandler((event) async {
+        if (event.method == 'available') await _openMeetLink();
+      });
       bubbleChannel.setMethodCallHandler((event) async {
         if (event.method == 'openChat') await _openFromBubble();
       });
@@ -54,6 +59,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       _openFromPush();
       unawaited(_openFromBubble());
+      unawaited(_openMeetLink());
       push.register(openChat: () => chat.activeId);
       Timer(const Duration(seconds: 3), () async {
         if (!mounted) return;
@@ -65,6 +71,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final error = await context.read<Calls>().start(conversation.id, video);
       if (error != null && context.mounted) showMessage(context, error, error: true);
     };
+  }
+
+  Future<void> _openMeetLink() async {
+    if (!bubblePlatform || !mounted) return;
+    final code = await _meetLink.invokeMethod<String>('take').catchError((Object _) => null);
+    if (code == null || !mounted) return;
+    final hub = context.read<MeetingHub>();
+    if (hub.current != null && hub.current!.code != code) {
+      final t = context.read<Prefs>().t;
+      showMessage(context, t('নতুন মিটিং খুলতে চলমান মিটিং থেকে বের হোন।', 'Leave your current meeting to open another one.'));
+      return;
+    }
+    setState(() => tab = 3);
+    await hub.open(Navigator.of(context), code);
   }
 
   Future<void> _openFromBubble() async {
@@ -87,6 +107,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (bubblePlatform) _meetLink.setMethodCallHandler(null);
     if (bubblePlatform) bubbleChannel.setMethodCallHandler(null);
     replies.close();
     push.openConversation.removeListener(_openFromPush);

@@ -27,6 +27,7 @@ class ThreadScreen extends StatefulWidget {
 }
 
 class _ThreadScreenState extends State<ThreadScreen> {
+  static const _quickReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
   final scroll = ScrollController();
   ChatMessage? replyTo;
   ChatMessage? editing;
@@ -53,7 +54,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Future<void> _open() async {
     if (loadFailed) setState(() => loadFailed = false);
     try {
-      await chat.open(widget.conversationId);
+      await chat.open(widget.conversationId, floating: widget.floating);
     } catch (_) {
       if (mounted) setState(() => loadFailed = true);
     }
@@ -198,6 +199,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     final lastOfRun = next == null || next.senderId != m.senderId || !sameDay(next.time, m.time) || next.kind == 'system';
                     return Column(children: [
                       if (newDay) _DayChip(label: dayLabel(m.time, prefs)),
+                      if (selected.length == 1 && selected.single.id == m.id && m.kind != 'call')
+                        _reactionBar(m),
                       if (m.kind == 'system')
                         _DayChip(label: systemText(m, chat, prefs))
                       else
@@ -282,6 +285,39 @@ class _ThreadScreenState extends State<ThreadScreen> {
   bool _selectable(ChatMessage m) => m.kind != 'system' && !m.deleted && m.local == null;
 
   void _clearSelection() => setState(selectedIds.clear);
+
+  Widget _reactionBar(ChatMessage message) {
+    final p = context.palette;
+    final t = context.read<Prefs>().t;
+    final current = message.reactions.where((r) => r.userIds.contains(chat.me)).firstOrNull?.emoji;
+    return Align(
+      alignment: message.senderId == chat.me ? Alignment.centerRight : Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Material(
+          color: p.surface,
+          elevation: 4,
+          borderRadius: BorderRadius.circular(28),
+          child: Wrap(
+            children: [
+              for (final emoji in _quickReactions)
+                IconButton(
+                  tooltip: t('প্রতিক্রিয়া $emoji', 'React $emoji'),
+                  isSelected: emoji == current,
+                  style: IconButton.styleFrom(minimumSize: const Size(40, 44), padding: EdgeInsets.zero,
+                    backgroundColor: emoji == current ? p.brandSoft : null),
+                  icon: Text(emoji, style: const TextStyle(fontSize: 22)),
+                  onPressed: processingSelection ? null : () {
+                    _clearSelection();
+                    _guard(() => chat.react(widget.conversationId, message.id, current == emoji ? null : emoji));
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   void _toggleSelection(ChatMessage m) {
     if (processingSelection) return;
@@ -462,7 +498,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Future<void> _actions(ChatMessage m) async {
     final t = context.read<Prefs>().t;
     final mine = m.senderId == chat.me;
-    final p = context.palette;
     HapticFeedback.mediumImpact();
     if (m.deleted || m.local != null) {
       if (m.local == 'failed') {
@@ -484,33 +519,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }
     final editable = mine && m.kind == 'text' && DateTime.now().difference(m.time).inMinutes < 15;
     final pinned = chat.pins[widget.conversationId]?.contains(m.id) ?? false;
-    const emojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
-    final myReaction = m.reactions.where((r) => r.userIds.contains(chat.me)).firstOrNull?.emoji;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (sheet) => SafeArea(
         child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              for (final e in emojis)
-                InkWell(
-                  borderRadius: BorderRadius.circular(99),
-                  onTap: () {
-                    Navigator.pop(sheet);
-                    _clearSelection();
-                    chat.react(widget.conversationId, m.id, myReaction == e ? null : e).catchError((_) {});
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(color: myReaction == e ? p.brandSoft : null, shape: BoxShape.circle),
-                    child: Text(e, style: const TextStyle(fontSize: 28)),
-                  ),
-                ),
-            ]),
-          ),
-          const Divider(),
           _item(sheet, LucideIcons.reply, t('উত্তর দিন', 'Reply'), () => setState(() {
                 selectedIds.clear();
                 replyTo = m;

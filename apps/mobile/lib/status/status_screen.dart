@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +15,7 @@ import '../chat/chat.dart';
 import '../chat/media.dart';
 import '../chat/models.dart';
 import '../core/prefs.dart';
+import '../core/config.dart';
 import '../core/session.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
@@ -228,6 +230,7 @@ class _StoryCard extends StatelessWidget {
           onLongPress: onLongPress,
           child: Stack(fit: StackFit.expand, children: [
             if (thumb != null) Image.memory(thumb, fit: BoxFit.cover, gaplessPlayback: true),
+            if (thumb == null && avatarUrl != null) _StoryBackdrop(url: avatarUrl!),
             if (thumb == null && text.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(10, 44, 10, 34),
@@ -256,6 +259,20 @@ class _StoryCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _StoryBackdrop extends StatelessWidget {
+  const _StoryBackdrop({required this.url});
+  final String url;
+
+  @override
+  Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
+    ImageFiltered(
+      imageFilter: ImageFilter.blur(sigmaX: 3, sigmaY: 3),
+      child: Image.network(Config.asset(url), fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+    ),
+    const ColoredBox(color: Color(0x60000000)),
+  ]);
 }
 
 class _Header extends StatelessWidget {
@@ -542,6 +559,8 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
           if ((d.primaryVelocity ?? 0) < -300 && mine) showViewers();
         },
         child: Stack(fit: StackFit.expand, children: [
+          if (chat.profiles[item.ownerId]?.avatarUrl case final String url when attachment == null)
+            _StoryBackdrop(url: url),
           if (attachment == null)
             Center(
               child: Padding(

@@ -4,8 +4,9 @@ import 'package:livekit_client/livekit_client.dart';
 /// Someone's shared screen: received in full HD and zoomable like a photo.
 /// Pinch to zoom (up to 5×), drag to move around, double-tap to zoom in on a spot or back out.
 class SharedScreenView extends StatefulWidget {
-  const SharedScreenView({super.key, required this.publication});
+  const SharedScreenView({super.key, required this.publication, this.onDoubleTap});
   final TrackPublication publication;
+  final VoidCallback? onDoubleTap;
 
   @override
   State<SharedScreenView> createState() => _SharedScreenViewState();
@@ -70,7 +71,7 @@ class _SharedScreenViewState extends State<SharedScreenView> with SingleTickerPr
     return ClipRect(
       child: GestureDetector(
         onDoubleTapDown: (details) => _doubleTap = details,
-        onDoubleTap: _toggleZoom,
+        onDoubleTap: widget.onDoubleTap ?? _toggleZoom,
         child: InteractiveViewer(
           transformationController: zoom,
           minScale: 1,

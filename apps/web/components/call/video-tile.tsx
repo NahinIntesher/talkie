@@ -23,6 +23,7 @@ export function VideoTile({
   fit = 'cover',
   menu,
   menuLabel = 'More options',
+  onDoubleTap,
 }: {
   participant: Participant;
   name: string;
@@ -40,6 +41,7 @@ export function VideoTile({
   /** Options for this person (pin, and host actions); shown behind a ⋮ button on the tile. */
   menu?: MenuItem[];
   menuLabel?: string;
+  onDoubleTap?: (element: HTMLDivElement) => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const publication = participant.getTrackPublication(source);
@@ -58,8 +60,12 @@ export function VideoTile({
   const micMuted = !participant.isMicrophoneEnabled;
   return (
     <div
+      onDoubleClick={onDoubleTap ? (event) => {
+        if (!(event.target instanceof Element) || !event.target.closest('button')) onDoubleTap(event.currentTarget);
+      } : undefined}
       className={clsx(
         'group relative overflow-hidden rounded-2xl bg-[#1a1d2e] transition-shadow duration-200',
+        onDoubleTap && 'touch-manipulation',
         participant.isSpeaking && source === Track.Source.Camera && 'ring-[3px] ring-emerald-400',
         className,
       )}

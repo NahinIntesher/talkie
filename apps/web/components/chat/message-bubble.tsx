@@ -195,7 +195,7 @@ export const MessageBubble = memo(function MessageBubble({
               {message.unreadable === 'not_for_this_device' ? <Link href="/app/settings?section=devices" className="underline underline-offset-2">{s.notForDevice}</Link> : s.decryptFailed}
             </p>
           )}
-          <span className={clsx('float-right mt-1 ml-3 flex translate-y-0.5 items-center gap-1 text-[0.68rem] select-none', gold ? 'text-[var(--bubble-out-meta)]' : 'text-subtle', emojiOnly && 'rounded-full bg-surface/80 px-2 py-0.5 text-subtle')}>
+          <span className={clsx('mt-1 flex flex-wrap items-center justify-end gap-1 text-[0.68rem] select-none', framed ? 'w-full px-0.5 pb-0.5' : 'ml-auto w-fit', gold ? 'text-[var(--bubble-out-meta)]' : 'text-subtle', emojiOnly && 'rounded-full bg-surface/80 px-2 py-0.5 text-subtle')}>
             {message.starred && <Star className="size-3 fill-current" aria-label={s.star} />}
             {message.expiresAt && <Clock className="size-3" aria-hidden />}
             {message.editedAt && !deleted && <span>{s.edited}</span>}

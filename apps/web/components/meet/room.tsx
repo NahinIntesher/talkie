@@ -80,6 +80,7 @@ const copy = {
     sidebar: 'Sidebar',
     adjustView: 'Adjust view',
     fullScreen: 'Full screen',
+    exitFullScreen: 'Exit full screen',
     presenting: 'presenting',
     autoNote: 'Picks the best view for you',
     tiledNote: 'Everyone in equal tiles',
@@ -186,6 +187,7 @@ const copy = {
     sidebar: 'সাইডবার',
     adjustView: 'ভিউ বদলান',
     fullScreen: 'পুরো স্ক্রিনে দেখুন',
+    exitFullScreen: 'পুরো স্ক্রিন থেকে বের হন',
     presenting: 'স্ক্রিন দেখাচ্ছেন',
     autoNote: 'আপনার জন্য সবচেয়ে ভালো ভিউ',
     tiledNote: 'সবাই সমান টাইলে',
@@ -489,12 +491,18 @@ export function MeetingRoom() {
 }
 
 /** Shows the shared screen full screen and, on phones, turns it sideways. */
-async function fullScreen(element: HTMLElement) {
+async function fullScreen(element: HTMLElement): Promise<boolean> {
   try {
-    if (document.fullscreenElement) return void (await document.exitFullscreen());
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+      return true;
+    }
     await element.requestFullscreen();
     await (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {});
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Phones (under 640px wide) keep the call bar to five buttons; the rest moves into More and the top bar. */
@@ -662,16 +670,69 @@ function Reactions() {
 
 // ───────── Stage ─────────
 
+function ShareTile({ presenter, name, t, pinned, togglePin, className }: {
+  presenter: Participant; name: string; t: T; pinned: boolean; togglePin: () => void; className?: string;
+}) {
+  const tile = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [fallback, setFallback] = useState(false);
+  useEffect(() => {
+    const sync = () => setExpanded(document.fullscreenElement === tile.current);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  const open = async () => {
+    if (!tile.current || await fullScreen(tile.current)) return;
+    dialog.current?.showModal();
+    setFallback(true);
+  };
+  const label = `${name} · ${t.presenting}`;
+  return (
+    <div ref={tile} className={clsx('relative touch-manipulation overflow-hidden rounded-2xl bg-black fullscreen:rounded-none', className)} onDoubleClick={open}>
+      <VideoTile participant={presenter} name={label} source={Track.Source.ScreenShare} fit="contain" className="size-full" />
+      <div className="absolute top-2 right-2 flex gap-1 rounded-full bg-black/60 p-0.5" onDoubleClick={(event) => event.stopPropagation()}>
+        {!expanded && <button type="button" aria-pressed={pinned} title={pinned ? t.unpin : t.pin} aria-label={pinned ? t.unpin : t.pin}
+          onClick={togglePin} className="grid size-9 place-items-center rounded-full text-white hover:bg-white/20">
+          <Pin className={clsx('size-4', pinned && 'fill-white')} aria-hidden />
+        </button>}
+        <button type="button" title={expanded ? t.exitFullScreen : t.fullScreen} aria-label={expanded ? t.exitFullScreen : t.fullScreen} onClick={open}
+          className="grid size-9 place-items-center rounded-full text-white hover:bg-white/20">
+          {expanded ? <Minimize2 className="size-4" aria-hidden /> : <Maximize2 className="size-4" aria-hidden />}
+        </button>
+      </div>
+      <dialog ref={dialog} aria-label={label} onClose={() => setFallback(false)} className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-black text-white" onDoubleClick={(event) => {
+        event.stopPropagation();
+        event.currentTarget.close();
+      }}>
+        {fallback && <VideoTile participant={presenter} name={label} source={Track.Source.ScreenShare} fit="contain" className="size-full" />}
+        <button type="button" aria-label={t.exitFullScreen} onClick={(event) => event.currentTarget.closest('dialog')?.close()}
+          className="absolute top-3 right-3 grid size-11 place-items-center rounded-full bg-black/70"><Minimize2 className="size-5" aria-hidden /></button>
+      </dialog>
+    </div>
+  );
+}
+
 function Stage({ t, hands }: { t: T; hands: Set<string> }) {
   const phone = usePhone();
   const { room, layout, pinned, meeting, participants, tiles, hideNoVideo } = useMeet();
   const chat = useChat();
+  const [pinnedShare, setPinnedShare] = useState<string | null>(null);
   useMeet((s) => s.version);
   if (!room) return null;
   const everyone: Participant[] = [room.localParticipant, ...room.remoteParticipants.values()];
   const name = (p: Participant) => (p.isLocal ? t.you : p.name || nameOf(chat, p.identity));
   const avatar = (p: Participant) => chat.profiles[p.identity]?.avatarUrl;
-  const presenter = everyone.find((p) => p.isScreenShareEnabled);
+  const shares = everyone.filter((p) => {
+    const publication = p.getTrackPublication(Track.Source.ScreenShare);
+    return !!publication && !publication.isMuted;
+  });
+  const presenter = shares.find((p) => p.identity === pinnedShare) ?? shares[0];
+  const shareTile = (p: Participant, className: string) => (
+    <ShareTile key={p.identity} presenter={p} name={name(p)} t={t} pinned={p.identity === pinnedShare}
+      togglePin={() => setPinnedShare((id) => id === p.identity ? null : p.identity)} className={className} />
+  );
+  const otherShares = shares.filter((p) => p !== presenter);
   // "Hide tiles without video" keeps your own tile and anyone pinned.
   const shown = (people: Participant[]) => (hideNoVideo ? people.filter((p) => p.isLocal || p.isCameraEnabled || p.identity === pinned) : people);
   const speaker = [...room.activeSpeakers].find((p) => !p.isLocal) ?? everyone[1] ?? everyone[0]!;
@@ -693,7 +754,8 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
     ];
   };
   const tile = (p: Participant, extra?: string, compact?: boolean) => (
-    <VideoTile key={p.identity} participant={p} name={name(p)} avatarName={p.name || nameOf(chat, p.identity)} avatarUrl={avatar(p)} mirror={p.isLocal} hand={hands.has(p.identity)} pinned={pinned === p.identity} menu={menuFor(p)} menuLabel={t.more} className={extra} compact={compact} />
+    <VideoTile key={p.identity} participant={p} name={name(p)} avatarName={p.name || nameOf(chat, p.identity)} avatarUrl={avatar(p)} mirror={p.isLocal} hand={hands.has(p.identity)} pinned={pinned === p.identity} menu={menuFor(p)} menuLabel={t.more}
+      className={extra} compact={compact} onDoubleTap={(element) => void fullScreen(element)} />
   );
 
   if (everyone.length === 1 && !presenter)
@@ -708,18 +770,12 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
   if (presenter && phone) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
-        <button
-          type="button"
-          aria-label={t.fullScreen}
-          title={t.fullScreen}
-          onClick={(event) => void fullScreen(event.currentTarget)}
-          className="relative aspect-video max-h-[55%] w-full shrink-0 overflow-hidden rounded-2xl bg-black"
-        >
-          <VideoTile participant={presenter} name={`${name(presenter)} · ${t.presenting}`} source={Track.Source.ScreenShare} fit="contain" className="size-full" />
-          <span className="absolute top-2 right-2 inline-flex size-8 items-center justify-center rounded-full bg-black/55">
-            <Maximize2 className="size-4" aria-hidden />
-          </span>
-        </button>
+        {shareTile(presenter, 'aspect-video max-h-[55%] w-full shrink-0')}
+        {otherShares.length > 0 && (
+          <div className="flex shrink-0 gap-2 overflow-x-auto pb-1">
+            {otherShares.map((p) => shareTile(p, 'aspect-video w-36 shrink-0'))}
+          </div>
+        )}
         <Gallery people={shown(everyone).slice(0, tiles)} render={(p, compact) => tile(p, 'shrink-0', compact)} />
       </div>
     );
@@ -727,7 +783,7 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
 
   if (presenter || (focus && layout !== 'tiled')) {
     const main = presenter ? (
-      <VideoTile participant={presenter} name={`${name(presenter)} · ${t.presenting}`} source={Track.Source.ScreenShare} fit="contain" className="min-h-0 flex-1" />
+      shareTile(presenter, 'min-h-0 min-w-0 flex-1')
     ) : (
       tile(focus!, 'min-h-0 flex-1')
     );
@@ -742,9 +798,10 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
             {tile(self, 'size-full', true)}
           </div>
         )}
-        {layout !== 'spotlight' && (
-          <div className="scrollbar-thin hidden w-64 flex-col gap-3 overflow-y-auto md:flex">
-            {shown(rest).slice(0, Math.min(tiles, 12)).map((p) => tile(p, 'aspect-video shrink-0', true))}
+        {(otherShares.length > 0 || layout !== 'spotlight') && (
+          <div className="scrollbar-thin hidden w-44 shrink-0 flex-col gap-3 overflow-y-auto sm:flex lg:w-64">
+            {otherShares.map((p) => shareTile(p, 'aspect-video shrink-0'))}
+            {layout !== 'spotlight' && shown(rest).slice(0, Math.min(tiles, 12)).map((p) => tile(p, 'aspect-video shrink-0', true))}
           </div>
         )}
       </div>

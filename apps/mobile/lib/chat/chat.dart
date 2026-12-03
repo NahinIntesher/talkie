@@ -362,10 +362,10 @@ class Chat extends ChangeNotifier {
     }
   }
 
-  Future<void> open(String? conversationId) async {
+  Future<void> open(String? conversationId, {bool floating = false}) async {
     activeId = conversationId;
     if (conversationId == null) return;
-    hideChatHead(conversationId);
+    if (!floating) hideChatHead(conversationId);
     final summary = reload(conversationId);
     final thread = threads[conversationId];
     if (thread?.loaded != true && conversations.containsKey(conversationId) && await _showCachedThread(conversationId)) {

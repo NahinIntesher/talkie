@@ -3,13 +3,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
-import { ArrowLeft, Camera, ChevronRight, Globe, Laptop, Loader2, LogOut, Monitor, Moon, Palette, Shield, Smartphone, Sun, Trash2, User } from 'lucide-react';
+import { ArrowLeft, Camera, ChevronRight, CircleDashed, Clock, Globe, Info, Laptop, Loader2, LogOut, Monitor, Moon, Palette, Shield, Smartphone, Sun, Trash2, User, Users, Wifi } from 'lucide-react';
 import { uploadPhoto } from '@/lib/chat/media';
 import { historyApprovalCode, historyTransferCode, transferHistory, recoverHistory, pinStatus, restoreWithPin, setupPin, unlockPin, RecoveryKeyNeeded, type PinStatus } from '@/lib/chat/history';
 import { ready, newRecoveryCode } from '@talkie/e2ee';
 import { refreshRestoredHistory } from '@/lib/chat/engine';
 import { about as aboutRule, displayName as displayNameRule, type DeviceInfo, type PrivacyAudience, type PrivacyKey } from '@talkie/contracts';
 import { Avatar, Button, Segmented, Switch, TextField } from '@/components/ui/primitives';
+import { Dialog } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
 import { api, ApiError } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
@@ -206,7 +207,7 @@ function ProfileSection() {
 }
 
 function PrivacySection() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const toast = useToast();
   const [privacy, setPrivacy] = useState<Record<PrivacyKey, PrivacyAudience> | null>(null);
   const [readReceipts, setReadReceipts] = useState(true);
@@ -230,13 +231,13 @@ function PrivacySection() {
     }
   };
 
-  const rows: Array<{ key: PrivacyKey; label: string }> = [
-    { key: 'last_seen', label: t.settings.lastSeen },
-    { key: 'online', label: t.settings.online },
-    { key: 'profile_photo', label: t.settings.profilePhoto },
-    { key: 'about', label: t.settings.aboutPrivacy },
-    { key: 'status', label: t.settings.statusPrivacy },
-    { key: 'groups_add', label: t.settings.groupsAdd },
+  const rows: Array<{ key: PrivacyKey; label: string; icon: typeof Clock }> = [
+    { key: 'last_seen', label: t.settings.lastSeen, icon: Clock },
+    { key: 'online', label: t.settings.online, icon: Wifi },
+    { key: 'profile_photo', label: t.settings.profilePhoto, icon: Camera },
+    { key: 'about', label: t.settings.aboutPrivacy, icon: Info },
+    { key: 'status', label: t.settings.statusPrivacy, icon: CircleDashed },
+    { key: 'groups_add', label: t.settings.groupsAdd, icon: Users },
   ];
   const audiences: Array<{ value: PrivacyAudience; label: string }> = [
     { value: 'everyone', label: t.settings.everyone },
@@ -247,11 +248,14 @@ function PrivacySection() {
   if (!privacy) return <Skeleton rows={6} />;
   return (
     <div className="space-y-6">
-      <Panel title={t.settings.privacy}>
+      <Panel title={t.settings.privacy} description={locale === 'bn' ? 'আপনার প্রোফাইল, উপস্থিতি ও স্ট্যাটাস কারা দেখতে পাবেন তা বেছে নিন।' : 'Choose who can see your profile, activity, and status.'}>
         <ul className="divide-y divide-border">
           {rows.map((row) => (
             <li key={row.key} className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
-              <span className="font-semibold">{row.label}</span>
+              <span className="flex min-w-0 items-center gap-3 font-semibold">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand"><row.icon className="size-4" aria-hidden /></span>
+                {row.label}
+              </span>
               <Segmented
                 label={row.label}
                 value={privacy[row.key]}
@@ -288,6 +292,10 @@ function DevicesSection() {
   const { signOut } = useSession();
   const toast = useToast();
   const [devices, setDevices] = useState<DeviceInfo[] | null>(null);
+  const [confirming, setConfirming] = useState<DeviceInfo | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [missingBackup, setMissingBackup] = useState(false);
+  const [removing, setRemoving] = useState(false);
 
   const load = () => api<{ devices: DeviceInfo[] }>('/auth/devices').then((data) => setDevices(data.devices)).catch(() => toast(t.errors.generic, 'error'));
   useEffect(() => {
@@ -295,16 +303,25 @@ function DevicesSection() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const remove = async (device: DeviceInfo) => {
+  const openConfirmation = async (device: DeviceInfo) => {
+    setChecking(true);
+    setConfirming(device);
     const backup = await api<{ complete: boolean }>('/chat/history/backup').catch(() => null);
-    const warning = backup?.complete ? '' : locale === 'bn' ? '\n\nপুরোনো চ্যাটের ব্যাকআপ অসম্পূর্ণ হতে পারে।' : '\n\nSome chats may still need this device. Check your backup first.';
-    if (!window.confirm((locale === 'bn' ? `${device.name} থেকে সাইন আউট করবেন?` : `Sign out ${device.name}?`) + warning)) return;
-    if (device.current) return void signOut();
+    setMissingBackup(!backup?.complete);
+    setChecking(false);
+  };
+
+  const remove = async (device: DeviceInfo) => {
+    setRemoving(true);
     try {
+      if (device.current) { await signOut(); return; }
       await api(`/auth/devices/${device.id}`, { method: 'DELETE' });
       setDevices((list) => list?.filter((d) => d.id !== device.id) ?? null);
+      setConfirming(null);
     } catch {
       toast(t.errors.generic, 'error');
+    } finally {
+      setRemoving(false);
     }
   };
 
@@ -317,25 +334,32 @@ function DevicesSection() {
         {devices.map((device) => {
           const Icon = device.platform === 'web' || device.platform === 'desktop' ? Monitor : Smartphone;
           return (
-            <li key={device.id} className="flex items-center gap-4 rounded-2xl border border-border p-4">
+            <li key={device.id} className={clsx('grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-2xl border p-3.5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:p-4', device.current ? 'border-brand/30 bg-brand-soft/30' : 'border-border bg-surface-2/50')}>
               <span className={clsx('inline-flex size-12 items-center justify-center rounded-2xl', device.current ? 'bg-brand-soft text-brand' : 'bg-surface-2 text-muted')}>
                 <Icon className="size-6" aria-hidden />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold">
-                  {device.name}
-                  {device.current && <span className="ml-2 rounded-full bg-success-soft px-2 py-0.5 text-xs font-bold text-success">{t.settings.thisDevice}</span>}
-                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="min-w-0 truncate font-semibold">{device.name}</p>
+                  {device.current && <span className="rounded-full bg-success-soft px-2 py-0.5 text-xs font-bold text-success">{t.settings.thisDevice}</span>}
+                </div>
                 <p className="text-sm text-subtle">{device.platform === 'web' ? 'Web' : device.platform === 'android' ? 'Android' : device.platform === 'ios' ? 'iOS' : 'Desktop'} · {t.settings.lastActive} {when(device.lastActiveAt)}</p>
                 <p className="text-sm text-subtle">{locale === 'bn' ? 'সংযুক্ত' : 'Linked'} {when(device.createdAt)}</p>
               </div>
-              <Button size="sm" variant="ghost" onClick={() => void remove(device)} leading={device.current ? <LogOut className="size-4" aria-hidden /> : <Trash2 className="size-4" aria-hidden />} className="hover:!bg-danger-soft hover:!text-danger">
+              <Button size="sm" variant="ghost" disabled={checking || removing} onClick={() => void openConfirmation(device)} leading={device.current ? <LogOut className="size-4" aria-hidden /> : <Trash2 className="size-4" aria-hidden />} className="col-start-2 justify-self-start hover:!bg-danger-soft hover:!text-danger sm:col-start-3">
                 {t.settings.signOutDevice}
               </Button>
             </li>
           );
         })}
       </ul>
+      <Dialog open={!!confirming} onClose={() => { if (!removing) setConfirming(null); }} title={t.settings.signOutDevice}>
+        <div className="space-y-4 px-5 pb-5">
+          <p className="break-words font-semibold">{confirming?.name}</p>
+          {!checking && missingBackup && <p className="rounded-xl bg-surface-2 p-3 text-sm text-muted">{locale === 'bn' ? 'পুরোনো চ্যাটের ব্যাকআপ অসম্পূর্ণ হতে পারে।' : 'Some chats may still need this device. Check your backup first.'}</p>}
+          <Button block variant="danger" loading={checking || removing} onClick={() => { if (confirming && !checking && !removing) void remove(confirming); }}>{t.settings.signOutDevice}</Button>
+        </div>
+      </Dialog>
     </Panel>
   );
 }
