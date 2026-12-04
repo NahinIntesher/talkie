@@ -7,7 +7,7 @@
 // created once in secrets/hosted/ and reused, so a new upload does not sign everyone out.
 import { build } from 'esbuild';
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -23,6 +23,14 @@ const run = (command, commandArgs, cwd = root) => {
 
 const codeOnly = args.has('--code-only');
 if (!codeOnly && !existsSync(join(root, '.env.hosted'))) throw new Error('.env.hosted is missing (or build with --code-only)');
+
+const publicDir = join(root, 'apps', 'web', 'public');
+const release = JSON.parse(readFileSync(join(publicDir, 'android-release.json'), 'utf8'));
+const apk = readFileSync(join(publicDir, 'Talkie.apk'));
+const apkHash = createHash('sha256').update(apk).digest('hex');
+if (!Number.isSafeInteger(release.version) || release.version <= 0 || release.sizeBytes !== apk.length || release.sha256 !== apkHash) {
+  throw new Error('Android release metadata must match Talkie.apk. Run scripts/stage-android-release.ps1 with the signed APK.');
+}
 
 step('Bundling services');
 run('node', ['scripts/build-services.mjs']);
@@ -98,7 +106,7 @@ for (const name of services) {
 }
 cpSync(standalone, join(out, 'web'), { recursive: true });
 cpSync(join(root, 'apps', 'web', '.next', 'static'), join(out, 'web', 'apps', 'web', '.next', 'static'), { recursive: true });
-cpSync(join(root, 'apps', 'web', 'public'), join(out, 'web', 'apps', 'web', 'public'), { recursive: true });
+cpSync(publicDir, join(out, 'web', 'apps', 'web', 'public'), { recursive: true });
 // The standalone build carries a copy of the local .env; the real settings live in the upload's own .env.
 rmSync(join(out, 'web', '.env'), { force: true });
 rmSync(join(out, 'web', 'apps', 'web', '.env'), { force: true });

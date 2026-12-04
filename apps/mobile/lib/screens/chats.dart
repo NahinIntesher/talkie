@@ -14,6 +14,7 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import '../status/status.dart';
 import '../status/status_screen.dart';
+import 'app_update.dart';
 import 'camera_share.dart';
 import 'info.dart';
 import 'new_chat.dart';
@@ -353,6 +354,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         color: p.brand,
         onRefresh: chat.loadConversations,
         child: CustomScrollView(slivers: [
+          if (!widget.archived && !selecting) const SliverToBoxAdapter(child: AppUpdateBanner()),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),

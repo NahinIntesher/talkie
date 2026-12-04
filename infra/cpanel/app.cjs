@@ -20,6 +20,16 @@ const { pathToFileURL } = require('node:url');
 const ROOT = __dirname;
 const revisionFile = path.join(ROOT, 'revision.txt');
 const revision = fs.existsSync(revisionFile) ? fs.readFileSync(revisionFile, 'utf8').trim() : null;
+const androidVersion = (() => {
+  const publicDir = path.join(ROOT, 'web', 'apps', 'web', 'public');
+  try {
+    if (!fs.statSync(path.join(publicDir, 'Talkie.apk')).isFile()) return null;
+    const { version } = JSON.parse(fs.readFileSync(path.join(publicDir, 'android-release.json'), 'utf8'));
+    return Number.isSafeInteger(version) && version > 0 ? version : null;
+  } catch {
+    return null;
+  }
+})();
 const started = Date.now();
 // Everything is also written to talkie.log in the app folder: LiteSpeed keeps only errors (stderr.log).
 const LOG_FILE = path.join(__dirname, 'talkie.log');
@@ -162,6 +172,7 @@ async function health(res) {
   ]);
   const body = {
     gateway: 'up',
+    version: androidVersion,
     revision,
     host: typeof PhusionPassenger !== 'undefined' ? 'passenger' : 'litespeed-or-node',
     uptimeSeconds: Math.round(process.uptime()),
@@ -176,7 +187,14 @@ async function health(res) {
 }
 
 const gateway = http.createServer((req, res) => {
-  if ((req.url || '').split('?')[0] === '/api/health') return void health(res);
+  const [pathname, query] = (req.url || '').split('?', 2);
+  if (pathname === '/api/health') {
+    if (new URLSearchParams(query).get('version') === '1') {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      return res.end(JSON.stringify({ version: androidVersion }));
+    }
+    return void health(res);
+  }
   const target = route(req.url || '/');
   if (!target) return notFound(res);
   const deadline = Date.now() + 8_000;

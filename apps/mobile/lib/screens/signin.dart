@@ -14,6 +14,7 @@ import '../core/prefs.dart';
 import '../core/session.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'app_update.dart';
 
 enum _Step { email, code, profile }
 
@@ -279,6 +280,7 @@ class _SignInScreenState extends State<SignInScreen> {
                 ),
               ]),
             ),
+            const AppUpdateBanner(),
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
