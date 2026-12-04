@@ -9,6 +9,7 @@ import 'meet/meet_screen.dart';
 import 'chat/chat.dart';
 import 'status/status.dart';
 import 'core/crypto.dart';
+import 'core/app_updates.dart';
 import 'core/prefs.dart';
 import 'core/push.dart';
 import 'core/session.dart';
@@ -36,6 +37,7 @@ Future<void> main() async {
     providers: [
       ChangeNotifierProvider.value(value: prefs),
       ChangeNotifierProvider.value(value: session),
+      ChangeNotifierProvider(lazy: false, create: (_) => AppUpdates()..start()),
     ],
     child: const TalkieApp(),
   ));

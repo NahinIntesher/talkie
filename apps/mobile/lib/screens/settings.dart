@@ -22,6 +22,7 @@ import '../ui/widgets.dart';
 import '../call/call_permissions.dart';
 import 'backup_pin.dart';
 import 'bubble_settings.dart';
+import 'app_update.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -115,6 +116,7 @@ class SettingsScreen extends StatelessWidget {
             }
           }),
           const BubbleSettingsRow(),
+          const AppUpdateSettingsRow(),
         ]),
         _Section(children: [
           _Row(

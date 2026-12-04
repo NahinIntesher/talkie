@@ -158,6 +158,8 @@ Backups:
    ./scripts/flutter.ps1 build apk --release --split-per-abi   # direct-download APKs
    ```
 
+For direct downloads, pass a higher `--build-number` than the last release. Stage the signed APK with `./scripts/stage-android-release.ps1 -Apk <path-to-apk>` and commit the updated APK and release metadata together. On cPanel, `/api/health` advertises the packaged APK's Android version code as `version`. The app reads the same value from `/api/health?version=1` without running the service probes.
+
 Without `key.properties`, release builds are signed with the debug key. That is fine for testing, but the Play Store will not accept them.
 
 ## 8. cPanel (Setup Node.js App)
