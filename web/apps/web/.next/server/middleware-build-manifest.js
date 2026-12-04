@@ -7,9 +7,9 @@ globalThis.__BUILD_MANIFEST = {
     "static/chunks/0cz1d0mv5g_q7.js"
   ],
   "lowPriorityFiles": [
-    "static/VgdlUbKTHjbDDU1kiOCod/_buildManifest.js",
-    "static/VgdlUbKTHjbDDU1kiOCod/_ssgManifest.js",
-    "static/VgdlUbKTHjbDDU1kiOCod/_clientMiddlewareManifest.js"
+    "static/DX2V9Xg9HLd_nedHtDxWi/_buildManifest.js",
+    "static/DX2V9Xg9HLd_nedHtDxWi/_ssgManifest.js",
+    "static/DX2V9Xg9HLd_nedHtDxWi/_clientMiddlewareManifest.js"
   ],
   "rootMainFiles": [
     "static/chunks/3y705tc4v-41-.js",
@@ -186,6 +186,17 @@ globalThis.__BUILD_MANIFEST = {
       ]
     },
     "/signin/page": {
+      "otherChunks": [
+        "static/chunks/3y705tc4v-41-.js",
+        "static/chunks/2rv5jvl35qh22.js",
+        "static/chunks/39_j1bdzreq0m.js",
+        "static/chunks/2_ngxqpyd-b2-.js"
+      ],
+      "runtimeModuleIds": [
+        94553
+      ]
+    },
+    "/update/page": {
       "otherChunks": [
         "static/chunks/3y705tc4v-41-.js",
         "static/chunks/2rv5jvl35qh22.js",

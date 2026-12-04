@@ -1,6 +1,7 @@
 {
   "/_global-error/page": "/_global-error",
   "/_not-found/page": "/_not-found",
+  "/api/health/route": "/api/health",
   "/app/admin/audit/page": "/app/admin/audit",
   "/app/admin/page": "/app/admin",
   "/app/admin/reports/page": "/app/admin/reports",
@@ -15,5 +16,6 @@
   "/manifest.webmanifest/route": "/manifest.webmanifest",
   "/meet/[code]/page": "/meet/[code]",
   "/page": "/",
-  "/signin/page": "/signin"
+  "/signin/page": "/signin",
+  "/update/page": "/update"
 }

@@ -82,6 +82,12 @@
       "namedRegex": "^/_not\\-found(?:/)?$"
     },
     {
+      "page": "/api/health",
+      "regex": "^/api/health(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/health(?:/)?$"
+    },
+    {
       "page": "/app",
       "regex": "^/app(?:/)?$",
       "routeKeys": {},
@@ -146,6 +152,12 @@
       "regex": "^/signin(?:/)?$",
       "routeKeys": {},
       "namedRegex": "^/signin(?:/)?$"
+    },
+    {
+      "page": "/update",
+      "regex": "^/update(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/update(?:/)?$"
     }
   ],
   "dataRoutes": [],
