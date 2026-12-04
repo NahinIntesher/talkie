@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../core/api.dart';
-import '../core/chat_bubbles.dart';
 import '../core/crypto.dart';
 import '../core/realtime.dart';
 import '../core/session.dart';
@@ -280,9 +279,18 @@ class Chat extends ChangeNotifier {
 
   String nameOf(String userId, {String you = 'You'}) => userId == me ? you : (profiles[userId]?.name ?? '…');
 
-  String titleOf(Conversation c, {String fallback = '…'}) => c.isGroup ? (c.group?['name'] as String? ?? fallback) : (profiles[c.peerId]?.name ?? fallback);
+  bool isSelfChat(Conversation c) => !c.isGroup && c.peerId != null && c.peerId == me;
 
-  String? avatarOf(Conversation c) => c.isGroup ? (c.group?['avatarUrl'] as String?) : profiles[c.peerId]?.avatarUrl;
+  String titleOf(Conversation c, {String fallback = '…', String selfTitle = 'Message yourself'}) {
+    if (isSelfChat(c)) return selfTitle;
+    return c.isGroup ? (c.group?['name'] as String? ?? fallback) : (profiles[c.peerId]?.name ?? fallback);
+  }
+
+  String? avatarOf(Conversation c) {
+    if (isSelfChat(c)) return session.user?['avatarUrl'] as String?;
+    if (c.isGroup) return c.group?['avatarUrl'] as String?;
+    return profiles[c.peerId]?.avatarUrl;
+  }
 
   // ───────── Conversations ─────────
 
@@ -366,7 +374,6 @@ class Chat extends ChangeNotifier {
   Future<void> open(String? conversationId, {bool floating = false}) async {
     activeId = conversationId;
     if (conversationId == null) return;
-    if (!floating) hideChatHead(conversationId);
     final summary = reload(conversationId);
     final thread = threads[conversationId];
     if (thread?.loaded != true && conversations.containsKey(conversationId) && await _showCachedThread(conversationId)) {

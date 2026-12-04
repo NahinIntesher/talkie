@@ -10,6 +10,7 @@ import '../core/config.dart';
 import '../core/prefs.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
+import '../ui/chat_theme.dart';
 import '../ui/widgets.dart';
 import 'attachments.dart';
 import 'chats.dart';
@@ -35,6 +36,7 @@ class _MessageBubbleState extends State<MessageBubble> {
     final chat = context.watch<Chat>();
     final prefs = context.read<Prefs>();
     final p = context.palette;
+    final colors = ChatThemeScope.of(context);
     final m = widget.message;
     final t = prefs.t;
     final mine = m.senderId == chat.me;
@@ -46,8 +48,8 @@ class _MessageBubbleState extends State<MessageBubble> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final frame = dark ? p.surface2 : p.surface;
     final gold = mine && !framed;
-    final fg = gold ? p.bubbleOutText : p.text;
-    final meta = gold ? p.bubbleOutText.withValues(alpha: 0.75) : p.subtle;
+    final fg = gold ? colors.ink : p.text;
+    final meta = gold ? colors.ink.withValues(alpha: 0.75) : p.subtle;
     const r = Radius.circular(22);
     const tight = Radius.circular(12);
     final radius = BorderRadius.only(
@@ -99,7 +101,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       padding: media && (m.text ?? '').isEmpty ? const EdgeInsets.all(4) : EdgeInsets.fromLTRB(media ? 4 : 13, media ? 4 : 8, media ? 4 : 13, 7),
       decoration: BoxDecoration(
         color: gold ? null : (framed ? frame : p.surface),
-        gradient: gold ? LinearGradient(colors: [p.bubbleOut, Color.lerp(p.bubbleOut, Colors.black, 0.06)!], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
+        gradient: gold ? LinearGradient(colors: [colors.bubble, Color.lerp(colors.bubble, Colors.black, 0.06)!], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
         borderRadius: radius,
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.25 : 0.06), blurRadius: 6, offset: const Offset(0, 2))],
       ),
@@ -118,7 +120,7 @@ class _MessageBubbleState extends State<MessageBubble> {
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen(historyFirst: true))),
             child: Text(t('চ্যাট ইতিহাস ফিরিয়ে আনুন', 'Restore chat history')),
           ),
-        if (progress != null) Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: gold ? p.bubbleOutText : p.brand, backgroundColor: (gold ? p.bubbleOutText : p.text).withValues(alpha: 0.16))),
+        if (progress != null) Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: gold ? colors.ink : p.brand, backgroundColor: (gold ? colors.ink : p.text).withValues(alpha: 0.16))),
         Padding(padding: media ? const EdgeInsets.fromLTRB(6, 4, 6, 3) : const EdgeInsets.only(top: 2), child: Align(alignment: Alignment.centerRight, widthFactor: 1, child: time)),
       ]),
     );
@@ -184,6 +186,7 @@ class _CallHistoryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final colors = ChatThemeScope.of(context);
     final prefs = context.watch<Prefs>();
     final t = prefs.t;
     final call = message.systemEvent?['call'] as Json?;
@@ -199,15 +202,15 @@ class _CallHistoryCard extends StatelessWidget {
             ? (video ? t('ভিডিও কল · ধরা হয়নি', 'Video call · No answer') : t('ভয়েস কল · ধরা হয়নি', 'Voice call · No answer'))
             : (video ? t('মিসড ভিডিও কল', 'Missed video call') : t('মিসড ভয়েস কল', 'Missed voice call')))
         : (video ? t('ভিডিও কল', 'Video call') : t('ভয়েস কল', 'Voice call'));
-    final fg = mine ? p.bubbleOutText : p.text;
-    final meta = mine ? p.bubbleOutText.withValues(alpha: 0.75) : p.subtle;
-    final accent = missed ? p.danger : (mine ? p.bubbleOutText : p.brand);
+    final fg = mine ? colors.ink : p.text;
+    final meta = mine ? colors.ink.withValues(alpha: 0.75) : p.subtle;
+    final accent = missed ? p.danger : (mine ? colors.ink : p.brand);
     return Material(
       color: Colors.transparent,
       child: Ink(
         decoration: BoxDecoration(
           color: mine ? null : p.surface,
-          gradient: mine ? LinearGradient(colors: [p.bubbleOut, Color.lerp(p.bubbleOut, Colors.black, 0.06)!], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
+          gradient: mine ? LinearGradient(colors: [colors.bubble, Color.lerp(colors.bubble, Colors.black, 0.06)!], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
           borderRadius: BorderRadius.circular(22),
           boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 6, offset: const Offset(0, 2))],
         ),
@@ -254,19 +257,20 @@ class _ReplyQuote extends StatelessWidget {
     final chat = context.watch<Chat>();
     final prefs = context.read<Prefs>();
     final p = context.palette;
+    final colors = ChatThemeScope.of(context);
     final quoted = chat.findMessage(conversationId, messageId);
     if (quoted == null) chat.requestMessage(messageId);
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
       decoration: BoxDecoration(
-        color: mine ? p.bubbleOutText.withValues(alpha: 0.16) : p.brandSoft,
+        color: mine ? colors.ink.withValues(alpha: 0.16) : p.brandSoft,
         borderRadius: BorderRadius.circular(12),
-        border: Border(left: BorderSide(color: mine ? p.bubbleOutText : p.brand, width: 3)),
+        border: Border(left: BorderSide(color: mine ? colors.ink : p.brand, width: 3)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(quoted == null ? '…' : chat.nameOf(quoted.senderId, you: prefs.t('আপনি', 'You')), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: mine ? p.bubbleOutText : p.brand)),
-        Text(preview(quoted, chat, prefs), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: mine ? p.bubbleOutText.withValues(alpha: 0.7) : p.muted)),
+        Text(quoted == null ? '…' : chat.nameOf(quoted.senderId, you: prefs.t('আপনি', 'You')), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: mine ? colors.ink : p.brand)),
+        Text(preview(quoted, chat, prefs), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: mine ? colors.ink.withValues(alpha: 0.7) : p.muted)),
       ]),
     );
   }

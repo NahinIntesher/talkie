@@ -10,6 +10,7 @@ import { Dialog } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
 import { api, ApiError } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
+import { useSession } from '@/lib/session';
 import { useChat, type Profile } from '@/lib/chat/store';
 import { chatStrings } from '@/lib/chat/strings';
 import * as engine from '@/lib/chat/engine';
@@ -32,6 +33,7 @@ export function NewChatDialog({
   onOpened: (conversationId: string) => void;
 }) {
   const { locale } = useI18n();
+  const { user: me } = useSession();
   const s = chatStrings(locale);
   const toast = useToast();
   const [mode, setMode] = useState<Mode>(addTo ? 'group-members' : 'pick');
@@ -82,17 +84,17 @@ export function NewChatDialog({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase().replace(/^@/, '');
-    const list = (contacts ?? []).filter((c) => !addTo?.existing.includes(c.id));
+    const list = (contacts ?? []).filter((c) => c.id !== me?.id && !addTo?.existing.includes(c.id));
     return q ? list.filter((c) => `${c.displayName} ${c.nickname ?? ''} ${c.username}`.toLowerCase().includes(q)) : list;
-  }, [contacts, query, addTo]);
+  }, [contacts, query, addTo, me?.id]);
 
   const people = found && !filtered.some((c) => c.id === found.id) && !addTo?.existing.includes(found.id) ? [found, ...filtered] : filtered;
 
-  const openDirect = async (person: Profile) => {
+  const openDirect = async (userId: string, person?: Profile) => {
     setBusy(true);
     try {
-      useChat.setState((state) => ({ profiles: { ...state.profiles, [person.id]: person } }));
-      const id = await engine.startDirect(person.id);
+      if (person) useChat.setState((state) => ({ profiles: { ...state.profiles, [userId]: person } }));
+      const id = await engine.startDirect(userId);
       onOpened(id);
       onClose();
     } catch (error) {
@@ -126,6 +128,8 @@ export function NewChatDialog({
   };
 
   const title = addTo ? s.addParticipants : mode === 'pick' ? s.newChat : mode === 'group-members' ? s.addMembers : s.newGroup;
+  const search = query.trim().replace(/^@/, '').toLowerCase();
+  const showSelf = mode === 'pick' && !addTo && me && (!search || `${me.displayName} ${me.username} ${s.selfChat}`.toLowerCase().includes(search));
 
   return (
     <Dialog open={open} onClose={onClose} title={title}>
@@ -152,6 +156,10 @@ export function NewChatDialog({
             </div>
 
             <div className="scrollbar-thin min-h-48 flex-1 overflow-y-auto px-3 pb-3">
+              {showSelf && <button type="button" disabled={busy} onClick={() => void openDirect(me.id)} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-surface-2 disabled:opacity-60">
+                <Avatar name={me.displayName} src={me.avatarUrl} size={44} />
+                <span className="min-w-0"><span className="block truncate font-semibold">{s.selfChat}</span><span className="block text-sm text-muted">{s.selfChatHint}</span></span>
+              </button>}
               {mode === 'pick' && !query && (
                 <button onClick={() => setMode('group-members')} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-surface-2">
                   <span className="bg-brand-gradient inline-flex size-11 items-center justify-center rounded-full text-on-brand">
@@ -167,7 +175,7 @@ export function NewChatDialog({
                   <button
                     key={person.id}
                     disabled={busy}
-                    onClick={() => (mode === 'pick' ? void openDirect(person) : toggle(person))}
+                    onClick={() => (mode === 'pick' ? void openDirect(person.id, person) : toggle(person))}
                     className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-surface-2"
                   >
                     <span className="relative">
@@ -186,7 +194,7 @@ export function NewChatDialog({
                   </button>
                 );
               })}
-              {contacts !== null && !people.length && (
+              {contacts !== null && !people.length && !showSelf && (
                 <div className="flex flex-col items-center px-6 py-10 text-center text-sm text-muted">
                   <AtSign className="mb-3 size-8 text-subtle" aria-hidden />
                   {query ? (locale === 'bn' ? 'পুরো ইউজারনেম লিখে খুঁজুন।' : 'Type someone’s full username to find them.') : s.noContacts}

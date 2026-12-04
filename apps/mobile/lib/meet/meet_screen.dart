@@ -1023,7 +1023,7 @@ class _LobbyState extends State<_Lobby> {
               child: Stack(fit: StackFit.expand, children: [
                 Container(color: const Color(0xFF1B2830)),
                 if (preview != null && m.camOn)
-                  VideoTrackRenderer(preview!, fit: VideoViewFit.cover, mirrorMode: VideoViewMirrorMode.mirror)
+                  VideoTrackRenderer(preview!, fit: VideoViewFit.contain, mirrorMode: VideoViewMirrorMode.mirror)
                 else
                   Center(child: Avatar(name: me, url: chat.session.user?['avatarUrl'] as String?, size: 96)),
                 Positioned(
@@ -1269,23 +1269,57 @@ class _InRoomState extends State<_InRoom> {
   Widget _grid(Meeting m, Chat chat, List<Participant> people, String Function(String, String) t, {EdgeInsets padding = const EdgeInsets.all(8)}) =>
       LayoutBuilder(builder: (context, box) {
         const gap = 8.0;
-        final width = box.maxWidth - padding.horizontal;
-        final height = box.maxHeight - padding.vertical;
+        final width = (box.maxWidth - padding.horizontal).clamp(0.0, double.infinity);
+        final height = (box.maxHeight - padding.vertical).clamp(0.0, double.infinity);
         final count = people.isEmpty ? 1 : people.length;
+        final cameraRatios = people.map((person) {
+          final camera = person.videoTrackPublications.where((pub) => pub.source == TrackSource.camera && !pub.muted).firstOrNull;
+          final dims = camera?.dimensions;
+          return dims != null && dims.width > 0 && dims.height > 0 ? dims.width / dims.height : null;
+        }).toList();
+        final minRatio = width < height || cameraRatios.any((ratio) => ratio != null && ratio < 1) ? 9 / 16 : 3 / 4;
         var best = (w: 0.0, h: 0.0);
+        var bestArea = 0.0;
         for (var columns = 1; columns <= count; columns++) {
           final rows = (count / columns).ceil();
           final cellW = (width - gap * (columns - 1)) / columns;
           final cellH = (height - gap * (rows - 1)) / rows;
           if (cellW <= 0 || cellH <= 0) continue;
-          final ratio = (cellW / cellH).clamp(3 / 4, 16 / 9);
+          final ratio = (cellW / cellH).clamp(minRatio, 16 / 9);
           final w = cellW < cellH * ratio ? cellW : cellH * ratio;
           final h = w / ratio;
-          if (w * h > best.w * best.h) best = (w: w, h: h);
+          final area = cameraRatios.fold(0.0, (sum, cameraRatio) {
+            if (cameraRatio == null) return sum + w * h;
+            final visibleWidth = w < h * cameraRatio ? w : h * cameraRatio;
+            return sum + visibleWidth * visibleWidth / cameraRatio;
+          });
+          if (area > bestArea) {
+            bestArea = area;
+            best = (w: w, h: h);
+          }
         }
         // Very many people: keep tiles usable and let the grid scroll.
-        final w = best.w < 120 ? (width < 120 ? width : 120.0) : best.w;
-        final h = best.w < 120 ? w * 4 / 3 : best.h;
+        final minimum = width < 400 ? 132.0 : 160.0;
+        final needsScroll = best.w < minimum || best.h < 92;
+        final columns = ((width + gap) / (minimum + gap)).floor().clamp(1, count);
+        final w = needsScroll ? (width - gap * (columns - 1)) / columns : best.w;
+        final h = needsScroll ? w / (minRatio < 3 / 4 ? 0.9 : 1.35) : best.h;
+        if (needsScroll && w > 0 && h > 0) {
+          return GridView.builder(
+            padding: padding,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              crossAxisSpacing: gap,
+              mainAxisSpacing: gap,
+              mainAxisExtent: h,
+            ),
+            itemCount: people.length,
+            itemBuilder: (_, index) {
+              final person = people[index];
+              return KeyedSubtree(key: ValueKey(person.identity), child: _tile(m, chat, person, t, compact: w < 220));
+            },
+          );
+        }
         return SingleChildScrollView(
           padding: padding,
           child: ConstrainedBox(
@@ -1295,7 +1329,7 @@ class _InRoomState extends State<_InRoom> {
                 spacing: gap,
                 runSpacing: gap,
                 alignment: WrapAlignment.center,
-                children: [for (final p in people) SizedBox(width: w, height: h, child: _tile(m, chat, p, t, compact: w < 220))],
+                children: [for (final p in people) SizedBox(key: ValueKey(p.identity), width: w, height: h, child: _tile(m, chat, p, t, compact: w < 220))],
               ),
             ),
           ),
@@ -1321,11 +1355,12 @@ class _InRoomState extends State<_InRoom> {
     );
   }
 
-  /// The shared screen on its own, turned sideways to fill the phone. Pinch to zoom; Back returns.
+  /// Screen shares open sideways. A camera keeps the phone's current orientation.
   Future<void> _fullScreen(BuildContext context, Meeting meeting, TrackPublication screen) async {
     final navigator = Navigator.of(context);
+    final camera = screen.source == TrackSource.camera;
     try {
-      await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      if (!camera) await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
       if (!context.mounted) return;
       await navigator.push(MaterialPageRoute<void>(
       fullscreenDialog: true,
@@ -1335,10 +1370,14 @@ class _InRoomState extends State<_InRoom> {
             if (page.mounted && ModalRoute.of(page)?.isCurrent == true) Navigator.pop(page);
           });
         }
+        final track = screen.track;
         return Scaffold(
         backgroundColor: Colors.black,
         body: Stack(children: [
-          Positioned.fill(child: SharedScreenView(publication: screen)),
+          Positioned.fill(child: camera && track is VideoTrack
+              ? VideoTrackRenderer(track, fit: VideoViewFit.contain,
+                  mirrorMode: track is LocalVideoTrack && meeting.frontCamera ? VideoViewMirrorMode.mirror : VideoViewMirrorMode.off)
+              : SharedScreenView(publication: screen)),
           Positioned(
             top: 12,
             right: 12,
@@ -1359,7 +1398,7 @@ class _InRoomState extends State<_InRoom> {
       }),
       ));
     } finally {
-      await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+      if (!camera) await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     }
   }
 
@@ -1447,10 +1486,12 @@ class _InRoomState extends State<_InRoom> {
     // Speaker for spotlight and sidebar: whoever is talking, else the first other person.
     final speaker = room.activeSpeakers.where((p) => p is! LocalParticipant).firstOrNull ?? remotes.firstOrNull ?? local;
     // "Hide tiles without video" keeps your own tile and anyone pinned.
-    final shown = [
+    final eligible = [
       for (final p in people)
         if (!m.hideNoVideo || p is LocalParticipant || p.identity == pinned || p.isCameraEnabled()) p,
-    ].take(m.tiles).toList();
+    ];
+    final shown = eligible.take(m.tiles).toList();
+    final overflow = eligible.length - shown.length;
 
     Widget stage;
     if (primaryShare != null) {
@@ -1569,6 +1610,12 @@ class _InRoomState extends State<_InRoom> {
             ]),
           ),
           Expanded(child: stage),
+          if (overflow > 0 && (m.layout == 'auto' || m.layout == 'tiled') && focus == null)
+            TextButton.icon(
+              onPressed: () => _people(context, m),
+              icon: const Icon(LucideIcons.users, size: 16, color: Colors.white70),
+              label: Text(t('আরও ${digits('$overflow', prefs)} জন', '$overflow more people'), style: const TextStyle(color: Colors.white)),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 14),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
@@ -1817,14 +1864,24 @@ class _InRoomState extends State<_InRoom> {
           ),
           const Divider(height: 1),
           ListTile(
-            leading: Icon(m.screenOn ? LucideIcons.monitorX : LucideIcons.monitorUp, color: m.screenOn ? context.palette.danger : null),
-            title: Text(m.screenOn ? t('স্ক্রিন দেখানো বন্ধ করুন', 'Stop sharing screen') : t('স্ক্রিন শেয়ার করুন', 'Share screen')),
-            onTap: () async {
+            leading: const Icon(LucideIcons.monitorUp),
+            title: Text(m.screenOn ? t('অন্য কিছু শেয়ার করুন', 'Present something else') : t('স্ক্রিন শেয়ার করুন', 'Share screen')),
+            enabled: !m.screenChanging,
+            onTap: m.screenChanging ? null : () {
               Navigator.pop(sheet);
-              final error = await m.toggleScreen();
-              if (error != null && context.mounted) showMessage(context, t('স্ক্রিন শেয়ার শুরু করা যায়নি', 'Couldn’t start screen sharing'), error: true);
+              _changePresentation(context, m, enable: true, replace: m.screenOn);
             },
           ),
+          if (m.screenOn)
+            ListTile(
+              leading: Icon(LucideIcons.monitorX, color: context.palette.danger),
+              title: Text(t('স্ক্রিন শেয়ার বন্ধ করুন', 'Stop sharing')),
+              enabled: !m.screenChanging,
+              onTap: m.screenChanging ? null : () {
+                Navigator.pop(sheet);
+                _changePresentation(context, m, enable: false);
+              },
+            ),
           ListTile(
             leading: const Icon(LucideIcons.layoutGrid),
             title: Text(t('লেআউট বদলান', 'Change layout')),
@@ -1933,6 +1990,26 @@ class _InRoomState extends State<_InRoom> {
         ),
       ),
     );
+  }
+
+  Future<void> _changePresentation(BuildContext context, Meeting m, {required bool enable, bool replace = false}) async {
+    final t = context.read<Prefs>().t;
+    if (m.screenOn && (!enable || replace)) {
+      final confirmed = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
+        title: Text(replace ? t('অন্য কিছু শেয়ার করুন', 'Present something else') : t('স্ক্রিন শেয়ার বন্ধ করবেন?', 'Stop sharing your screen?')),
+        content: replace ? Text(t('Android-এ নতুন স্ক্রিন বেছে নেওয়ার আগে বর্তমান শেয়ার বন্ধ হবে।', 'Android ends the current share before opening the picker.')) : null,
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(t('বাতিল', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(replace ? t('বেছে নিন', 'Choose what to share') : t('শেয়ার বন্ধ করুন', 'Stop sharing'))),
+        ],
+      ));
+      if (confirmed != true || !context.mounted) return;
+    }
+    final error = await m.changeScreenShare(enable: enable, replace: replace);
+    if (error != null && context.mounted) {
+      showMessage(context, enable ? t('স্ক্রিন শেয়ার শুরু করা যায়নি', 'Couldn’t start screen sharing')
+          : t('স্ক্রিন শেয়ার বন্ধ করা যায়নি', 'Couldn’t stop screen sharing'), error: true);
+    }
   }
 
   void _people(BuildContext context, Meeting m) {
@@ -2116,7 +2193,7 @@ class _Tile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Stack(fit: StackFit.expand, children: [
         if (track != null)
-          VideoTrackRenderer(track, fit: VideoViewFit.cover, mirrorMode: mirror ? VideoViewMirrorMode.mirror : VideoViewMirrorMode.off)
+          VideoTrackRenderer(track, fit: VideoViewFit.contain, mirrorMode: mirror ? VideoViewMirrorMode.mirror : VideoViewMirrorMode.off)
         else
           Center(child: Avatar(name: avatarName, url: avatarUrl, size: compact ? 48 : 76)),
         if (handRaised || pinned)

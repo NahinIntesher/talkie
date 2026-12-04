@@ -35,7 +35,7 @@ class _ConversationInfoScreenState extends State<ConversationInfoScreen> {
     chat.reload(widget.conversationId);
     _loadRequests();
     final peer = chat.conversations[widget.conversationId]?.peerId;
-    if (peer != null) chat.refreshProfile(peer).catchError((_) => chat.profiles[peer]!);
+    if (peer != null && peer != chat.me) chat.refreshProfile(peer).catchError((_) => chat.profiles[peer]!);
   }
 
   String Function(String, String) get t => context.read<Prefs>().t;
@@ -220,12 +220,13 @@ class _ConversationInfoScreenState extends State<ConversationInfoScreen> {
     final c = chat.conversations[widget.conversationId];
     if (c == null) return Scaffold(appBar: AppBar());
     final group = c.group;
-    final peer = c.peerId != null ? chat.profiles[c.peerId] : null;
+    final self = chat.isSelfChat(c);
+    final peer = c.peerId != null && !self ? chat.profiles[c.peerId] : null;
     final members = chat.members[c.id] ?? [];
     final myRole = members.where((m) => m.userId == chat.me).firstOrNull?.role ?? c.role;
     final isAdmin = myRole == 'admin' || myRole == 'owner';
     final canEdit = group != null && c.active && (group['editInfoPolicy'] != 'admins' || isAdmin);
-    final title = chat.titleOf(c, fallback: t('চ্যাট', 'Chat'));
+    final title = chat.titleOf(c, fallback: t('চ্যাট', 'Chat'), selfTitle: t('নিজেকে মেসেজ', 'Message yourself'));
     final about = (group?['description'] as String?)?.trim().isNotEmpty == true ? group!['description'] as String : peer?.about;
     final disappearing = c.disappearingSeconds ?? 0;
 

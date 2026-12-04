@@ -14,13 +14,12 @@ import 'thread.dart';
 
 /// Start a chat by username or from contacts, or pick people for a new group.
 class NewChatScreen extends StatefulWidget {
-  const NewChatScreen({super.key, this.group = false, this.initialQuery = '', this.addTo, this.existing = const [], this.returnConversation = false});
+  const NewChatScreen({super.key, this.group = false, this.initialQuery = '', this.addTo, this.existing = const []});
   final bool group;
   final String initialQuery;
   /// Picking people to add to this existing group (instead of creating one).
   final String? addTo;
   final List<String> existing;
-  final bool returnConversation;
   @override
   State<NewChatScreen> createState() => _NewChatScreenState();
 }
@@ -94,10 +93,6 @@ class _NewChatScreenState extends State<NewChatScreen> {
       chat.profiles[profile.id] ??= profile;
       final id = await chat.startDirect(profile.id);
       if (!mounted) return;
-      if (widget.returnConversation) {
-        navigator.pop(id);
-        return;
-      }
       navigator.pushReplacement(MaterialPageRoute(builder: (_) => ThreadScreen(conversationId: id)));
     } catch (err) {
       if (mounted) showMessage(context, '$err', error: true);
@@ -138,11 +133,15 @@ class _NewChatScreenState extends State<NewChatScreen> {
   Widget build(BuildContext context) {
     final t = context.watch<Prefs>().t;
     final p = context.palette;
+    final chat = context.read<Chat>();
     final query = search.text.trim().toLowerCase().replaceFirst(RegExp(r'^@'), '');
+    final own = chat.session.user == null ? null : Profile(chat.session.user!);
+    final selfTitle = t('নিজেকে মেসেজ', 'Message yourself');
+    final showSelf = !picking && own != null && (query.isEmpty || '${own.name} ${own.username} $selfTitle'.toLowerCase().contains(query));
     final people = [
       ?found,
       ...contacts.where((c) => c.id != found?.id && (query.isEmpty || c.name.toLowerCase().contains(query) || c.username.contains(query))),
-    ].where((person) => !widget.existing.contains(person.id)).toList();
+    ].where((person) => person.id != chat.me && !widget.existing.contains(person.id)).toList();
     final adding = widget.addTo != null;
     return Scaffold(
       appBar: AppBar(title: PageTitle(adding ? t('সদস্য যোগ করুন', 'Add members') : widget.group ? t('নতুন গ্রুপ', 'New group') : t('নতুন চ্যাট', 'New chat'))),
@@ -205,6 +204,15 @@ class _NewChatScreenState extends State<NewChatScreen> {
               ],
             ),
           ),
+        if (showSelf)
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+            leading: Avatar(name: own.name, url: own.avatarUrl, size: 48),
+            title: Text(selfTitle, style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text(t('নিজের জন্য মেসেজ এখানে রাখুন', 'Save messages here for yourself')),
+            enabled: !busy,
+            onTap: busy ? null : () => pick(own),
+          ),
         if (!picking && query.isEmpty)
           ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 20),
@@ -213,7 +221,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
             onTap: () => Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const NewChatScreen(group: true))),
           ),
         if (busy && !picking) const LinearProgressIndicator(),
-        if (query.length >= 3 && !searching && people.isEmpty)
+        if (query.length >= 3 && !searching && people.isEmpty && !showSelf)
           Padding(
             padding: const EdgeInsets.all(12),
             child: lookupFailed

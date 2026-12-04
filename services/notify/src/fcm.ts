@@ -39,6 +39,37 @@ export function loadServiceAccount(env: { FIREBASE_SERVICE_ACCOUNT?: string; FIR
   return account;
 }
 
+export function buildFcmPayload(deviceToken: string, message: PushMessage, inlineReply: boolean) {
+  const data: Record<string, string> = { ...message.data, title: message.title, body: message.body, ...(message.link ? { link: message.link } : {}) };
+  // Leave room for platform metadata below FCM's 4 KB limit. A large encrypted
+  // preview must never prevent the generic new-message alert from arriving.
+  if (data.type === 'message' && Buffer.byteLength(JSON.stringify(data), 'utf8') > 3000) {
+    for (const key of ['c', 'n', 'k', 'sd', 'si']) delete data[key];
+  }
+  return {
+    message: {
+      token: deviceToken,
+      ...(!inlineReply ? { notification: { title: message.title, body: message.body } } : {}),
+      data,
+      android: {
+        priority: 'HIGH',
+        ttl: `${message.ttlSeconds ?? 86_400}s`,
+        ...(message.tag && (data.type === 'call' || data.type === 'call-ended') ? { collapse_key: message.tag } : {}),
+        ...(!inlineReply ? { notification: {
+          channel_id: message.channel,
+          ...(message.tag ? { tag: message.tag } : {}),
+          default_sound: true,
+        } } : {}),
+      },
+      webpush: {
+        headers: { Urgency: message.urgent ? 'high' : 'normal', TTL: String(message.ttlSeconds ?? 86_400) },
+        notification: { icon: '/icon.svg', ...(message.tag ? { tag: message.tag, renotify: true } : {}), ...(message.urgent ? { requireInteraction: true } : {}) },
+        ...(message.link ? { fcm_options: { link: message.link } } : {}),
+      },
+    },
+  };
+}
+
 /** Firebase Cloud Messaging (HTTP v1 API) with a cached OAuth access token. */
 export function createFcm(account: ServiceAccount, log: Logger) {
   const tokenUri = account.token_uri ?? 'https://oauth2.googleapis.com/token';
@@ -88,28 +119,7 @@ export function createFcm(account: ServiceAccount, log: Logger) {
       }
     },
     async send(deviceToken: string, message: PushMessage, inlineReply = false): Promise<SendResult> {
-      const payload = {
-        message: {
-          token: deviceToken,
-          ...(!inlineReply ? { notification: { title: message.title, body: message.body } } : {}),
-          data: { ...message.data, title: message.title, body: message.body, ...(message.link ? { link: message.link } : {}) },
-          android: {
-            priority: 'HIGH',
-            ttl: `${message.ttlSeconds ?? 86_400}s`,
-            ...(message.tag ? { collapse_key: message.tag } : {}),
-            ...(!inlineReply ? { notification: {
-              channel_id: message.channel,
-              ...(message.tag ? { tag: message.tag } : {}),
-              default_sound: true,
-            } } : {}),
-          },
-          webpush: {
-            headers: { Urgency: message.urgent ? 'high' : 'normal', TTL: String(message.ttlSeconds ?? 86_400) },
-            notification: { icon: '/icon.svg', ...(message.tag ? { tag: message.tag, renotify: true } : {}), ...(message.urgent ? { requireInteraction: true } : {}) },
-            ...(message.link ? { fcm_options: { link: message.link } } : {}),
-          },
-        },
-      };
+      const payload = buildFcmPayload(deviceToken, message, inlineReply);
       try {
         const response = await fetch(endpoint, {
           method: 'POST',

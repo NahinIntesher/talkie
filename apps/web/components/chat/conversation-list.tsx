@@ -47,9 +47,9 @@ export function ConversationList({
       if (filter === 'groups' && c.kind !== 'group') return false;
       if (!q) return true;
       const peer = c.peerId ? state.profiles[c.peerId] : undefined;
-      return conversationTitle(state, c).toLowerCase().includes(q) || peer?.username.includes(q);
+      return conversationTitle(state, c, s.selfChat).toLowerCase().includes(q) || peer?.username.includes(q);
     });
-  }, [state, filter, query]);
+  }, [state, filter, query, s.selfChat]);
 
   const archivedCount = Object.values(state.conversations).filter((c) => c.archived).length;
   const visibleIds = useMemo(() => list.map((c) => c.id), [list]);
@@ -236,13 +236,13 @@ const Row = memo(function Row({
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
   const conversation = state.conversations[id];
   if (!conversation) return null;
-  const title = conversationTitle(state, conversation);
+  const title = conversationTitle(state, conversation, s.selfChat);
   const peer = conversation.peerId ? state.profiles[conversation.peerId] : undefined;
   const last = conversation.lastMessage;
   const mine = last?.senderId === state.me?.userId;
   const typers = Object.keys(state.typing[id] ?? {});
   const unread = conversation.unreadCount > 0 || conversation.markedUnread;
-  const online = conversation.peerId ? state.presence[conversation.peerId]?.online : false;
+  const online = conversation.peerId && conversation.peerId !== state.me?.userId ? state.presence[conversation.peerId]?.online : false;
   const cancelPress = () => {
     if (press.current) clearTimeout(press.current.timer);
   };
@@ -288,7 +288,7 @@ const Row = memo(function Row({
             <Users className="size-6" aria-hidden />
           </span>
         ) : (
-          <StatusRing peerId={conversation.kind === 'group' ? null : conversation.peerId ?? null}>
+          <StatusRing peerId={conversation.kind === 'group' || conversation.peerId === state.me?.userId ? null : conversation.peerId ?? null}>
             <Avatar name={title} src={conversation.group?.avatarUrl ?? peer?.avatarUrl} size={52} />
           </StatusRing>
         )}

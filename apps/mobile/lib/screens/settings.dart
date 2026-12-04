@@ -11,10 +11,12 @@ import '../chat/history.dart';
 import '../chat/media.dart';
 import '../chat/models.dart';
 import '../core/api.dart';
+import '../core/chat_bubbles.dart';
 import '../core/crypto.dart';
 import '../core/prefs.dart';
 import '../core/session.dart';
 import '../ui/format.dart';
+import '../ui/chat_theme.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import '../call/call_permissions.dart';
@@ -76,6 +78,12 @@ class SettingsScreen extends StatelessWidget {
             onTap: () => _choose<ThemeMode>(context, t('থিম', 'Theme'), prefs.theme, {ThemeMode.system: t('সিস্টেম', 'System'), ThemeMode.light: t('লাইট', 'Light'), ThemeMode.dark: t('ডার্ক', 'Dark')}, prefs.setTheme),
           ),
           _Row(
+            icon: LucideIcons.messageCircle,
+            tone: const Color(0xFF13866F),
+            label: t('ডিফল্ট চ্যাট থিম', 'Default chat theme'),
+            onTap: () => showChatThemePicker(context, session.userId),
+          ),
+          _Row(
             icon: LucideIcons.languages,
             tone: const Color(0xFF3B82F6),
             label: t('ভাষা', 'Language'),
@@ -90,14 +98,22 @@ class SettingsScreen extends StatelessWidget {
           _Row(tone: const Color(0xFF10B981), icon: LucideIcons.shieldCheck, label: t('প্রাইভেসি', 'Privacy'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PrivacyScreen()))),
           _Row(tone: const Color(0xFF14B8A6), icon: LucideIcons.monitorSmartphone, label: t('ডিভাইস', 'Devices'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen()))),
           _Row(tone: const Color(0xFF6366F1), icon: LucideIcons.history, label: t('চ্যাট ব্যাকআপ ও রিকভারি', 'Chat backup and recovery'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen(historyFirst: true)))),
-          _Row(tone: const Color(0xFFF59E0B), icon: LucideIcons.bell, label: t('নোটিফিকেশন সেটিংস', 'Notification settings'), onTap: () => openAppSettings()),
+          _Row(tone: const Color(0xFFF59E0B), icon: LucideIcons.bell, label: t('নোটিফিকেশন সেটিংস', 'Notification settings'), onTap: () async {
+            final status = await Permission.notification.status;
+            if (status.isDenied && (await Permission.notification.request()).isGranted) return;
+            if (!context.mounted) return;
+            if (bubblePlatform) {
+              await bubbleChannel.invokeMethod<void>('notificationSettings').catchError((Object _) async { await openAppSettings(); });
+            } else {
+              await openAppSettings();
+            }
+          }),
           _Row(tone: const Color(0xFF0EA5E9), icon: LucideIcons.phoneIncoming, label: t('পুরো স্ক্রিনে কল', 'Full-screen calls'), onTap: () async {
             final on = await allowFullScreenCalls();
             if (context.mounted) {
               showMessage(context, on ? t('পুরো স্ক্রিনে কল চালু আছে', 'Full-screen calls are on') : t('অনুমতি দেওয়া হয়নি', 'Permission not given'), error: !on);
             }
           }),
-          const ChatHeadsRow(),
           const BubbleSettingsRow(),
         ]),
         _Section(children: [

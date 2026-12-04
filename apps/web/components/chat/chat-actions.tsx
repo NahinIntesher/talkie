@@ -201,7 +201,7 @@ export function useChatActions({ onSelectMode, onInfo, onDone }: { onSelectMode?
         !!onSelectMode && !!one && { key: 'select', label: t.select, icon: <CheckSquare />, onSelect: () => onSelectMode(one.id) },
         !!all && all.length > picked.length && { key: 'all', label: t.selectAll, icon: <ListChecks />, onSelect: () => onSelectMode?.('*') },
         !!onInfo && !!one && { key: 'info', label: one.kind === 'group' ? t.groupInfo : t.info, icon: <Info />, onSelect: () => (done(), onInfo(one.id)) },
-        !!one && one.kind !== 'group' && !!peer && {
+        !!one && one.kind !== 'group' && !!peer && peer.id !== state.me?.userId && {
           key: 'block',
           label: peer.blockedByMe ? t.unblock : t.block,
           icon: <Ban />,

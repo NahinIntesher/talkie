@@ -9,6 +9,7 @@ import '../core/prefs.dart';
 import '../core/chat_bubbles.dart';
 import '../core/push.dart';
 import '../ui/format.dart';
+import '../ui/chat_theme.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'bubble.dart';
@@ -76,9 +77,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final chat = context.watch<Chat>();
     final prefs = context.watch<Prefs>();
     final p = context.palette;
+    final colors = ChatThemePreset.resolve(prefs.chatTheme(chat.me, widget.conversationId) ?? prefs.chatTheme(chat.me))
+        .colors(Theme.of(context).brightness);
     final t = prefs.t;
     final c = chat.conversations[widget.conversationId];
-    final title = c == null ? '' : chat.titleOf(c, fallback: t('চ্যাট', 'Chat'));
+    final self = c != null && chat.isSelfChat(c);
+    final title = c == null ? '' : chat.titleOf(c, fallback: t('চ্যাট', 'Chat'), selfTitle: t('নিজেকে মেসেজ', 'Message yourself'));
     final thread = chat.threads[widget.conversationId];
     final items = thread?.items ?? [];
     final selected = items.where((m) => selectedIds.contains(m.id) && _selectable(m)).toList();
@@ -88,7 +92,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
     String status = '';
     if (c != null) {
-      if (typing.isNotEmpty) {
+      if (self) {
+        status = t('নিজের জন্য মেসেজ এখানে রাখুন', 'Save messages here for yourself');
+      } else if (typing.isNotEmpty) {
         status = c.isGroup ? t('${chat.nameOf(typing.first)} লিখছেন…', '${chat.nameOf(typing.first)} is typing…') : t('লিখছেন…', 'typing…');
       } else if (c.isGroup) {
         status = (chat.members[c.id] ?? []).map((m) => chat.nameOf(m.userId, you: t('আপনি', 'You'))).join(', ');
@@ -103,7 +109,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final canSend = c != null && c.active && !blocked && !(c.isGroup && c.group?['sendPolicy'] == 'admins' && !c.isAdmin);
 
     final scaffold = Scaffold(
-      backgroundColor: p.wallpaper,
+      backgroundColor: colors.wallpaper,
       appBar: selecting ? AppBar(
         backgroundColor: p.surface,
         leading: IconButton(tooltip: t('নির্বাচন বাতিল করুন', 'Clear selection'), icon: const Icon(Icons.close), onPressed: processingSelection ? null : _clearSelection),
@@ -148,7 +154,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
             icon: const Icon(Icons.open_in_full),
             onPressed: () => _guard(() => bubbleChannel.invokeMethod<void>('openApp', {'device': chat.session.deviceId, 'conversation': widget.conversationId})),
           ),
-          if (!widget.floating && c != null && c.active) ...[
+          if (!widget.floating && c != null && c.active && !self) ...[
             IconButton(icon: const Icon(LucideIcons.video), onPressed: () => callHook?.call(context, c, true)),
             IconButton(icon: const Icon(LucideIcons.phone), onPressed: () => callHook?.call(context, c, false)),
           ],
@@ -302,7 +308,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && selecting && !processingSelection) _clearSelection();
       },
-      child: scaffold,
+      child: ChatThemeScope(colors: colors, child: scaffold),
     );
   }
 
@@ -395,7 +401,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
       builder: (sheet) => SafeArea(
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            _item(sheet, LucideIcons.users, c.isGroup ? t('গ্রুপের তথ্য', 'Group info') : t('কন্টাক্টের তথ্য', 'Contact info'), _openInfo),
+            _item(sheet, LucideIcons.users, chat.isSelfChat(c) ? t('চ্যাটের তথ্য', 'Chat info') : c.isGroup ? t('গ্রুপের তথ্য', 'Group info') : t('কন্টাক্টের তথ্য', 'Contact info'), _openInfo),
+            _item(sheet, LucideIcons.palette, t('চ্যাট থিম', 'Chat theme'),
+              () => _guard(() => showChatThemePicker(context, chat.me, conversation: c.id))),
             if (bubblePlatform && c.active)
               _item(sheet, LucideIcons.messageCircle, t('বাবলে খুলুন', 'Open as bubble'), () => _guard(() async {
                 final device = chat.session.deviceId;

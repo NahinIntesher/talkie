@@ -64,6 +64,10 @@ const copy = {
     cam: 'Camera',
     present: 'Present now',
     stopPresent: 'Stop presenting',
+    presentElse: 'Present something else',
+    sharingNow: 'You’re sharing your screen',
+    stopSharing: 'Stop sharing',
+    morePeople: '{n} more people',
     react: 'Send a reaction',
     hand: 'Raise hand',
     lower: 'Lower hand',
@@ -171,6 +175,10 @@ const copy = {
     cam: 'ক্যামেরা',
     present: 'স্ক্রিন শেয়ার',
     stopPresent: 'শেয়ার বন্ধ',
+    presentElse: 'অন্য কিছু শেয়ার করুন',
+    sharingNow: 'আপনি স্ক্রিন শেয়ার করছেন',
+    stopSharing: 'শেয়ার বন্ধ করুন',
+    morePeople: 'আরও {n} জন',
     react: 'রিঅ্যাকশন পাঠান',
     hand: 'হাত তুলুন',
     lower: 'হাত নামান',
@@ -282,9 +290,18 @@ export function MeetingRoom() {
   const [clock, setClock] = useState(() => new Date());
   const phone = usePhone();
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [shareOptions, setShareOptions] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
   useEffect(() => meet.loadView(), []);
   const canShare = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
+  const presentation = () => {
+    if (state.screenChanging) return;
+    if (state.screenOn) setShareOptions(true);
+    else {
+      setShareOptions(false);
+      void meet.changeScreenShare(true);
+    }
+  };
   useEffect(() => {
     const timer = setInterval(() => setClock(new Date()), 15_000);
     return () => clearInterval(timer);
@@ -376,8 +393,8 @@ export function MeetingRoom() {
             {state.camOn ? <Video className="size-5" /> : <VideoOff className="size-5" />}
           </Round>
           {!phone && <AudioOutputButton room={state.room} className="inline-flex size-12 items-center justify-center rounded-full bg-white/12 transition hover:bg-white/20" />}
-          {!phone && (
-            <Round label={state.screenOn ? t.stopPresent : t.present} on={state.screenOn} onClick={() => void meet.toggleScreen()}>
+          {!phone && (canShare || state.screenOn) && (
+            <Round label={state.screenOn ? t.sharingNow : t.present} on={state.screenOn} onClick={presentation}>
               <MonitorUp className="size-5" />
             </Round>
           )}
@@ -396,7 +413,7 @@ export function MeetingRoom() {
             )}
             items={[
               { label: state.handRaised ? t.lower : t.hand, icon: <Hand />, hidden: !phone, onSelect: () => void meet.raiseHand() },
-              { label: state.screenOn ? t.stopPresent : t.present, icon: <MonitorUp />, hidden: !phone || !canShare, onSelect: () => void meet.toggleScreen() },
+              { label: state.screenOn ? t.sharingNow : t.present, icon: <MonitorUp />, hidden: !phone || (!canShare && !state.screenOn), onSelect: presentation },
               { label: t.layout, icon: <LayoutGrid />, onSelect: () => setViewOpen(true) },
               { label: `${t.blur}${state.blur ? ' ✓' : ''}`, icon: <Sparkles />, onSelect: () => void meet.toggleBlur() },
               { label: t.activities, icon: <Shapes />, onSelect: () => meet.setPanel('activities') },
@@ -466,6 +483,14 @@ export function MeetingRoom() {
       </AnimatePresence>
 
       <ViewDialog t={t} open={viewOpen} onClose={() => setViewOpen(false)} />
+
+      <Dialog open={shareOptions && state.screenOn} onClose={() => setShareOptions(false)} title={t.sharingNow}>
+        <div className="grid gap-2 px-5 pb-5">
+          {canShare && <Button variant="secondary" block onClick={() => { setShareOptions(false); void meet.changeScreenShare(true, true); }}>{t.presentElse}</Button>}
+          <Button variant="danger" block onClick={() => { setShareOptions(false); void meet.changeScreenShare(false); }}>{t.stopSharing}</Button>
+          <Button variant="ghost" block onClick={() => setShareOptions(false)}>{t.cancel}</Button>
+        </div>
+      </Dialog>
 
       <Dialog open={confirmEnd} onClose={() => setConfirmEnd(false)} title={t.endAsk}>
         <div className="space-y-5 px-5 pb-6">
@@ -714,6 +739,7 @@ function ShareTile({ presenter, name, t, pinned, togglePin, className }: {
 }
 
 function Stage({ t, hands }: { t: T; hands: Set<string> }) {
+  const { locale } = useI18n();
   const phone = usePhone();
   const { room, layout, pinned, meeting, participants, tiles, hideNoVideo } = useMeet();
   const chat = useChat();
@@ -755,13 +781,13 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
   };
   const tile = (p: Participant, extra?: string, compact?: boolean) => (
     <VideoTile key={p.identity} participant={p} name={name(p)} avatarName={p.name || nameOf(chat, p.identity)} avatarUrl={avatar(p)} mirror={p.isLocal} hand={hands.has(p.identity)} pinned={pinned === p.identity} menu={menuFor(p)} menuLabel={t.more}
-      className={extra} compact={compact} onDoubleTap={(element) => void fullScreen(element)} />
+      fit="contain" className={extra} compact={compact} onDoubleTap={(element) => void fullScreen(element)} />
   );
 
   if (everyone.length === 1 && !presenter)
     return (
       <div className="relative flex min-h-0 flex-1 items-center justify-center p-2 sm:p-4">
-        {tile(everyone[0]!, 'size-full max-w-5xl sm:aspect-video sm:size-auto sm:max-h-full sm:w-full')}
+        {tile(everyone[0]!, 'size-full max-w-5xl')}
       </div>
     );
 
@@ -776,7 +802,7 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
             {otherShares.map((p) => shareTile(p, 'aspect-video w-36 shrink-0'))}
           </div>
         )}
-        <Gallery people={shown(everyone).slice(0, tiles)} render={(p, compact) => tile(p, 'shrink-0', compact)} />
+        <Gallery fitCameras people={shown(everyone).slice(0, tiles)} render={(p, compact) => tile(p, 'shrink-0', compact)} />
       </div>
     );
   }
@@ -808,7 +834,14 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
     );
   }
 
-  return <Gallery people={shown(everyone).slice(0, tiles)} render={(p, compact) => tile(p, 'shrink-0', compact)} />;
+  const visible = shown(everyone);
+  const overflow = visible.length - tiles;
+  return <>
+    <Gallery fitCameras people={visible.slice(0, tiles)} render={(p, compact) => tile(p, 'shrink-0', compact)} />
+    {overflow > 0 && <button type="button" onClick={() => meet.setPanel('people')} className="mx-auto mb-1 flex shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-sm font-semibold hover:bg-white/20">
+      <Users className="size-4" aria-hidden />{t.morePeople.replace('{n}', overflow.toLocaleString(locale === 'bn' ? 'bn-BD' : 'en'))}
+    </button>}
+  </>;
 }
 
 

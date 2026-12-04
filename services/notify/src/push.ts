@@ -1,6 +1,7 @@
 import type { Logger } from '@talkie/core';
 import type { Database } from '@talkie/db';
 import type { BusEvent } from '@talkie/bus';
+import { CALL_RING_MS } from '@talkie/contracts';
 import type { Fcm, PushMessage } from './fcm.ts';
 
 type Locale = 'bn' | 'en';
@@ -155,6 +156,8 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
       const p = event.payload as { recipients: string[]; callId: string; conversationId: string; initiatorId: string; media: 'audio' | 'video'; group?: boolean };
       const targets = p.recipients.filter((id) => id !== p.initiatorId);
       if (!targets.length) return;
+      const expiresAt = Date.parse(event.occurredAt) + CALL_RING_MS;
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
       const [people, prefer, photo] = await Promise.all([
         profiles([p.initiatorId, ...targets]), preferences(targets),
         avatar(p.initiatorId, targets).catch(() => null),
@@ -164,20 +167,21 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
       const caller = byId.get(p.initiatorId)?.displayName ?? 'Talkie';
       await deliver(targets, (userId) => {
         const pref = prefer(userId);
-        if (!pref.calls) return null;
+        const ttlSeconds = Math.ceil((expiresAt - Date.now()) / 1000);
+        if (!pref.calls || ttlSeconds <= 0) return null;
         const w = words[byId.get(userId)?.locale ?? 'bn'];
         // The caller's photo for the call screen and notification, when they share it with this person.
         const face: Record<string, string> = pref.show_preview && photo?.avatarUrl && photoRecipients.has(userId) ? { avatarUrl: photo.avatarUrl } : {};
         return {
           title: pref.show_preview ? caller : 'Talkie',
           body: `${p.media === 'video' ? w.videoCall : w.voiceCall}${p.group ? ` · ${w.groupCall}` : ''}`,
-          data: { type: 'call', callId: p.callId, conversationId: p.conversationId, media: p.media, locale: byId.get(userId)?.locale ?? 'bn', ...face },
+          data: { type: 'call', callId: p.callId, conversationId: p.conversationId, media: p.media, expiresAt: String(expiresAt), locale: byId.get(userId)?.locale ?? 'bn', ...face },
           channel: 'calls',
           tag: p.callId, // same tag as the web app's own call notification, so the browser shows one
           urgent: true,
           link: `${origin}/app`,
           // A ring is useless a minute later.
-          ttlSeconds: 45,
+          ttlSeconds,
         };
       });
     },
@@ -192,8 +196,7 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
     async callEnded(event: BusEvent) {
       const p = event.payload as { recipients?: string[]; missedIds?: string[]; joinedIds?: string[]; initiatorId: string; conversationId: string; callId: string; media: 'audio' | 'video' };
       // Phones that may still be ringing for a call that was answered elsewhere or declined.
-      const missed = new Set(p.missedIds ?? []);
-      const others = (p.recipients ?? []).filter((id) => id !== p.initiatorId && !missed.has(id));
+      const others = [...new Set([...(p.recipients ?? []), ...(p.missedIds ?? [])])].filter((id) => id !== p.initiatorId);
       if (others.length) await deliver(others, () => stopRinging(p.callId));
       const targets = p.missedIds ?? [];
       if (!targets.length) return;

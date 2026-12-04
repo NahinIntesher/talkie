@@ -16,6 +16,7 @@ import { api, ApiError } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
+import { ChatThemePicker } from '@/components/chat/chat-theme';
 
 type Section = 'profile' | 'privacy' | 'devices' | 'appearance';
 
@@ -612,6 +613,7 @@ function HistorySection() {
 function AppearanceSection() {
   const { t, locale, setLocale } = useI18n();
   const { choice, setChoice } = useTheme();
+  const { user } = useSession();
   return (
     <div className="space-y-6">
       <Panel title={t.settings.theme}>
@@ -638,6 +640,7 @@ function AppearanceSection() {
           ))}
         </div>
       </Panel>
+      {user && <Panel title={locale === 'bn' ? 'ডিফল্ট চ্যাট থিম' : 'Default chat theme'}><ChatThemePicker user={user.id} /></Panel>}
       <Panel title={t.settings.language}>
         <div className="flex items-center justify-between gap-4">
           <span className="flex items-center gap-2 font-semibold"><Globe className="size-5 text-muted" aria-hidden />{t.settings.language}</span>

@@ -271,7 +271,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
               anyUnread ? item('read', LucideIcons.mailOpen, t('পঠিত চিহ্নিত করুন', 'Mark as read')) : item('unread', LucideIcons.mail, t('অপঠিত চিহ্নিত করুন', 'Mark as unread')),
               item('all', LucideIcons.listChecks, t('সব নির্বাচন করুন', 'Select all')),
               if (one != null) item('info', one.isGroup ? LucideIcons.users : LucideIcons.user, one.isGroup ? t('গ্রুপের তথ্য', 'Group info') : t('কন্টাক্ট দেখুন', 'View contact')),
-              if (one != null && !one.isGroup && one.peerId != null)
+              if (one != null && !one.isGroup && one.peerId != null && !chat.isSelfChat(one))
                 item('block', LucideIcons.ban, blocked ? t('আনব্লক করুন', 'Unblock') : t('ব্লক করুন', 'Block'), danger: !blocked),
               item('clear', LucideIcons.eraser, t('চ্যাট খালি করুন', 'Clear chat')),
               if (one != null && one.isGroup && one.active) item('exit', LucideIcons.logOut, t('গ্রুপ থেকে বের হন', 'Exit group'), danger: true),
@@ -302,7 +302,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     if (!widget.archived && query.isNotEmpty) list = [...list, ...chat.ordered(archived: true)];
     if (filter == 'unread') list = list.where((c) => c.unreadCount > 0 || c.markedUnread).toList();
     if (filter == 'groups') list = list.where((c) => c.isGroup).toList();
-    if (query.isNotEmpty) list = list.where((c) => chat.titleOf(c).toLowerCase().contains(query) || (chat.profiles[c.peerId]?.username.contains(query) ?? false)).toList();
+    if (query.isNotEmpty) list = list.where((c) => chat.titleOf(c, selfTitle: t('নিজেকে মেসেজ', 'Message yourself')).toLowerCase().contains(query) || (chat.profiles[c.peerId]?.username.contains(query) ?? false)).toList();
     final archivedCount = widget.archived ? 0 : chat.ordered(archived: true).length;
     // Chats that disappeared (deleted, left) leave the selection.
     selected.removeWhere((id) => !chat.conversations.containsKey(id));
@@ -467,14 +467,15 @@ class _ChatRow extends StatelessWidget {
     final prefs = context.read<Prefs>();
     final p = context.palette;
     final c = conversation;
-    final title = chat.titleOf(c, fallback: prefs.t('চ্যাট', 'Chat'));
+    final self = chat.isSelfChat(c);
+    final title = chat.titleOf(c, fallback: prefs.t('চ্যাট', 'Chat'), selfTitle: prefs.t('নিজেকে মেসেজ', 'Message yourself'));
     final last = c.last;
     final typing = chat.typingIn(c.id).where((u) => u != chat.me).toList();
     final unread = c.unreadCount > 0 || c.markedUnread;
     final muted = c.mutedUntil != null && DateTime.parse(c.mutedUntil!).isAfter(DateTime.now());
     final mine = last != null && last.senderId == chat.me && last.kind != 'system';
     final r = chat.receipts[c.id];
-    final online = c.peerId != null && chat.online[c.peerId] == true;
+    final online = !self && c.peerId != null && chat.online[c.peerId] == true;
 
     String line;
     if (typing.isNotEmpty) {
@@ -494,7 +495,7 @@ class _ChatRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(children: [
           Stack(clipBehavior: Clip.none, children: [
-            StatusRing(userId: c.isGroup ? null : c.peerId, child: Avatar(name: title, url: chat.avatarOf(c), size: 54, group: c.isGroup && chat.avatarOf(c) == null)),
+            StatusRing(userId: c.isGroup || self ? null : c.peerId, child: Avatar(name: title, url: chat.avatarOf(c), size: 54, group: c.isGroup && chat.avatarOf(c) == null)),
             if (online && !selected)
               Positioned(
                 right: 1,

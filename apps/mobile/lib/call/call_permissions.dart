@@ -11,50 +11,44 @@ import '../core/prefs.dart';
 
 bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-/// Whether incoming calls can take the whole screen: over the lock screen (full-screen permission)
-/// and while the phone is in use (display over other apps).
-Future<({bool fullScreen, bool overlay})> callScreenStatus() async {
-  if (!_android) return (fullScreen: true, overlay: true);
+/// Whether Android can open a ringing call over the lock screen.
+Future<bool> callScreenStatus() async {
+  if (!_android) return true;
   try {
     final status = await bubbleChannel.invokeMapMethod<String, bool>('callScreen');
-    return (fullScreen: status?['fullScreen'] ?? true, overlay: status?['overlay'] ?? true);
+    return status?['fullScreen'] == true;
   } catch (_) {
-    return (fullScreen: true, overlay: true);
+    return true;
   }
 }
 
-Future<void> _waitForReturn() {
-  final done = Completer<void>();
-  late final AppLifecycleListener listener;
-  listener = AppLifecycleListener(onResume: () {
-    listener.dispose();
-    if (!done.isCompleted) done.complete();
-  });
-  return done.future.timeout(const Duration(minutes: 3), onTimeout: listener.dispose);
-}
-
-/// Opens Android's pages for whatever is still missing, one after another.
+/// Opens the exact Android permission screen and checks again when the user returns.
 Future<bool> allowFullScreenCalls() async {
-  var status = await callScreenStatus();
-  for (final kind in ['fullScreen', 'overlay']) {
-    final missing = kind == 'fullScreen' ? !status.fullScreen : !status.overlay;
-    if (!missing) continue;
-    await bubbleChannel.invokeMethod<void>('callScreenSettings', {'kind': kind}).catchError((Object _) {});
-    await _waitForReturn();
-    status = await callScreenStatus();
+  if (await callScreenStatus()) return true;
+  final resumed = Completer<void>();
+  final listener = AppLifecycleListener(onResume: () {
+    if (!resumed.isCompleted) resumed.complete();
+  });
+  try {
+    await bubbleChannel.invokeMethod<void>('callScreenSettings');
+    await resumed.future.timeout(const Duration(minutes: 3));
+  } catch (_) {
+    return false;
+  } finally {
+    listener.dispose();
   }
-  return status.fullScreen && status.overlay;
+  return callScreenStatus();
 }
 
 /// Once after sign-in: ask, like WhatsApp, to show incoming calls full screen.
 Future<void> offerFullScreenCalls(BuildContext context) async {
   if (!_android) return;
   const storage = FlutterSecureStorage();
-  const flag = 'talkie.callScreenOffered';
+  const flag = 'talkie.callScreenSetupV2';
   try {
     if (await storage.read(key: flag) != null) return;
     final status = await callScreenStatus();
-    if (status.fullScreen && status.overlay) return;
+    if (status) return;
     await storage.write(key: flag, value: '1');
     if (!context.mounted) return;
     final t = context.read<Prefs>().t;
@@ -64,8 +58,8 @@ Future<void> offerFullScreenCalls(BuildContext context) async {
         icon: const Icon(LucideIcons.phoneIncoming, size: 32),
         title: Text(t('পুরো স্ক্রিনে কল দেখান', 'Show calls full screen')),
         content: Text(t(
-          'ফোন লক থাকলে বা অন্য অ্যাপ খোলা থাকলেও কল এলে Talkie পুরো স্ক্রিনে দেখাবে।',
-          'Incoming calls open full screen, even on the lock screen or over other apps.',
+          'লক স্ক্রিনে কল এলে সরাসরি ধরতে Android-এর পুরো-স্ক্রিন কল অনুমতি দিন। অন্য অ্যাপ খোলা থাকলে কল ব্যানারে দেখা যাবে।',
+          'Allow full-screen alerts to answer calls from the lock screen. While using another app, incoming calls appear as a banner.',
         )),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(t('পরে', 'Not now'))),

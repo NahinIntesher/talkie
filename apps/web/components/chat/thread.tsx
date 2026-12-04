@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Archive, ArrowLeft, BellOff, BellRing, Check, ChevronDown, Copy, Eraser, Forward, MailOpen, MoreVertical, Phone, Pin, PinOff, Reply, Trash2, Users, Video, X } from 'lucide-react';
+import { Archive, ArrowLeft, BellOff, BellRing, Check, ChevronDown, Copy, Eraser, Forward, MailOpen, MoreVertical, Palette, Phone, Pin, PinOff, Reply, Trash2, Users, Video, X } from 'lucide-react';
 import { DELETE_FOR_EVERYONE_WINDOW_MS } from '@talkie/contracts';
 import { Avatar, Button, IconButton } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
@@ -15,6 +15,7 @@ import { chatStrings, dayLabel, lastSeenText } from '@/lib/chat/strings';
 import * as engine from '@/lib/chat/engine';
 import { startCall } from '@/lib/call/engine';
 import { Composer } from './composer';
+import { ChatThemePicker, chatThemeStyle, useChatTheme } from './chat-theme';
 import Link from 'next/link';
 import { MessageBubble, QUICK_REACTIONS, type BubbleActions } from './message-bubble';
 import { previewText } from './text';
@@ -30,6 +31,9 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const thread = state.threads[conversationId];
   const members = state.members[conversationId];
   const me = state.me?.userId;
+  const { preset } = useChatTheme(me, conversationId);
+  const [themeOpen, setThemeOpen] = useState(false);
+  const themeLabel = locale === 'bn' ? 'চ্যাট থিম' : 'Chat theme';
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const [showJump, setShowJump] = useState(false);
@@ -187,7 +191,8 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
       <Button onClick={onBack}>{locale === 'bn' ? 'চ্যাটের তালিকা' : 'Back to chats'}</Button>
     </div>
   );
-  const title = conversationTitle(state, conversation);
+  const self = conversation.peerId != null && conversation.peerId === me;
+  const title = conversationTitle(state, conversation, s.selfChat);
   const peer = conversation.peerId ? state.profiles[conversation.peerId] : undefined;
   const typers = Object.keys(state.typing[conversationId] ?? {}).filter((id) => id !== me);
   const myRole = members?.find((m) => m.userId === me)?.role ?? conversation.role;
@@ -198,6 +203,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
     if (typers.length) return conversation.kind === 'group' ? s.typingIn.replace('{name}', nameOf(state, typers[0]!, s.you)) : s.typing;
     if (conversation.kind === 'group')
       return (members ?? []).map((m) => nameOf(state, m.userId, s.you)).slice(0, 8).join(', ') || s.members.replace('{n}', String(conversation.group?.memberCount ?? ''));
+    if (self) return s.selfChatHint;
     if (conversation.peerId && state.presence[conversation.peerId]?.online) return s.online;
     const seen = state.presence[conversation.peerId ?? '']?.lastSeenAt ?? peer?.lastSeenAt;
     return seen ? lastSeenText(seen, locale) : peer ? `@${peer.username}` : '';
@@ -239,6 +245,8 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   return (
     <section
       className="relative flex h-full min-w-0 flex-1 flex-col"
+      data-custom-chat-theme={preset === 'gold' ? undefined : ''}
+      style={chatThemeStyle(preset)}
       aria-label={title}
       onDragEnter={(event) => {
         if (event.dataTransfer.types.includes('Files') && !disabledReason) setDragging(true);
@@ -297,12 +305,12 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
             </AnimatePresence>
           </span>
         </button>
-        <IconButton label={locale === 'bn' ? 'ভিডিও কল' : 'Video call'} disabled={!!disabledReason} onClick={() => void startCall(conversationId, 'video').then((error) => error && toast(error, 'error'))}>
+        {!self && <><IconButton label={locale === 'bn' ? 'ভিডিও কল' : 'Video call'} disabled={!!disabledReason} onClick={() => void startCall(conversationId, 'video').then((error) => error && toast(error, 'error'))}>
           <Video className="size-5" />
         </IconButton>
         <IconButton label={locale === 'bn' ? 'ভয়েস কল' : 'Voice call'} disabled={!!disabledReason} onClick={() => void startCall(conversationId, 'audio').then((error) => error && toast(error, 'error'))}>
           <Phone className="size-5" />
-        </IconButton>
+        </IconButton></>}
         <Menu
           label={s.info}
           trigger={(props) => (
@@ -311,7 +319,8 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
             </IconButton>
           )}
           items={[
-            { label: conversation.kind === 'group' ? s.groupInfo : s.contactInfo, icon: <Users />, onSelect: onInfo },
+            { label: self ? s.info : conversation.kind === 'group' ? s.groupInfo : s.contactInfo, icon: <Users />, onSelect: onInfo },
+            { label: themeLabel, icon: <Palette />, onSelect: () => setThemeOpen(true) },
             { label: muted ? s.unmute : s.mute, icon: muted ? <BellRing /> : <BellOff />, onSelect: () => void engine.updateSettings(conversationId, { mutedUntil: muted ? null : new Date(Date.now() + 8 * 3600_000).toISOString() }).catch(fail) },
             { label: conversation.pinned ? s.unpinChat : s.pinChat, icon: conversation.pinned ? <PinOff /> : <Pin />, onSelect: () => void engine.updateSettings(conversationId, { pinned: !conversation.pinned }).catch(fail) },
             {
@@ -357,6 +366,9 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
       )}
 
       {/* Messages */}
+      {me && <Dialog open={themeOpen} onClose={() => setThemeOpen(false)} title={themeLabel}>
+        <div className="px-4 pb-4 sm:px-5 sm:pb-5"><ChatThemePicker user={me} conversation={conversationId} onSelect={() => setThemeOpen(false)} /></div>
+      </Dialog>}
       <div ref={scroller} onScroll={onScroll} className="chat-wallpaper scrollbar-thin [overflow-anchor:none] relative flex-1 overflow-y-auto overscroll-contain py-3" role="log" aria-live="polite" aria-relevant="additions">
         {!thread?.loaded && items.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-5 text-center" role="status">
@@ -560,7 +572,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
               setForwarding(null);
               void runOnMessages(forwarding, (message) => engine.forwardMessage(item.id, message))
                 .then((ok) => { if (ok) toast(locale === 'bn' ? 'বার্তা ফরওয়ার্ড হয়েছে' : forwarding.length === 1 ? 'Message forwarded' : 'Messages forwarded', 'success'); });
-            }}>{conversationTitle(state, item)}</Button>
+            }}>{conversationTitle(state, item, s.selfChat)}</Button>
           ))}
         </div>
       </Dialog>
