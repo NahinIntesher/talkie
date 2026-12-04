@@ -1378,11 +1378,12 @@ var SUMMARY_SQL = `
   SELECT c.id, c.kind, c.disappearing_seconds, c.updated_at,
          (SELECT MAX(m.id) FROM messages m WHERE m.conversation_id = c.id) AS last_message_id,
          cm.role, cm.left_at, cm.muted_until, cm.archived_at, cm.pinned_at, cm.marked_unread,
-         (SELECT o.user_id FROM conversation_members o WHERE o.conversation_id = c.id AND o.user_id <> cm.user_id AND c.kind = 'direct' LIMIT 1) AS peer_id,
+         COALESCE(sc.user_id, (SELECT o.user_id FROM conversation_members o WHERE o.conversation_id = c.id AND o.user_id <> cm.user_id AND c.kind = 'direct' LIMIT 1)) AS peer_id,
          g.name, g.description, g.avatar_media_id, g.send_policy, g.edit_info_policy, g.add_member_policy, g.approval_required,
          (SELECT COUNT(*) FROM conversation_members x WHERE x.conversation_id = c.id AND x.left_at IS NULL) AS member_count
   FROM conversation_members cm
   JOIN conversations c ON c.id = cm.conversation_id
+  LEFT JOIN self_chats sc ON sc.conversation_id = c.id
   LEFT JOIN \`groups\` g ON g.conversation_id = c.id`;
 function registerConversationRoutes(app, ctx2) {
   const { db: db2, guards: guards2 } = ctx2;
@@ -1476,26 +1477,33 @@ function registerConversationRoutes(app, ctx2) {
   app.post("/chat/conversations/direct", auth, async (request) => {
     const me = caller(request);
     const { userId } = z4.object({ userId: id }).parse(request.body);
-    if (userId === me.userId) fail("bad_request", "Choose someone else.");
-    const [relationship] = await ctx2.users.relationships(me.userId, [userId]);
-    if (!relationship) fail("not_found", "This person is not on Talkie.");
+    const self = userId === me.userId;
+    const [relationship] = self ? [] : await ctx2.users.relationships(me.userId, [userId]);
+    if (!self && !relationship) fail("not_found", "This person is not on Talkie.");
     const [low, high] = BigInt(me.userId) < BigInt(userId) ? [me.userId, userId] : [userId, me.userId];
-    const existing = await db2.one("SELECT conversation_id FROM direct_pairs WHERE user_low = ? AND user_high = ?", [low, high]);
+    const find = () => self ? db2.one("SELECT conversation_id FROM self_chats WHERE user_id = ?", [me.userId]) : db2.one("SELECT conversation_id FROM direct_pairs WHERE user_low = ? AND user_high = ?", [low, high]);
+    const existing = await find();
     if (existing) {
       await db2.run("UPDATE conversation_members SET deleted_before_message_id = 0 WHERE conversation_id = ? AND user_id = ?", [existing.conversation_id, me.userId]);
       return { conversation: await one(me.userId, me.deviceId, existing.conversation_id) };
     }
-    if (relationship.blocked) fail("blocked", "You cannot message this person.");
+    if (relationship?.blocked) fail("blocked", "You cannot message this person.");
     const conversationId = ctx2.ids.next();
     try {
       await db2.tx(async (tx) => {
         await tx.run("INSERT INTO conversations (id, kind, created_by) VALUES (?, 'direct', ?)", [conversationId, me.userId]);
-        await tx.run("INSERT INTO direct_pairs (user_low, user_high, conversation_id) VALUES (?, ?, ?)", [low, high, conversationId]);
-        await tx.run("INSERT INTO conversation_members (conversation_id, user_id) VALUES (?, ?), (?, ?)", [conversationId, me.userId, conversationId, userId]);
+        if (self) {
+          await tx.run("INSERT INTO self_chats (user_id, conversation_id) VALUES (?, ?)", [me.userId, conversationId]);
+          await tx.run("INSERT INTO conversation_members (conversation_id, user_id) VALUES (?, ?)", [conversationId, me.userId]);
+        } else {
+          await tx.run("INSERT INTO direct_pairs (user_low, user_high, conversation_id) VALUES (?, ?, ?)", [low, high, conversationId]);
+          await tx.run("INSERT INTO conversation_members (conversation_id, user_id) VALUES (?, ?), (?, ?)", [conversationId, me.userId, conversationId, userId]);
+        }
       });
     } catch (error) {
       if (!isDuplicate(error)) throw error;
-      const raced = await db2.one("SELECT conversation_id FROM direct_pairs WHERE user_low = ? AND user_high = ?", [low, high]);
+      const raced = await find();
+      if (!raced) throw error;
       return { conversation: await one(me.userId, me.deviceId, raced.conversation_id) };
     }
     return { conversation: await one(me.userId, me.deviceId, conversationId) };

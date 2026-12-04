@@ -802,6 +802,7 @@ var createStatus = z2.object({
   audience: z2.array(id).max(5e3),
   mediaId: id.optional()
 });
+var CALL_RING_MS = 45e3;
 var startCall = z2.object({
   conversationId: id,
   media: z2.enum(["audio", "video"]),
@@ -912,6 +913,34 @@ function loadServiceAccount(env2) {
   if (!account2.project_id || !account2.client_email || !account2.private_key) throw new Error("The Firebase service account JSON is incomplete");
   return account2;
 }
+function buildFcmPayload(deviceToken, message, inlineReply) {
+  const data = { ...message.data, title: message.title, body: message.body, ...message.link ? { link: message.link } : {} };
+  if (data.type === "message" && Buffer.byteLength(JSON.stringify(data), "utf8") > 3e3) {
+    for (const key of ["c", "n", "k", "sd", "si"]) delete data[key];
+  }
+  return {
+    message: {
+      token: deviceToken,
+      ...!inlineReply ? { notification: { title: message.title, body: message.body } } : {},
+      data,
+      android: {
+        priority: "HIGH",
+        ttl: `${message.ttlSeconds ?? 86400}s`,
+        ...message.tag && (data.type === "call" || data.type === "call-ended") ? { collapse_key: message.tag } : {},
+        ...!inlineReply ? { notification: {
+          channel_id: message.channel,
+          ...message.tag ? { tag: message.tag } : {},
+          default_sound: true
+        } } : {}
+      },
+      webpush: {
+        headers: { Urgency: message.urgent ? "high" : "normal", TTL: String(message.ttlSeconds ?? 86400) },
+        notification: { icon: "/icon.svg", ...message.tag ? { tag: message.tag, renotify: true } : {}, ...message.urgent ? { requireInteraction: true } : {} },
+        ...message.link ? { fcm_options: { link: message.link } } : {}
+      }
+    }
+  };
+}
 function createFcm(account2, log) {
   const tokenUri = account2.token_uri ?? "https://oauth2.googleapis.com/token";
   const endpoint = `https://fcm.googleapis.com/v1/projects/${account2.project_id}/messages:send`;
@@ -952,28 +981,7 @@ function createFcm(account2, log) {
       }
     },
     async send(deviceToken, message, inlineReply = false) {
-      const payload = {
-        message: {
-          token: deviceToken,
-          ...!inlineReply ? { notification: { title: message.title, body: message.body } } : {},
-          data: { ...message.data, title: message.title, body: message.body, ...message.link ? { link: message.link } : {} },
-          android: {
-            priority: "HIGH",
-            ttl: `${message.ttlSeconds ?? 86400}s`,
-            ...message.tag ? { collapse_key: message.tag } : {},
-            ...!inlineReply ? { notification: {
-              channel_id: message.channel,
-              ...message.tag ? { tag: message.tag } : {},
-              default_sound: true
-            } } : {}
-          },
-          webpush: {
-            headers: { Urgency: message.urgent ? "high" : "normal", TTL: String(message.ttlSeconds ?? 86400) },
-            notification: { icon: "/icon.svg", ...message.tag ? { tag: message.tag, renotify: true } : {}, ...message.urgent ? { requireInteraction: true } : {} },
-            ...message.link ? { fcm_options: { link: message.link } } : {}
-          }
-        }
-      };
+      const payload = buildFcmPayload(deviceToken, message, inlineReply);
       try {
         const response = await fetch(endpoint, {
           method: "POST",
@@ -1112,6 +1120,8 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
       const p = event.payload;
       const targets = p.recipients.filter((id2) => id2 !== p.initiatorId);
       if (!targets.length) return;
+      const expiresAt = Date.parse(event.occurredAt) + CALL_RING_MS;
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
       const [people, prefer, photo] = await Promise.all([
         profiles([p.initiatorId, ...targets]),
         preferences(targets),
@@ -1122,20 +1132,21 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
       const caller2 = byId.get(p.initiatorId)?.displayName ?? "Talkie";
       await deliver(targets, (userId) => {
         const pref = prefer(userId);
-        if (!pref.calls) return null;
+        const ttlSeconds = Math.ceil((expiresAt - Date.now()) / 1e3);
+        if (!pref.calls || ttlSeconds <= 0) return null;
         const w = words[byId.get(userId)?.locale ?? "bn"];
         const face = pref.show_preview && photo?.avatarUrl && photoRecipients.has(userId) ? { avatarUrl: photo.avatarUrl } : {};
         return {
           title: pref.show_preview ? caller2 : "Talkie",
           body: `${p.media === "video" ? w.videoCall : w.voiceCall}${p.group ? ` \xB7 ${w.groupCall}` : ""}`,
-          data: { type: "call", callId: p.callId, conversationId: p.conversationId, media: p.media, locale: byId.get(userId)?.locale ?? "bn", ...face },
+          data: { type: "call", callId: p.callId, conversationId: p.conversationId, media: p.media, expiresAt: String(expiresAt), locale: byId.get(userId)?.locale ?? "bn", ...face },
           channel: "calls",
           tag: p.callId,
           // same tag as the web app's own call notification, so the browser shows one
           urgent: true,
           link: `${origin}/app`,
           // A ring is useless a minute later.
-          ttlSeconds: 45
+          ttlSeconds
         };
       });
     },
@@ -1147,8 +1158,7 @@ function pushHandlers({ origin, db: db2, fcm: fcm2, log, profiles, avatar }) {
     },
     async callEnded(event) {
       const p = event.payload;
-      const missed = new Set(p.missedIds ?? []);
-      const others = (p.recipients ?? []).filter((id2) => id2 !== p.initiatorId && !missed.has(id2));
+      const others = [.../* @__PURE__ */ new Set([...p.recipients ?? [], ...p.missedIds ?? []])].filter((id2) => id2 !== p.initiatorId);
       if (others.length) await deliver(others, () => stopRinging(p.callId));
       const targets = p.missedIds ?? [];
       if (!targets.length) return;
