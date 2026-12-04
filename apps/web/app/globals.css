@@ -204,6 +204,15 @@
     background-size: 26px 26px;
     background-position: 0 0, 13px 13px;
   }
+  [data-custom-chat-theme] {
+    --wallpaper-dot: color-mix(in srgb, var(--bubble-out-text) 8%, transparent);
+    --bubble-out-meta: color-mix(in srgb, var(--bubble-out-text) 80%, transparent);
+    --bubble-ink-12: color-mix(in srgb, var(--bubble-out-text) 12%, transparent);
+    --bubble-ink-20: color-mix(in srgb, var(--bubble-out-text) 20%, transparent);
+    --bubble-ink-25: color-mix(in srgb, var(--bubble-out-text) 25%, transparent);
+    --bubble-ink-40: color-mix(in srgb, var(--bubble-out-text) 40%, transparent);
+    --bubble-ink-70: color-mix(in srgb, var(--bubble-out-text) 70%, transparent);
+  }
   .scrollbar-thin {
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;

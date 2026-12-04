@@ -70,6 +70,7 @@ interface MeetState {
   micOn: boolean;
   camOn: boolean;
   screenOn: boolean;
+  screenChanging: boolean;
   blur: boolean;
   handRaised: boolean;
   reactions: FloatingReaction[];
@@ -100,6 +101,7 @@ const initial: Omit<MeetState, 'code'> = {
   micOn: true,
   camOn: true,
   screenOn: false,
+  screenChanging: false,
   blur: false,
   handRaised: false,
   reactions: [],
@@ -282,15 +284,36 @@ export async function toggleCam() {
   }
 }
 
-export async function toggleScreen() {
+export async function changeScreenShare(enable: boolean, replace = false) {
   const room = get().room;
-  if (!room) return;
-  const next = !get().screenOn;
+  if (!room || get().screenChanging || (get().screenOn === enable && !replace)) return;
+  const local = room.localParticipant;
+  set({ screenChanging: true });
+  let pending: Awaited<ReturnType<typeof local.createScreenTracks>> = [];
   try {
-    await room.localParticipant.setScreenShareEnabled(next, screenCapture, screenPublish);
-    set({ screenOn: next });
+    if (!replace) {
+      await local.setScreenShareEnabled(enable, screenCapture, screenPublish);
+    } else {
+      // Keep sharing the current source while the browser's picker is open.
+      pending = await local.createScreenTracks(screenCapture);
+      if (get().room !== room) return;
+      const video = pending.find((track) => track.source === Track.Source.ScreenShare);
+      if (!video || video.mediaStreamTrack.readyState !== 'live') return;
+      if (local.isScreenShareEnabled) await local.setScreenShareEnabled(false);
+      if (get().room !== room) return;
+      await local.publishTrack(video, screenPublish);
+      pending = pending.filter((track) => track !== video);
+      const audio = pending.find((track) => track.source === Track.Source.ScreenShareAudio);
+      if (audio) {
+        await local.publishTrack(audio, screenPublish);
+        pending = pending.filter((track) => track !== audio);
+      }
+    }
   } catch (error) {
-    if ((error as Error).name !== 'NotAllowedError') notice('The host has turned off screen sharing');
+    if (get().room === room && (error as Error).name !== 'NotAllowedError') notice(enable ? 'Could not share your screen' : 'Could not stop sharing your screen');
+  } finally {
+    pending.forEach((track) => track.stop());
+    if (get().room === room) set({ screenOn: local.isScreenShareEnabled, screenChanging: false });
   }
 }
 

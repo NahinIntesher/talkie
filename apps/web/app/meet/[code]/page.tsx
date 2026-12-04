@@ -230,7 +230,7 @@ function Lobby() {
       {/* Preview */}
       <div className="min-w-0">
         <div className="relative aspect-[4/5] max-h-[58dvh] w-full overflow-hidden rounded-[1.75rem] bg-[#0d0f1a] shadow-float ring-1 ring-white/10 min-[480px]:aspect-video min-[480px]:max-h-none">
-          <video ref={video} autoPlay playsInline muted className={clsx('absolute inset-0 size-full scale-x-[-1] object-cover transition-[filter]', (!cam || denied) && 'invisible', blur && 'blur-md')} />
+          <video ref={video} autoPlay playsInline muted className={clsx('absolute inset-0 size-full scale-x-[-1] object-contain transition-[filter]', (!cam || denied) && 'invisible', blur && 'blur-md')} />
           {(!cam || denied) && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 pb-20 text-center">
               <span className="pointer-events-none absolute size-56 rounded-full bg-brand/15 blur-3xl" aria-hidden />

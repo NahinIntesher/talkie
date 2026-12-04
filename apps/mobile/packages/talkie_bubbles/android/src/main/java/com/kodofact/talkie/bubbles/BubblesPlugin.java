@@ -55,7 +55,6 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
         context = engine.getApplicationContext();
         channel = new MethodChannel(engine.getBinaryMessenger(), "talkie/bubbles");
         channel.setMethodCallHandler(this);
-        ChatHeads.get(context).watchApp();
         audioRoutes = new AudioRoutes(context, engine.getBinaryMessenger());
     }
 
@@ -127,8 +126,6 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                 case "status" -> {
                     Map<String, Boolean> status = new HashMap<>();
                     status.put("supported", Build.VERSION.SDK_INT >= 30);
-                    if (validId(device) && device.equals(preferences().getString(DEVICE, null))
-                            && device.equals(ChatHeads.prefs(context).getString(ChatHeads.ENABLED_DEVICE, null))) disable(device);
                     status.put("enabled", validId(device) && device.equals(preferences().getString(DEVICE, null)));
                     status.put("notifications", notifications().areNotificationsEnabled());
                     status.put("allowed", allowed());
@@ -136,7 +133,6 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                 }
                 case "enable" -> {
                     if (Build.VERSION.SDK_INT >= 30 && validId(device)) {
-                        disableHeads(device);
                         preferences().edit().putString(DEVICE, device).apply();
                     }
                     result.success(null);
@@ -173,16 +169,12 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                     // call over other apps (while the phone is in use) needs "Display over other apps".
                     Map<String, Boolean> status = new HashMap<>();
                     status.put("fullScreen", Build.VERSION.SDK_INT < 34 || notifications().canUseFullScreenIntent());
-                    status.put("overlay", Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context));
                     result.success(status);
                 }
                 case "callScreenSettings" -> {
-                    String kind = call.argument("kind");
-                    Intent settings = "overlay".equals(kind)
-                            ? new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.getPackageName()))
-                            : Build.VERSION.SDK_INT >= 34
-                                    ? new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + context.getPackageName()))
-                                    : new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName());
+                    Intent settings = Build.VERSION.SDK_INT >= 34
+                            ? new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + context.getPackageName()))
+                            : new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName());
                     settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     try {
                         context.startActivity(settings);
@@ -192,24 +184,12 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                     }
                     result.success(null);
                 }
-                case "ringCall" -> {
-                    // From the push handler: the app's call service shows the call and rings, once, for its whole life.
-                    Map<String, Object> args = call.arguments();
-                    Intent service = new Intent().setClassName(context, context.getPackageName() + ".OngoingCallService");
-                    if (args != null) for (Map.Entry<String, Object> entry : args.entrySet()) {
-                        Object value = entry.getValue();
-                        if (value instanceof String text) service.putExtra(entry.getKey(), text);
-                        else if (value instanceof Boolean flag) service.putExtra(entry.getKey(), flag.booleanValue());
-                        else if (value instanceof Number number) service.putExtra(entry.getKey(), number.longValue());
-                    }
-                    // Talkie will open its full-screen call itself (launchCall), so the notice need not pop up on top of it.
-                    service.putExtra("quiet", Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(context));
-                    try {
-                        if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service); else context.startService(service);
-                        result.success(true);
-                    } catch (RuntimeException notAllowed) {
-                        result.success(args != null && postCallNotice(args));
-                    }
+                case "notificationSettings" -> {
+                    Intent settings = Build.VERSION.SDK_INT >= 26
+                            ? new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName())
+                            : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.getPackageName()));
+                    context.startActivity(settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    result.success(null);
                 }
                 case "loadAvatar" -> {
                     // Fetch the caller's photo once, off the main thread, for the call notifications.
@@ -229,73 +209,10 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                     try { context.startService(service); } catch (RuntimeException ignored) { }
                     result.success(null);
                 }
-                case "launchCall" -> {
-                    // From the push handler: bring up the full-screen call at once, as WhatsApp does, when the
-                    // person allowed Talkie to show calls over other apps. Otherwise the notification remains.
-                    String payload = call.argument("payload");
-                    boolean allowed = Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(context);
-                    Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
-                    if (allowed && launch != null && payload != null && payload.length() < 8192) {
-                        context.startActivity(launch.setAction("talkie.INCOMING_CALL").putExtra("payload", payload)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
-                        result.success(true);
-                    } else {
-                        result.success(false);
-                    }
-                }
-                // Messenger-style chat heads (drawn over other apps; see ChatHeads).
-                case "headsStatus" -> {
-                    Map<String, Boolean> status = new HashMap<>();
-                    status.put("supported", true);
-                    status.put("permission", ChatHeads.canDraw(context));
-                    status.put("enabled", validId(device) && device.equals(ChatHeads.prefs(context).getString(ChatHeads.ENABLED_DEVICE, null)));
-                    result.success(status);
-                }
-                case "headsEnable" -> {
-                    if (validId(device)) {
-                        if (device.equals(preferences().getString(DEVICE, null))) disable(device);
-                        var prefs = ChatHeads.prefs(context);
-                        if (!device.equals(prefs.getString(ChatHeads.ENABLED_DEVICE, null))) ChatHeads.get(context).clear();
-                        prefs.edit().putString(ChatHeads.ENABLED_DEVICE, device).apply();
-                    }
-                    result.success(ChatHeads.canDraw(context));
-                }
-                case "headsDisable" -> {
-                    disableHeads(device);
-                    result.success(null);
-                }
-                case "headsPermission" -> {
-                    if (binding != null && Build.VERSION.SDK_INT >= 23) {
-                        Intent overlay = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.getPackageName()));
-                        try {
-                            binding.getActivity().startActivity(overlay);
-                        } catch (ActivityNotFoundException missing) {
-                            binding.getActivity().startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.getPackageName())));
-                        }
-                    }
-                    result.success(null);
-                }
-                case "showHead" -> {
-                    String conversation = call.argument("conversation");
-                    boolean shown = ChatHeads.active(context, device) && validId(conversation)
-                            && ChatHeads.get(context).show(device, conversation, call.argument("title"), call.argument("text"), call.argument("avatar"), !Boolean.FALSE.equals(call.argument("unread")));
-                    result.success(shown);
-                }
-                case "headList" -> result.success(ChatHeads.active(context, device) ? ChatHeads.get(context).list(device) : java.util.Collections.emptyList());
-                case "selectHead" -> {
-                    String conversation = call.argument("conversation");
-                    boolean selected = false;
-                    if (binding != null && binding.getActivity() instanceof FloatingChatActivity panel && panel.isChatHead()
-                            && ChatHeads.active(context, device) && validId(conversation)) {
-                        selected = ChatHeads.get(context).select(device, conversation);
-                        if (selected) panel.getIntent().putExtra(CONVERSATION, conversation);
-                    }
-                    result.success(selected);
-                }
-                case "hideHead" -> {
-                    String conversation = call.argument("conversation");
-                    if (validId(conversation)) ChatHeads.get(context).hide(conversation);
-                    result.success(null);
+                case "pushDevice" -> {
+                    var saved = context.getSharedPreferences("talkie_push", Context.MODE_PRIVATE).edit();
+                    if (validId(device)) saved.putString("device", device); else saved.remove("device");
+                    result.success(saved.commit());
                 }
                 case "takeOpen" -> {
                     result.success(pending);
@@ -333,14 +250,6 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
         if (!ids.isEmpty()) {
             manager.removeDynamicShortcuts(ids);
             manager.removeLongLivedShortcuts(ids);
-        }
-    }
-
-    private void disableHeads(String device) {
-        var prefs = ChatHeads.prefs(context);
-        if (validId(device) && device.equals(prefs.getString(ChatHeads.ENABLED_DEVICE, null))) {
-            prefs.edit().remove(ChatHeads.ENABLED_DEVICE).apply();
-            ChatHeads.get(context).clear();
         }
     }
 
@@ -420,7 +329,7 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
         return Icon.createWithAdaptiveBitmap(Avatars.adaptive(title));
     }
 
-    private static int callNoticeId(String callId) {
+    public static int callNoticeId(String callId) {
         int hash = 19;
         for (int i = 0; i < callId.length(); i++) hash = (31 * hash + callId.charAt(i)) & 0x7fffffff;
         return hash;
@@ -430,7 +339,7 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
      * When Android does not let the call service start (battery limits on some phones), the call still shows the
      * proper way: full screen, the phone's ringtone, and Decline / Answer on the notification. Never a plain banner.
      */
-    private boolean postCallNotice(Map<String, Object> args) {
+    public static boolean postCallNotice(Context context, Map<String, Object> args) {
         String id = (String) args.get("id");
         String payload = (String) args.get("payload");
         Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
@@ -442,7 +351,7 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
         Object until = args.get("ringUntil");
         long left = until instanceof Number number ? number.longValue() - System.currentTimeMillis() : 45_000L;
         if (left <= 0) return false;
-        NotificationManager manager = notifications();
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
         String channelId = "incoming_call_ring";
         if (Build.VERSION.SDK_INT >= 26) {
             android.app.NotificationChannel channel = new android.app.NotificationChannel(channelId, String.valueOf(args.getOrDefault("channel", "Calls")), NotificationManager.IMPORTANCE_HIGH);

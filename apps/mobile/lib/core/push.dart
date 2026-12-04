@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data' show BytesBuilder, Int32List;
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -17,17 +18,10 @@ import 'notification_reply.dart';
 
 @pragma('vm:entry-point')
 Future<void> backgroundMessage(RemoteMessage message) async {
-  final type = message.data['type'];
-  // The call was answered elsewhere, cancelled or missed: stop ringing.
-  if (type == 'missed-call' || type == 'call-ended') await Push.instance.stopRinging(message.data['callId']);
-  if ((type != 'message' && type != 'call') || message.notification != null) return;
+  if (message.data['type'] != 'message' || message.notification != null) return;
   await Firebase.initializeApp();
   await Push.instance._local(message.data['locale'] != 'en');
-  if (type == 'call') {
-    await Push.instance._showIncomingCall(message);
-  } else {
-    await Push.instance._showMessage(message, null);
-  }
+  await Push.instance._showMessage(message, null, background: true);
 }
 
 /// Push notifications through Firebase Cloud Messaging.
@@ -59,11 +53,6 @@ class Push {
   bool get available => _ready;
 
   int _callNoticeId(String id) => id.codeUnits.fold(19, (hash, digit) => (31 * hash + digit) & 0x7fffffff);
-
-  Future<bool> requestFullScreenCalls() async {
-    final android = _notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    return await android?.requestFullScreenIntentPermission() ?? false;
-  }
 
   /// Called once at start-up, before the first screen.
   Future<void> init({required bool bangla}) async {
@@ -130,60 +119,6 @@ class Push {
     }
   }
 
-  Future<void> _showIncomingCall(RemoteMessage message) async {
-    final id = message.data['callId'];
-    final device = message.data['deviceId'];
-    if (id is! String || !validBubbleId(id) || device is! String) return;
-    final saved = await _storage.read(key: 'talkie.device');
-    if (saved == null || jsonDecode(saved)['deviceId'] != device) return;
-    final sentAt = message.sentTime;
-    final left = sentAt == null ? 45_000 : 45_000 - DateTime.now().difference(sentAt).inMilliseconds;
-    if (left <= 0) return;
-    final english = message.data['locale'] == 'en';
-    final video = message.data['media'] == 'video';
-    final avatar = message.data['avatarUrl'] as String?;
-    // One native ringer for the whole call (WhatsApp-style): it shows the call screen and rings until answered,
-    // declined or timed out, and is not restarted when the app opens.
-    final ringing = await bubbleChannel.invokeMethod<bool>('ringCall', {
-      'id': 'incoming:$id',
-      'title': (message.data['title'] as String?)?.trim().isNotEmpty == true ? message.data['title'] as String : 'Talkie',
-      'status': message.data['body'] as String? ?? (english ? 'Incoming call' : 'কল আসছে'),
-      'channel': english ? 'Incoming calls' : 'আসা কল',
-      'video': video,
-      'incoming': true,
-      'tone': 'incoming',
-      'ringUntil': DateTime.now().millisecondsSinceEpoch + left,
-      'since': 0,
-      'payload': jsonEncode(message.data),
-      if (avatar != null) 'avatarUrl': Config.asset(avatar),
-      'origin': Config.origin,
-      'missedText': english ? (video ? 'Missed video call' : 'Missed voice call') : (video ? 'মিসড ভিডিও কল' : 'মিসড ভয়েস কল'),
-      'declineLabel': english ? 'Decline' : 'কেটে দিন',
-      'answerLabel': english ? 'Answer' : 'ধরুন',
-    }).catchError((Object _) => false);
-    if (ringing == true) {
-      await bubbleChannel.invokeMethod<bool>('launchCall', {'payload': jsonEncode(message.data)}).catchError((Object _) => false);
-      return;
-    }
-    await _notifications.show(
-      id: _callNoticeId(id),
-      title: message.data['title'] as String?,
-      body: message.data['body'] as String?,
-      payload: jsonEncode(message.data),
-      notificationDetails: NotificationDetails(android: AndroidNotificationDetails(
-        'incoming_calls', message.data['locale'] == 'en' ? 'Calls' : 'কল',
-        importance: Importance.max, priority: Priority.high, category: AndroidNotificationCategory.call,
-        sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
-        audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
-        fullScreenIntent: true, timeoutAfter: left.clamp(1, 45_000),
-        ongoing: true, additionalFlags: Int32List.fromList([4]), // FLAG_INSISTENT: rings until answered.
-        tag: id, visibility: NotificationVisibility.private,
-      )),
-    );
-    // With "display over other apps", open the full-screen call at once (like WhatsApp), also when the phone is in use.
-    await bubbleChannel.invokeMethod<bool>('launchCall', {'payload': jsonEncode(message.data)}).catchError((Object _) => false);
-  }
-
   Future<void> stopRinging(Object? id) async {
     if (id is! String || !validBubbleId(id)) return;
     await bubbleChannel.invokeMethod<void>('endCall', {'id': 'incoming:$id'}).catchError((Object _) {});
@@ -193,8 +128,8 @@ class Push {
   Future<void> dismissIncomingCall(String id) => _notifications.cancel(id: _callNoticeId(id), tag: id);
 
   /// After sign-in: ask for permission and tell the server where to reach this device.
-  Future<void> register({required String? Function() openChat, bool requestPermission = true}) async {
-    if (!_ready || _registering) return;
+  Future<void> register({required String? device, required String? Function() openChat, required VoidCallback incoming, bool requestPermission = true}) async {
+    if (!_ready || _registering || !validBubbleId(device)) return;
     if (_refresh != null) {
       if (_unsentToken case final token?) await _send(token);
       return;
@@ -210,11 +145,22 @@ class Push {
         await _storage.write(key: _permissionAsked, value: '1');
       }
       if (session != _session || settings.authorizationStatus != AuthorizationStatus.authorized) return;
+      if (bubblePlatform && await bubbleChannel.invokeMethod<bool>('pushDevice', {'device': device}) != true) return;
+      if (session != _session) return;
       // Android sends a Firebase Installation ID here. FCM HTTP v1 also accepts it in the token field.
-      _refresh = fcm.onRegistered.listen((installationId) => _send(installationId));
+      _refresh = fcm.onRegistered.listen((installationId) {
+        if (session == _session) unawaited(_send(installationId));
+      });
       await fcm.register();
       if (session != _session) return;
-      _foreground = FirebaseMessaging.onMessage.listen((message) => _showMessage(message, openChat()));
+      _foreground = FirebaseMessaging.onMessage.listen((message) {
+        if (message.data['type'] == 'call' && message.data['deviceId'] == device) {
+          incoming();
+        } else {
+          final visible = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+          unawaited(_showMessage(message, visible ? openChat() : null, background: !visible));
+        }
+      });
     } catch (error) {
       await _refresh?.cancel();
       _refresh = null;
@@ -224,7 +170,7 @@ class Push {
     }
   }
 
-  Future<void> _showMessage(RemoteMessage message, String? activeChat) async {
+  Future<void> _showMessage(RemoteMessage message, String? activeChat, {bool background = false}) async {
     final id = message.data['conversationId'];
     final missed = message.data['type'] == 'missed-call';
     if ((!missed && message.data['type'] != 'message') || id is! String || !validBubbleId(id) || (!missed && id == activeChat)) return;
@@ -251,7 +197,7 @@ class Push {
         );
         return;
       }
-      final opened = await _openText(message.data);
+      final opened = await _openText(message.data).timeout(const Duration(milliseconds: 850), onTimeout: () => null);
       await _postChat(
         conversation: id,
         device: device as String?,
@@ -263,6 +209,8 @@ class Push {
         senderName: message.data['sn'] as String? ?? message.data['senderName'] as String?,
         group: message.data['g'] == '1',
         stack: true,
+        background: background,
+        when: message.sentTime?.millisecondsSinceEpoch,
       );
     } catch (error) {
       debugPrint('Talkie push: could not show a message notification ($error)');
@@ -337,24 +285,19 @@ class Push {
     } catch (_) {}
     lines = [...lines, {'s': sender, 't': text, 'at': DateTime.now().millisecondsSinceEpoch}];
     if (lines.length > 7) lines = lines.sublist(lines.length - 7);
-    await _storage.write(key: key, value: jsonEncode(lines));
+    try {
+      await _storage.write(key: key, value: jsonEncode(lines));
+    } catch (_) {}
     return lines;
   }
 
   Future<bool> _postChat({required String conversation, required String? device, required String? user,
     required String title, required String? body, required String? locale, String? avatarUrl, String? senderName, bool expand = false,
-    bool group = false, bool stack = false}) async {
+    bool group = false, bool stack = false, bool background = false, int? when}) async {
     if (title.trim().isEmpty) title = 'Talkie';
     final state = await bubbleStatus(device);
-    // Chat heads (Messenger-style, over other apps) take the place of Android's own bubbles when on.
-    final headState = expand ? null : await chatHeadStatus(device);
-    final heads = headState != null && headState.enabled && headState.permission;
-    final bubble = !heads && state.enabled && state.supported;
+    final bubble = state.enabled && state.supported;
     final avatar = await _avatarBytes(avatarUrl);
-    if (heads) {
-      await showChatHead(device: device, conversation: conversation, title: title,
-        text: group && senderName != null ? '$senderName: ${body ?? ''}' : body, avatar: avatar);
-    }
     var id = 0;
     for (final digit in conversation.codeUnits) {
       id = (31 * id + digit) & 0x7fffffff;
@@ -380,6 +323,8 @@ class Push {
         visibility: NotificationVisibility.private,
         largeIcon: avatar == null ? null : ByteArrayAndroidBitmap(avatar),
         silent: expand,
+        onlyAlertOnce: background,
+        when: when,
         // A chat-style notification: long messages expand to full length, several messages stack in one card.
         styleInformation: MessagingStyleInformation(
           Person(name: locale == 'en' ? 'You' : 'আপনি'),
@@ -418,6 +363,7 @@ class Push {
   Future<void> unregister({bool server = true}) async {
     if (!_ready) return;
     _session++;
+    if (bubblePlatform) await bubbleChannel.invokeMethod<bool>('pushDevice', {'device': null}).catchError((Object _) => false);
     _unsentToken = null;
     await _refresh?.cancel();
     _refresh = null;

@@ -260,11 +260,32 @@ async function main() {
   for (const person of [ayesha, rafi, mim]) person.socket?.disconnect();
 }
 
+async function checkSelfChat(source: Person, receiver: Person, outsider: Person) {
+  const open = (person: Person) => call('chat', '/chat/conversations/direct', { token: person.token, body: { userId: person.userId } });
+  const [first, otherDevice] = await Promise.all([open(source), open(receiver)]);
+  const chat = first.body.conversation;
+  check('the same account opens one self-chat across devices', first.status === 200 && otherDevice.status === 200 &&
+    chat?.peerId === source.userId && chat?.id === otherDevice.body.conversation?.id);
+  if (!chat?.id) return;
+  const details = await call('chat', `/chat/conversations/${chat.id}`, { token: source.token });
+  check('only the owner is a self-chat member', details.body.members?.length === 1 && details.body.members[0]?.userId === source.userId);
+  const sent = await send(source, chat.id, 'Private reminder');
+  check('a message to yourself is stored', sent.status === 201);
+  if (sent.status !== 201) return;
+  check('a second device gets the live self-chat message', !!(await until(() => receiver.events.find((event) => event.event === 'chat:message' && event.payload.messageId === sent.body.message.id))));
+  check('a second device decrypts the saved message', (await readAll(receiver, chat.id, new Map([[source.deviceId, source.keys.publicKey]]))).at(-1) === 'Private reminder');
+  const listed = await call('chat', '/chat/conversations', { token: receiver.token });
+  check('self-chat does not have unread messages', listed.body.conversations?.some((item: { id: string; unreadCount: number }) => item.id === chat.id && item.unreadCount === 0));
+  const outside = await call('chat', `/chat/conversations/${chat.id}/messages`, { token: outsider.token });
+  check('other accounts cannot read the self-chat', outside.status === 404);
+}
+
 async function checkHistory(source: Person, email: string, outsider: Person, conversationId: string, messageId: string, deletedId: string, known: Map<string, string>) {
   const receiver = await signUp(source.name, email);
   const target = { deviceId: receiver.deviceId, identityKey: receiver.keys.publicKey };
   await connect(receiver);
   try {
+  await checkSelfChat(source, receiver, outsider);
   check('the new device can request old history', (await call('chat', '/chat/history/requests', { token: receiver.token, body: {} })).status === 200);
   const pending = await call('chat', '/chat/history/requests', { token: source.token });
   check('the old device sees the new device’s request', pending.body.incoming?.some((entry: { deviceId: string }) => entry.deviceId === receiver.deviceId));

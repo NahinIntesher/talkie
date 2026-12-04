@@ -192,7 +192,6 @@ class Session extends ChangeNotifier {
     user = null;
     keys = null;
     deviceId = null;
-    await setChatHeads(oldDevice, false).catchError((Object _) {});
     if (oldDevice != null) await Media.clearDeviceCache(oldDevice).catchError((Object _) {});
     if (expectedDevice == null || await _ownsStoredDevice(expectedDevice!)) {
       await _storage.delete(key: _refreshKey);

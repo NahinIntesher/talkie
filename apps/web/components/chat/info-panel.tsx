@@ -36,17 +36,19 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
   const [description, setDescription] = useState('');
 
   useEffect(() => {
-    if (conversation?.peerId) void engine.refreshProfile(conversation.peerId).catch(() => {});
-  }, [conversation?.peerId]);
+    if (conversation?.peerId && conversation.peerId !== me) void engine.refreshProfile(conversation.peerId).catch(() => {});
+  }, [conversation?.peerId, me]);
 
   if (!conversation) return null;
   const fail = (error: unknown) => toast(error instanceof ApiError ? error.message : s.failed, 'error');
   const group = conversation.group;
-  const peer = conversation.peerId ? state.profiles[conversation.peerId] : undefined;
+  const self = conversation.peerId != null && conversation.peerId === me;
+  const profile = conversation.peerId ? state.profiles[conversation.peerId] : undefined;
+  const peer = self ? undefined : profile;
   const myRole = members.find((m) => m.userId === me)?.role ?? conversation.role;
   const isAdmin = myRole === 'admin' || myRole === 'owner';
   const canEditInfo = !!group && (group.editInfoPolicy === 'all' || isAdmin);
-  const title = conversationTitle(state, conversation);
+  const title = conversationTitle(state, conversation, s.selfChat);
 
   const patchGroup = async (body: object) => {
     try {
@@ -93,7 +95,7 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
                 <Users className="size-12" aria-hidden />
               </span>
             ) : (
-              <Avatar name={title} src={group?.avatarUrl ?? peer?.avatarUrl} size={112} className="shadow-float" />
+              <Avatar name={title} src={group?.avatarUrl ?? profile?.avatarUrl} size={112} className="shadow-float" />
             )}
             {canEditInfo && (
               <>
@@ -121,7 +123,7 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
             )}
           </label>
           <h3 className="mt-4 text-xl font-extrabold">{title}</h3>
-          <p className="mt-1 text-sm text-muted">{group ? s.members.replace('{n}', String(group.memberCount)) : peer ? `@${peer.username}` : ''}</p>
+          <p className="mt-1 text-sm text-muted">{group ? s.members.replace('{n}', String(group.memberCount)) : self ? s.selfChatHint : peer ? `@${peer.username}` : ''}</p>
           {canEditInfo && (
             <Button
               size="sm"
@@ -166,7 +168,7 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
           />
         </Section>
 
-        {!group && (
+        {!group && !self && (
           <Section title={s.safety} icon={<ShieldCheck className="size-4" />}>
             <button onClick={() => void showSafety()} className="text-left text-sm leading-relaxed text-muted hover:text-text">
               {s.verifyCode}

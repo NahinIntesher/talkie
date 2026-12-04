@@ -60,12 +60,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _openFromPush();
       unawaited(_openFromBubble());
       unawaited(_openMeetLink());
-      push.register(openChat: () => chat.activeId);
-      Timer(const Duration(seconds: 3), () async {
+      unawaited(() async {
+        final calls = context.read<Calls>();
+        await push.register(device: chat.session.deviceId, openChat: () => chat.activeId, incoming: calls.checkIncoming);
         if (!mounted) return;
         await offerFullScreenCalls(context);
         if (mounted) await offerChatBackup(context);
-      });
+      }());
     });
     callHook = (context, conversation, video) async {
       final error = await context.read<Calls>().start(conversation.id, video);
@@ -121,8 +122,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       chat.resumed();
       replies.flush(chat);
-      context.read<Calls>().checkIncoming();
-      push.register(openChat: () => chat.activeId, requestPermission: false);
+      final calls = context.read<Calls>();
+      calls.checkIncoming();
+      push.register(device: chat.session.deviceId, openChat: () => chat.activeId, incoming: calls.checkIncoming, requestPermission: false);
     } else if (state == AppLifecycleState.paused) {
       chat.appVisible = false;
     }

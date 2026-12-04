@@ -45,6 +45,7 @@ class Meeting extends ChangeNotifier {
   bool frontCamera = true;
   bool speakerOn = true;
   bool screenOn = false;
+  bool screenChanging = false;
 
   /// How the call is laid out, like Google Meet's "Adjust view": auto, tiled, spotlight or sidebar.
   /// Remembered on this phone.
@@ -336,33 +337,35 @@ class Meeting extends ChangeNotifier {
 
   /// Shares this phone's screen. Android asks the person first, then the ongoing-call service
   /// is told a screen is being captured (Android 14 requires that before capture starts).
-  Future<String?> toggleScreen() async {
+  Future<String?> changeScreenShare({required bool enable, bool replace = false}) async {
     final me = room?.localParticipant;
-    if (me == null) return null;
+    if (me == null || screenChanging || (screenOn == enable && !replace)) return null;
     final android = defaultTargetPlatform == TargetPlatform.android;
-    if (screenOn) {
-      try {
-        await me.setScreenShareEnabled(false);
-      } catch (_) {}
-      screenOn = false;
-      if (android) unawaited(_native.invokeMethod<bool>('screen', false).catchError((Object _) => false));
-      _changed();
-      return null;
-    }
+    screenChanging = true;
+    _changed();
+    var foregroundCapture = false;
     try {
+      if (screenOn) {
+        await me.setScreenShareEnabled(false);
+        screenOn = false;
+        if (android) await _native.invokeMethod<bool>('screen', false).catchError((Object _) => false);
+        _changed();
+      }
+      if (!enable || room?.localParticipant != me) return null;
       if (android) {
-        if (!await Helper.requestCapturePermission()) return null;
-        await _native.invokeMethod<bool>('screen', true);
+        if (!await Helper.requestCapturePermission() || room?.localParticipant != me) return null;
+        foregroundCapture = await _native.invokeMethod<bool>('screen', true) == true;
+        if (!foregroundCapture) throw StateError('Screen capture could not start');
       }
       await me.setScreenShareEnabled(true, captureScreenAudio: false);
       screenOn = true;
-      _changed();
       return null;
     } catch (error) {
-      if (android) unawaited(_native.invokeMethod<bool>('screen', false).catchError((Object _) => false));
-      screenOn = false;
-      _changed();
+      if (foregroundCapture) await _native.invokeMethod<bool>('screen', false).catchError((Object _) => false);
       return '$error';
+    } finally {
+      screenChanging = false;
+      _changed();
     }
   }
 

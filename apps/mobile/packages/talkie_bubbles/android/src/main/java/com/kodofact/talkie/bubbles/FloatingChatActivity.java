@@ -4,24 +4,20 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.util.Log;
-import android.view.Gravity;
-import android.view.WindowManager;
 import androidx.annotation.NonNull;
 import io.flutter.embedding.android.FlutterActivity;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
 
 public final class FloatingChatActivity extends FlutterActivity {
-    static final String CHAT_HEAD = "talkie.chat_head";
     private SharedPreferences preferences;
     private final SharedPreferences.OnSharedPreferenceChangeListener featureChanged =
             (prefs, name) -> { if (!isEnabled()) finish(); };
 
     @Override
     protected void onCreate(Bundle state) {
-        if (isChatHead()) setTheme(R.style.TalkieChatHeadPanel);
         super.onCreate(state);
-        preferences = isChatHead() ? ChatHeads.prefs(this) : getSharedPreferences("talkie_conversation_bubbles", Context.MODE_PRIVATE);
+        preferences = getSharedPreferences("talkie_conversation_bubbles", Context.MODE_PRIVATE);
         preferences.registerOnSharedPreferenceChangeListener(featureChanged);
         if (!isEnabled()) finish();
     }
@@ -34,37 +30,7 @@ public final class FloatingChatActivity extends FlutterActivity {
 
     private boolean isEnabled() {
         String device = getIntent().getStringExtra(BubblesPlugin.DEVICE);
-        if (isChatHead()) return BubblesPlugin.validId(device) && ChatHeads.active(this, device);
         return BubblesPlugin.validId(device) && device.equals(preferences.getString(BubblesPlugin.DEVICE, null));
-    }
-
-    boolean isChatHead() {
-        return getIntent().getBooleanExtra(CHAT_HEAD, false);
-    }
-
-    @Override
-    public void onResume() {
-        super.onResume();
-        if (!isChatHead()) return;
-        if (!isEnabled()) { finish(); return; }
-        sizePanel();
-    }
-
-    @Override
-    public void onConfigurationChanged(@NonNull android.content.res.Configuration config) {
-        super.onConfigurationChanged(config);
-        if (isChatHead()) sizePanel();
-    }
-
-    private void sizePanel() {
-        var metrics = getResources().getDisplayMetrics();
-        var window = getWindow();
-        int width = Math.min(metrics.widthPixels - Math.round(24 * metrics.density), Math.round(560 * metrics.density));
-        int height = Math.min(Math.round(metrics.heightPixels * 0.82f), Math.round(760 * metrics.density));
-        window.setGravity(Gravity.CENTER);
-        window.setLayout(width, height);
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        setFinishOnTouchOutside(true);
     }
 
     /**
@@ -113,7 +79,7 @@ public final class FloatingChatActivity extends FlutterActivity {
         String device = getIntent().getStringExtra(BubblesPlugin.DEVICE);
         String conversation = getIntent().getStringExtra(BubblesPlugin.CONVERSATION);
         return BubblesPlugin.validId(device) && BubblesPlugin.validId(conversation)
-                ? "/floating-chat/" + device + "/" + conversation + (isChatHead() ? "/head" : "")
+                ? "/floating-chat/" + device + "/" + conversation
                 : "/floating-chat";
     }
 }

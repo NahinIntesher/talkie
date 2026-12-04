@@ -117,7 +117,7 @@ export function VideoTile({
  * Google Meet-style gallery: every tile the same size, as large as the space allows, never overlapping;
  * the last row is centred. The number of columns is worked out from the space the stage really has.
  */
-export function Gallery({ people, render }: { people: Participant[]; render: (p: Participant, compact: boolean) => ReactNode }) {
+export function Gallery({ people, render, fitCameras = false }: { people: Participant[]; render: (p: Participant, compact: boolean) => ReactNode; fitCameras?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -134,28 +134,47 @@ export function Gallery({ people, render }: { people: Participant[]; render: (p:
   const count = people.length;
   const width = Math.max(0, size.width - pad * 2);
   const height = Math.max(0, size.height - pad * 2);
+  const cameraRatios = fitCameras ? people.map((person) => {
+    const publication = person.getTrackPublication(Track.Source.Camera);
+    if (publication?.isMuted) return null;
+    const dims = publication?.track?.mediaStreamTrack.getSettings() ?? publication?.dimensions;
+    return dims?.width && dims.height ? dims.width / dims.height : null;
+  }) : [];
+  const minRatio = fitCameras && (height > width || cameraRatios.some((ratio) => ratio !== null && ratio < 1)) ? 9 / 16 : 3 / 4;
   // Try every column count and keep the one with the biggest tiles. Tiles may be anywhere from
   // 16:9 to 3:4, so on a phone held upright people fill the screen instead of thin strips.
   let best = { tileWidth: 0, tileHeight: 0 };
+  let bestArea = 0;
   for (let columns = 1; columns <= count; columns++) {
     const rows = Math.ceil(count / columns);
     const cellWidth = (width - gap * (columns - 1)) / columns;
     const cellHeight = (height - gap * (rows - 1)) / rows;
     if (cellWidth <= 0 || cellHeight <= 0) continue;
-    const ratio = Math.min(16 / 9, Math.max(3 / 4, cellWidth / cellHeight));
+    const ratio = Math.min(16 / 9, Math.max(minRatio, cellWidth / cellHeight));
     const tileWidth = Math.min(cellWidth, cellHeight * ratio);
     const tileHeight = tileWidth / ratio;
-    if (tileWidth * tileHeight > best.tileWidth * best.tileHeight) best = { tileWidth, tileHeight };
+    const area = fitCameras ? cameraRatios.reduce<number>((total, cameraRatio) => {
+      if (!cameraRatio) return total + tileWidth * tileHeight;
+      const visibleWidth = Math.min(tileWidth, tileHeight * cameraRatio);
+      return total + visibleWidth * visibleWidth / cameraRatio;
+    }, 0) : tileWidth * tileHeight;
+    if (area > bestArea) {
+      bestArea = area;
+      best = { tileWidth, tileHeight };
+    }
   }
   // Very many people on a small screen: keep tiles usable and let the stage scroll.
-  const tileWidth = Math.max(best.tileWidth, Math.min(width, 140));
-  const tileHeight = best.tileWidth ? (tileWidth * best.tileHeight) / best.tileWidth : (tileWidth * 9) / 16;
+  const minimum = fitCameras ? (width < 420 ? 148 : 176) : 140;
+  const needsScroll = fitCameras && (best.tileWidth < minimum || best.tileHeight < 96);
+  const columns = Math.max(1, Math.min(count, Math.floor((width + gap) / (minimum + gap))));
+  const tileWidth = needsScroll ? (width - gap * (columns - 1)) / columns : Math.max(best.tileWidth, Math.min(width, minimum));
+  const tileHeight = needsScroll ? tileWidth / (minRatio < 3 / 4 ? 0.9 : 1.35) : best.tileWidth ? (tileWidth * best.tileHeight) / best.tileWidth : (tileWidth * 9) / 16;
   return (
     <div ref={box} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
       <div className="flex min-h-full flex-wrap content-center items-center justify-center" style={{ gap, padding: pad }}>
         {size.width > 0 &&
           people.map((p) => (
-            <div key={p.identity} style={{ width: tileWidth, height: tileHeight }} className="[&>*]:size-full">
+            <div key={p.identity} style={{ width: tileWidth, height: tileHeight }} className={clsx('[&>*]:size-full', needsScroll && '[content-visibility:auto]')}>
               {render(p, tileWidth < 300)}
             </div>
           ))}

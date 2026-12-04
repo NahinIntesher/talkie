@@ -76,6 +76,10 @@ class OngoingCallService : Service() {
 
     val incomingId: String? get() = sessionId?.takeIf { it.startsWith("incoming:") }
 
+    fun cancelIncoming(id: String) {
+        if (incomingId == id) finish()
+    }
+
     /** A call or meeting is in progress (not just ringing). */
     val inCall: Boolean get() = sessionId?.let { it.startsWith("call:") || it.startsWith("meet:") } == true
 
@@ -189,7 +193,7 @@ class OngoingCallService : Service() {
             .setStyle(style.setIsVideo(video))
             .setContentTitle(title).setContentText(status)
             .setContentIntent(open("open", 713))
-            .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+            .setOngoing(true).setOnlyAlertOnce(true).setSilent(!incoming || quiet)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(if (incoming) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
