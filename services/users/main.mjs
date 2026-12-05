@@ -962,20 +962,8 @@ function registerRoutes(app, db2, ids2, guards2, mediaUrl, ownsAvatar) {
     );
     return { ...DEFAULT_AUDIENCE, ...Object.fromEntries(rows.map((row) => [row.setting_key, row.audience])) };
   };
-  const publicView = async (viewerId, row) => {
+  const profileView = (viewerId, row, privacy, relation) => {
     if (viewerId === row.user_id) return { ...ownView(row), lastSeenAt: row.last_seen_at?.toISOString() ?? null, isContact: false, blockedByMe: false };
-    const [privacy, relation] = await Promise.all([
-      privacyOf(row.user_id),
-      db2.one(
-        `SELECT
-           EXISTS(SELECT 1 FROM contacts WHERE owner_id = ? AND contact_id = ?) AS in_their_contacts,
-           EXISTS(SELECT 1 FROM contacts WHERE owner_id = ? AND contact_id = ?) AS in_my_contacts,
-           EXISTS(SELECT 1 FROM blocks WHERE blocker_id = ? AND blocked_id = ?) AS blocked_by_me,
-           EXISTS(SELECT 1 FROM blocks WHERE blocker_id = ? AND blocked_id = ?) AS blocked_me,
-           (SELECT nickname FROM contacts WHERE owner_id = ? AND contact_id = ?) AS nickname`,
-        [row.user_id, viewerId, viewerId, row.user_id, viewerId, row.user_id, row.user_id, viewerId, viewerId, row.user_id]
-      )
-    ]);
     const blockedMe = Number(relation?.blocked_me) === 1;
     const allowed = (key) => !blockedMe && (privacy[key] === "everyone" || privacy[key] === "contacts" && Number(relation?.in_their_contacts) === 1);
     return {
@@ -992,6 +980,39 @@ function registerRoutes(app, db2, ids2, guards2, mediaUrl, ownsAvatar) {
       blockedByMe: Number(relation?.blocked_by_me) === 1
     };
   };
+  const publicViews = async (viewerId, rows) => {
+    const ids3 = rows.map((row) => row.user_id).filter((id2) => id2 !== viewerId);
+    if (!ids3.length) return rows.map((row) => profileView(viewerId, row, DEFAULT_AUDIENCE));
+    const slots = ids3.map(() => "?").join(",");
+    const [settings, relations] = await Promise.all([
+      db2.query(
+        `SELECT user_id, setting_key, audience FROM privacy_settings WHERE user_id IN (${slots})`,
+        ids3
+      ),
+      db2.query(
+        `SELECT p.user_id, theirs.owner_id IS NOT NULL AS in_their_contacts,
+                mine.owner_id IS NOT NULL AS in_my_contacts,
+                my_block.blocker_id IS NOT NULL AS blocked_by_me,
+                their_block.blocker_id IS NOT NULL AS blocked_me, mine.nickname
+         FROM profiles p
+         LEFT JOIN contacts theirs ON theirs.owner_id = p.user_id AND theirs.contact_id = ?
+         LEFT JOIN contacts mine ON mine.owner_id = ? AND mine.contact_id = p.user_id
+         LEFT JOIN blocks my_block ON my_block.blocker_id = ? AND my_block.blocked_id = p.user_id
+         LEFT JOIN blocks their_block ON their_block.blocker_id = p.user_id AND their_block.blocked_id = ?
+         WHERE p.user_id IN (${slots})`,
+        [viewerId, viewerId, viewerId, viewerId, ...ids3]
+      )
+    ]);
+    const privacyById = /* @__PURE__ */ new Map();
+    for (const setting of settings) {
+      const privacy = privacyById.get(setting.user_id) ?? { ...DEFAULT_AUDIENCE };
+      privacy[setting.setting_key] = setting.audience;
+      privacyById.set(setting.user_id, privacy);
+    }
+    const relationById = new Map(relations.map((relation) => [relation.user_id, relation]));
+    return rows.map((row) => profileView(viewerId, row, privacyById.get(row.user_id) ?? DEFAULT_AUDIENCE, relationById.get(row.user_id)));
+  };
+  const publicView = async (viewerId, row) => (await publicViews(viewerId, [row]))[0];
   const activeProfile = async (userId, executor = db2) => {
     const row = await executor.one(`SELECT ${PROFILE_COLUMNS} FROM profiles WHERE user_id = ? AND deleted_at IS NULL`, [userId]);
     if (!row) fail("not_found", "This person is not on Talkie.");
@@ -1085,28 +1106,30 @@ function registerRoutes(app, db2, ids2, guards2, mediaUrl, ownsAvatar) {
     if (!row) fail("not_found", "No one on Talkie has this username.");
     return { user: await publicView(caller(request).userId, row) };
   });
-  app.get("/users/:userId", { preHandler: guards2.requireAuth }, async (request) => {
+  app.get("/users/:userId", { preHandler: guards2.requireAuth }, async (request, reply) => {
     const { userId } = z3.object({ userId: id }).parse(request.params);
+    reply.header("cache-control", "private, no-store");
     return { user: await publicView(caller(request).userId, await activeProfile(userId)) };
   });
-  app.post("/users/lookup", { preHandler: guards2.requireAuth }, async (request) => {
+  app.post("/users/lookup", { preHandler: guards2.requireAuth }, async (request, reply) => {
     const { ids: userIds } = z3.object({ ids: z3.array(id).min(1).max(200) }).parse(request.body);
     const rows = await db2.query(
       `SELECT ${PROFILE_COLUMNS} FROM profiles WHERE user_id IN (${userIds.map(() => "?").join(",")}) AND deleted_at IS NULL`,
       userIds
     );
     const viewer = caller(request).userId;
-    return { users: await Promise.all(rows.map((row) => publicView(viewer, row))) };
+    reply.header("cache-control", "private, no-store");
+    return { users: await publicViews(viewer, rows) };
   });
   app.get("/users/me/contacts", { preHandler: guards2.requireAuth }, async (request) => {
     const auth = caller(request);
     const rows = await db2.query(
-      `SELECT ${PROFILE_COLUMNS.split(", ").map((c) => "p." + c).join(", ")}, c.nickname
+      `SELECT ${PROFILE_COLUMNS.split(", ").map((c) => "p." + c).join(", ")}
        FROM contacts c JOIN profiles p ON p.user_id = c.contact_id AND p.deleted_at IS NULL
        WHERE c.owner_id = ? ORDER BY COALESCE(c.nickname, p.display_name)`,
       [auth.userId]
     );
-    return { contacts: await Promise.all(rows.map((row) => publicView(auth.userId, row))) };
+    return { contacts: await publicViews(auth.userId, rows) };
   });
   app.put("/users/me/contacts/:userId", { preHandler: guards2.requireAuth }, async (request) => {
     const auth = caller(request);
