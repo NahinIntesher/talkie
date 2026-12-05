@@ -31,9 +31,28 @@ class ChatsScreen extends StatefulWidget {
   State<ChatsScreen> createState() => _ChatsScreenState();
 }
 
-class _ChatsScreenState extends State<ChatsScreen> {
+class _ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
   final search = TextEditingController();
+  final _searchFocus = FocusNode();
+  bool _keyboardWasVisible = false;
   String filter = 'all';
+
+  @override
+  void initState() {
+    super.initState();
+    _searchFocus.addListener(_searchFocusChanged);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  void _searchFocusChanged() => setState(() {});
+
+  @override
+  void didChangeMetrics() {
+    final keyboardVisible = View.of(context).viewInsets.bottom > 0;
+    // Android can dismiss the IME before the route receives a back event.
+    if (_keyboardWasVisible && !keyboardVisible) _searchFocus.unfocus();
+    _keyboardWasVisible = keyboardVisible;
+  }
 
   /// WhatsApp-style selection: long-press a chat, then tap more; the app bar turns into the actions.
   final selected = <String>{};
@@ -286,6 +305,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _searchFocus.dispose();
     search.dispose();
     super.dispose();
   }
@@ -308,9 +329,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
     selected.removeWhere((id) => !chat.conversations.containsKey(id));
 
     return PopScope(
-      canPop: !selecting,
+      canPop: !selecting && !_searchFocus.hasFocus,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) clearSelection();
+        if (didPop) return;
+        if (_searchFocus.hasFocus) {
+          _searchFocus.unfocus();
+        } else if (selecting) {
+          clearSelection();
+        }
       },
       child: Scaffold(
       appBar: selecting ? _selectionBar(chat, prefs) : AppBar(
@@ -364,6 +390,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               child: TextField(
                 controller: search,
+                focusNode: _searchFocus,
+                onTapOutside: (_) => _searchFocus.unfocus(),
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
                   hintText: t('খুঁজুন', 'Search'),

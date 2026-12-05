@@ -9,6 +9,7 @@ import 'package:talkie/core/prefs.dart';
 import 'package:talkie/core/session.dart';
 import 'package:talkie/screens/attachments.dart';
 import 'package:talkie/screens/bubble.dart';
+import 'package:talkie/screens/chats.dart';
 import 'package:talkie/screens/thread.dart';
 import 'package:talkie/ui/chat_theme.dart';
 import 'package:talkie/ui/format.dart';
@@ -77,6 +78,86 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('direction marks are part of the first direct message outline', (tester) async {
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2'});
+    chat.threads['10'] = Thread()..loaded = true..items = [
+      for (final (id, sender, body) in [
+        ('11', '2', 'Incoming first'),
+        ('12', '2', 'Incoming next'),
+        ('13', '1', 'Outgoing first'),
+      ])
+        ChatMessage(id: id, conversationId: '10', senderId: sender, senderDeviceId: '3',
+          kind: 'text', createdAt: '2026-12-03T10:00:00Z', body: {'text': body}),
+    ];
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: const MaterialApp(home: ThreadScreen(conversationId: '10')),
+    ));
+
+    for (final (body, incoming, first) in [
+      ('Incoming first', true, true),
+      ('Incoming next', true, false),
+      ('Outgoing first', false, true),
+    ]) {
+      final card = find.ancestor(
+        of: find.text(body),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is DecoratedBox && widget.decoration is ShapeDecoration,
+        ),
+      );
+      final decoration = tester.widget<DecoratedBox>(card).decoration as ShapeDecoration;
+      final bounds = Offset.zero & tester.getSize(card);
+      final edge = incoming ? bounds.left : bounds.right;
+      final outward = incoming ? -1.0 : 1.0;
+      final path = decoration.shape.getOuterPath(bounds);
+      expect(path.contains(Offset(edge + outward * 3, 2)), first, reason: body);
+      expect(path.contains(Offset(edge - outward, 3)), first, reason: body);
+      if (first) expect(decoration.shape.preferPaintInterior, isFalse);
+    }
+  });
+
+  testWidgets('home search releases focus without clearing the query', (tester) async {
+    final chat = _TestChat()..ready = true;
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: const MaterialApp(home: Scaffold(body: ChatsScreen())),
+    ));
+    final search = find.byType(TextField);
+    final field = tester.widget<TextField>(search);
+    await tester.enterText(search, 'Test query');
+    await tester.pump();
+    expect(field.focusNode!.hasFocus, isTrue);
+
+    await tester.tapAt(tester.getBottomLeft(search) + const Offset(4, 115));
+    await tester.pump();
+    expect(field.focusNode!.hasFocus, isFalse);
+
+    await tester.tap(search);
+    await tester.pump();
+    expect(field.focusNode!.hasFocus, isTrue);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    await tester.pump();
+    tester.view.viewInsets = const FakeViewPadding();
+    await tester.pump();
+    expect(field.focusNode!.hasFocus, isFalse);
+
+    await tester.tap(search);
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(field.controller!.text, 'Test query');
+    expect(search, findsOneWidget);
+  });
 
   testWidgets('a conversation doodle replaces the default wallpaper and can be reset', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
