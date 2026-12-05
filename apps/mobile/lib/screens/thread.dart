@@ -30,6 +30,7 @@ class ThreadScreen extends StatefulWidget {
 class _ThreadScreenState extends State<ThreadScreen> {
   static const _quickReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
   final scroll = ScrollController();
+  final _messageViewport = GlobalKey();
   ChatMessage? replyTo;
   ChatMessage? editing;
   final selectedIds = <String>{};
@@ -161,7 +162,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
           if (!widget.floating && c != null) IconButton(icon: const Icon(LucideIcons.ellipsisVertical), onPressed: () => _chatMenu(c)),
         ],
       ),
-      body: Column(children: [
+      body: SafeArea(top: false, child: Column(children: [
         if (items.any((m) => m.unreadable == 'not_for_this_device'))
           TextButton.icon(icon: const Icon(Icons.history), label: Text(t('এই ডিভাইসে পুরোনো বার্তা খুলতে ব্যাকআপ দেখুন', 'Check backup to open older messages')),
             onPressed: () async {
@@ -169,7 +170,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
               if (mounted) await chat.loadOlder(widget.conversationId, initial: true).catchError((_) {});
             }),
         Expanded(
-          child: Stack(fit: StackFit.expand, children: [
+          child: Stack(key: _messageViewport, fit: StackFit.expand, children: [
           if (colors.doodle != null)
             IgnorePointer(child: DecoratedBox(decoration: chatWallpaper(colors))),
           loadFailed && (c == null || (thread?.loaded != true && items.isEmpty))
@@ -213,34 +214,24 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         sameDay(other.time, m.time) && other.time.difference(m.time).abs() < const Duration(minutes: 5);
                     final firstOfRun = !sameRun(prev);
                     final lastOfRun = !sameRun(next);
-                    return Column(children: [
-                      if (newDay) _DayChip(label: dayLabel(m.time, prefs)),
-                      if (selected.length == 1 && selected.single.id == m.id && m.kind != 'call')
-                        _reactionBar(m),
-                      if (m.kind == 'system')
-                        _DayChip(label: systemText(m, chat, prefs))
-                      else
-                        Semantics(
-                          selected: selecting && _selectable(m) ? selectedIds.contains(m.id) : null,
+                    final selectable = _selectable(m);
+                    final checked = selectable && selectedIds.contains(m.id);
+                    final mine = m.senderId == chat.me;
+                    final row = m.kind == 'system'
+                        ? _DayChip(label: systemText(m, chat, prefs))
+                        : Semantics(
+                          selected: selecting && selectable ? checked : null,
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
-                            onTap: selecting && _selectable(m) ? () => _toggleSelection(m) : null,
-                            onLongPress: selecting && _selectable(m) ? () => _toggleSelection(m) : null,
+                            onTap: selecting && selectable ? () => _toggleSelection(m) : null,
+                            onLongPress: selecting && selectable ? () => _toggleSelection(m) : null,
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 160),
-                              color: selectedIds.contains(m.id) && _selectable(m) ? p.brand.withValues(alpha: 0.12) : Colors.transparent,
-                              child: Row(children: [
-                                AnimatedSize(
-                                  duration: const Duration(milliseconds: 180),
-                                  curve: Curves.easeOutCubic,
-                                  child: selecting
-                                      ? Padding(
-                                          padding: const EdgeInsets.only(left: 10, right: 2),
-                                          child: _SelectMark(selected: selectedIds.contains(m.id) && _selectable(m), enabled: _selectable(m)),
-                                        )
-                                      : const SizedBox.shrink(),
-                                ),
-                                Expanded(child: AbsorbPointer(
+                              decoration: BoxDecoration(
+                                color: checked ? p.brand.withValues(alpha: 0.12) : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: AbsorbPointer(
                                 absorbing: selecting,
                                 child: MessageBubble(
                                   key: ValueKey(m.id),
@@ -254,11 +245,22 @@ class _ThreadScreenState extends State<ThreadScreen> {
                                   }),
                                   onLongPress: () => _selectable(m) ? _toggleSelection(m) : _actions(m),
                                 ),
-                              )),
-                              ]),
+                              ),
                             ),
                           ),
-                        ),
+                        );
+                    return Column(children: [
+                      if (newDay) _DayChip(label: dayLabel(m.time, prefs)),
+                      if (checked && selected.length == 1 && m.kind != 'call')
+                        _FloatingReactions(
+                          key: ValueKey(m.id),
+                          viewport: _messageViewport,
+                          mine: mine,
+                          bar: _reactionBar(m),
+                          child: row,
+                        )
+                      else
+                        row,
                     ]);
                   },
                 ),
@@ -283,16 +285,17 @@ class _ThreadScreenState extends State<ThreadScreen> {
           ]),
         ),
         if (c != null && canSend)
-          Offstage(offstage: selecting, child: Composer(
+          ExcludeSemantics(excluding: selecting, child: AbsorbPointer(absorbing: selecting, child: Composer(
             conversationId: widget.conversationId,
+            selecting: selecting,
             replyTo: replyTo,
             editing: editing,
             onCancel: () => setState(() {
               replyTo = null;
               editing = null;
             }),
-          ))
-        else if (c != null && !selecting)
+          )))
+        else if (c != null)
           SafeArea(
             top: false,
             child: Container(
@@ -306,7 +309,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
               ),
             ),
           ),
-      ]),
+      ])),
     );
     return PopScope(
       canPop: !selecting && !processingSelection,
@@ -325,31 +328,25 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final p = context.palette;
     final t = context.read<Prefs>().t;
     final current = message.reactions.where((r) => r.userIds.contains(chat.me)).firstOrNull?.emoji;
-    return Align(
-      alignment: message.senderId == chat.me ? Alignment.centerRight : Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Material(
-          color: p.surface,
-          elevation: 4,
-          borderRadius: BorderRadius.circular(28),
-          child: Wrap(
-            children: [
-              for (final emoji in _quickReactions)
-                IconButton(
-                  tooltip: t('প্রতিক্রিয়া $emoji', 'React $emoji'),
-                  isSelected: emoji == current,
-                  style: IconButton.styleFrom(minimumSize: const Size(40, 44), padding: EdgeInsets.zero,
-                    backgroundColor: emoji == current ? p.brandSoft : null),
-                  icon: Text(emoji, style: const TextStyle(fontSize: 22)),
-                  onPressed: processingSelection ? null : () {
-                    _clearSelection();
-                    _guard(() => chat.react(widget.conversationId, message.id, current == emoji ? null : emoji));
-                  },
-                ),
-            ],
-          ),
-        ),
+    return Material(
+      color: p.surface,
+      elevation: 4,
+      borderRadius: BorderRadius.circular(28),
+      child: Wrap(
+        children: [
+          for (final emoji in _quickReactions)
+            IconButton(
+              tooltip: t('প্রতিক্রিয়া $emoji', 'React $emoji'),
+              isSelected: emoji == current,
+              style: IconButton.styleFrom(minimumSize: const Size(40, 44), padding: EdgeInsets.zero,
+                backgroundColor: emoji == current ? p.brandSoft : null),
+              icon: Text(emoji, style: const TextStyle(fontSize: 22)),
+              onPressed: processingSelection ? null : () {
+                _clearSelection();
+                _guard(() => chat.react(widget.conversationId, message.id, current == emoji ? null : emoji));
+              },
+            ),
+        ],
       ),
     );
   }
@@ -649,25 +646,45 @@ class _DayChip extends StatelessWidget {
 }
 
 
-/// The round check beside a message while selecting (WhatsApp / Diganta style).
-class _SelectMark extends StatelessWidget {
-  const _SelectMark({required this.selected, required this.enabled});
-  final bool selected;
-  final bool enabled;
+class _FloatingReactions extends StatefulWidget {
+  const _FloatingReactions({super.key, required this.viewport, required this.mine, required this.bar, required this.child});
+  final GlobalKey viewport;
+  final bool mine;
+  final Widget bar;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      width: 22,
-      height: 22,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: selected ? p.brand : Colors.transparent,
-        border: Border.all(color: selected ? p.brand : (enabled ? p.subtle : p.border), width: 2),
-      ),
-      child: selected ? const Icon(Icons.check_rounded, size: 15, color: Palette.onBrand) : null,
-    );
-  }
+  State<_FloatingReactions> createState() => _FloatingReactionsState();
+}
+
+class _FloatingReactionsState extends State<_FloatingReactions> {
+  final _overlay = OverlayPortalController()..show();
+
+  @override
+  Widget build(BuildContext context) => OverlayPortal.overlayChildLayoutBuilder(
+    controller: _overlay,
+    child: widget.child,
+    overlayChildBuilder: (context, info) {
+      final viewport = widget.viewport.currentContext?.findRenderObject();
+      if (viewport is! RenderBox || !viewport.hasSize) return const SizedBox.shrink();
+      final overlayBox = Overlay.of(context).context.findRenderObject();
+      final frame = viewport.localToGlobal(Offset.zero, ancestor: overlayBox) & viewport.size;
+      final row = MatrixUtils.transformRect(info.childPaintTransform, Offset.zero & info.childSize);
+      const barHeight = 48.0;
+      const gap = 4.0;
+      if (!frame.overlaps(row) || frame.height < barHeight + gap * 2) return const SizedBox.shrink();
+      final above = row.top - barHeight - gap;
+      final top = (above >= frame.top ? above : row.bottom + gap)
+          .clamp(frame.top + gap, frame.bottom - barHeight - gap);
+      return Positioned(
+        top: top,
+        left: widget.mine ? null : frame.left + 8,
+        right: widget.mine ? info.overlaySize.width - frame.right + 8 : null,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: (frame.width - 16).clamp(0, 288)),
+          child: widget.bar,
+        ),
+      );
+    },
+  );
 }

@@ -29,10 +29,8 @@ class _EmojiPanelState extends State<EmojiPanel> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final emojis = _groups[tab].$2.split(' ');
-    final inset = MediaQuery.viewPaddingOf(context).bottom;
     return Container(
-      height: 290 + inset,
-      padding: EdgeInsets.only(bottom: inset),
+      height: (MediaQuery.sizeOf(context).height * .4).clamp(0, 290).toDouble(),
       color: p.surface,
       child: Column(children: [
         Padding(

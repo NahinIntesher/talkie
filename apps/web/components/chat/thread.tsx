@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Archive, ArrowLeft, BellOff, BellRing, Check, ChevronDown, Copy, Eraser, Forward, MailOpen, MoreVertical, Palette, Phone, Pin, PinOff, Reply, Trash2, Users, Video, X } from 'lucide-react';
+import { Archive, ArrowLeft, BellOff, BellRing, ChevronDown, Copy, Eraser, Forward, MailOpen, MoreVertical, Palette, Phone, Pin, PinOff, Reply, Trash2, Users, Video, X } from 'lucide-react';
 import { DELETE_FOR_EVERYONE_WINDOW_MS } from '@talkie/contracts';
 import { Avatar, Button, IconButton } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
@@ -41,6 +41,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [forwarding, setForwarding] = useState<ChatMessage[] | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [reactionsBelow, setReactionsBelow] = useState(false);
   const [bulkDelete, setBulkDelete] = useState(false);
   const [processingSelection, setProcessingSelection] = useState(false);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
@@ -69,6 +70,15 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const items = thread?.items ?? [];
   const selected = items.filter((message) => selectedIds.includes(message.id) && canSelect(message));
   const selecting = selected.length > 0;
+  const reactionId = selected.length === 1 && selected[0]?.kind !== 'call' ? selected[0]?.id : undefined;
+  const placeReactions = useCallback(() => {
+    const list = scroller.current;
+    const anchor = list?.querySelector('[data-reaction-anchor]');
+    if (list && anchor) setReactionsBelow(anchor.getBoundingClientRect().top - list.getBoundingClientRect().top < 56);
+  }, []);
+  useLayoutEffect(() => {
+    if (reactionId) placeReactions();
+  }, [reactionId, placeReactions]);
   const clearSelection = useCallback(() => setSelectedIds([]), []);
   const toggleSelection = useCallback((message: ChatMessage) => {
     setSelectedIds((ids) => ids.includes(message.id) ? ids.filter((id) => id !== message.id) : [...ids, message.id]);
@@ -122,6 +132,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
+    if (reactionId) placeReactions();
     atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     setShowJump(!atBottom.current);
     if (atBottom.current) {
@@ -417,20 +428,8 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
                   <span className="h-px flex-1 bg-brand/30" />
                 </div>
               )}
-              {canReact && (
-                <div className={clsx('relative z-10 mx-3 mb-1 flex sm:mx-6', message.senderId === me ? 'justify-end' : 'justify-start')}>
-                  <div role="group" aria-label={s.react} className="flex max-w-full flex-wrap rounded-3xl border border-border bg-surface p-1 shadow-float">
-                    {QUICK_REACTIONS.map((emoji) => (
-                      <button key={emoji} type="button" aria-label={`${s.react} ${emoji}`} aria-pressed={myReaction === emoji} disabled={processingSelection}
-                        onClick={() => { actions.react(message, myReaction === emoji ? null : emoji); clearSelection(); }}
-                        className={clsx('grid size-10 place-items-center rounded-full text-xl hover:bg-surface-2', myReaction === emoji && 'bg-brand-soft')}>
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
               <div
+                data-reaction-anchor={canReact || undefined}
                 className={clsx('relative flow-root', selectable && 'pointer-coarse:select-none [-webkit-touch-callout:none]', checked && 'bg-brand/15')}
                 onPointerDown={(event) => {
                   cancelPress();
@@ -459,7 +458,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
                   event.stopPropagation();
                 }}
               >
-                <div inert={selecting} className={clsx('transition-[padding] duration-200', selecting && 'pl-10')}>
+                <div inert={selecting}>
                   <MessageBubble
                     message={message}
                     conversationId={conversationId}
@@ -479,12 +478,20 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
                     aria-label={previewText(state, message, message.body, s)}
                     disabled={processingSelection}
                     onClick={() => toggleSelection(message)}
-                    className={clsx('absolute inset-0 z-10 flex items-center justify-start px-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand')}
-                  >
-                    <span className={clsx('grid size-[22px] place-items-center rounded-full border-2 transition-colors', checked ? 'border-brand bg-brand text-on-brand' : 'border-subtle bg-surface')} aria-hidden>
-                      {checked && <Check className="size-3.5" />}
-                    </span>
-                  </button>
+                    className="absolute inset-0 z-10 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+                  />
+                )}
+                {canReact && (
+                  <div role="group" aria-label={s.react} className={clsx('absolute z-30 flex max-w-[calc(100%-1.5rem)] flex-wrap rounded-3xl border border-border bg-surface p-1 shadow-float',
+                    reactionsBelow ? 'top-full mt-1' : 'bottom-full mb-1', message.senderId === me ? 'right-3 sm:right-6' : 'left-3 sm:left-6')}>
+                    {QUICK_REACTIONS.map((emoji) => (
+                      <button key={emoji} type="button" aria-label={`${s.react} ${emoji}`} aria-pressed={myReaction === emoji} disabled={processingSelection}
+                        onClick={() => { actions.react(message, myReaction === emoji ? null : emoji); clearSelection(); }}
+                        className={clsx('grid size-10 place-items-center rounded-full text-xl hover:bg-surface-2', myReaction === emoji && 'bg-brand-soft')}>
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             </div>
@@ -526,7 +533,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
         )}
       </AnimatePresence>
 
-      <div hidden={selecting}>
+      <div inert={selecting} className="shrink-0">
       <Composer
         conversationId={conversationId}
         replyTo={replyTo}

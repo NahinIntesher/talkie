@@ -305,16 +305,18 @@ export default function MeetPage() {
                 { label: t.schedule, icon: <CalendarClock />, onSelect: () => setScheduling(true) },
               ]}
             />
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="lg"
               onClick={() => setScheduling(true)}
               aria-label={t.schedule}
               title={t.schedule}
-              className="inline-flex h-13 shrink-0 items-center justify-center gap-2 rounded-2xl border border-border bg-surface px-3 text-sm font-semibold text-text transition-colors hover:bg-surface-2 sm:px-4"
+              leading={<CalendarPlus className="size-5" aria-hidden />}
+              className="shrink-0 px-3 text-sm sm:px-4 [&>span]:hidden min-[380px]:[&>span]:inline"
             >
-              <CalendarPlus className="size-5" aria-hidden />
-              <span className="hidden min-[380px]:inline">{locale === 'bn' ? 'সময় ঠিক করুন' : 'Schedule'}</span>
-            </button>
+              {locale === 'bn' ? 'সময় ঠিক করুন' : 'Schedule'}
+            </Button>
           </div>
           <form onSubmit={joinCode} className="flex h-13 items-center gap-2.5 rounded-full border border-border bg-surface py-1.5 pr-1.5 pl-4 focus-within:ring-1 focus-within:ring-[var(--ring-field)]">
             <Keyboard className="size-5 shrink-0 text-subtle" aria-hidden />

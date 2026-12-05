@@ -24,7 +24,8 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 
 class Composer extends StatefulWidget {
-  const Composer({super.key, required this.conversationId, this.replyTo, this.editing, required this.onCancel});
+  const Composer({super.key, required this.conversationId, this.replyTo, this.editing, this.selecting = false, required this.onCancel});
+  final bool selecting;
   final String conversationId;
   final ChatMessage? replyTo;
   final ChatMessage? editing;
@@ -421,9 +422,9 @@ class _ComposerState extends State<Composer> {
     final quoted = widget.editing ?? widget.replyTo;
     final shadow = [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 12, offset: const Offset(0, 3))];
     return PopScope(
-      canPop: !emoji,
+      canPop: !emoji || widget.selecting,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) setState(() => emoji = false);
+        if (!popped && emoji && !widget.selecting) setState(() => emoji = false);
       },
       child: SafeArea(
         top: false,

@@ -716,7 +716,9 @@ class _MeetScreenState extends State<MeetScreen> {
               Expanded(child: GradientButton(label: t('নতুন মিটিং', 'New meeting'), icon: LucideIcons.video, loading: busy, onPressed: startNow)),
               const SizedBox(width: 10),
               Expanded(child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 54), padding: const EdgeInsets.symmetric(horizontal: 8)),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 54),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  shape: const RoundedRectangleBorder(borderRadius: GradientButton.radius)),
                 onPressed: busy ? null : _schedule,
                 icon: const Icon(LucideIcons.calendarPlus, size: 17),
                 label: Text(t('সময় ঠিক করুন', 'Schedule'), maxLines: 2, overflow: TextOverflow.ellipsis),
