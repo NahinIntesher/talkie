@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -28,71 +29,229 @@ Future<void> _openUpdate(BuildContext context, AppUpdates updates) async {
   }
 }
 
-class AppUpdateBanner extends StatelessWidget {
-  const AppUpdateBanner({super.key});
+/// Owns the root so a required update replaces every app route, including a floating chat.
+class MandatoryUpdateGate extends StatelessWidget {
+  const MandatoryUpdateGate({super.key, required this.child});
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final updates = context.watch<AppUpdates?>();
-    final build = updates?.available;
-    if (updates == null || !updates.showBanner || build == null) {
-      return const SizedBox.shrink();
-    }
+    final updates = context.watch<AppUpdates>();
+    final build = updates.available;
+    if (build == null && !updates.initialCheckPending) return child;
+
     final prefs = context.watch<Prefs>();
-    final p = context.palette;
-    final t = prefs.t;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: p.brandSoft,
-          border: Border.all(color: p.brand.withValues(alpha: .25)),
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 6, 5),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(LucideIcons.download, size: 20, color: p.brand),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      t('নতুন আপডেট আছে', 'Update available'),
-                      style: TextStyle(
-                        color: p.text,
-                        fontWeight: FontWeight.w800,
+    return MaterialApp(
+      initialRoute: '/',
+      title: 'Talkie',
+      debugShowCheckedModeBanner: false,
+      themeMode: prefs.theme,
+      theme: ThemeData(colorSchemeSeed: Palette.light.brand2),
+      darkTheme: ThemeData(
+        brightness: Brightness.dark,
+        colorSchemeSeed: Palette.dark.brand,
+      ),
+      locale: Locale(prefs.locale),
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: systemBars(Theme.of(context).brightness),
+        child: child!,
+      ),
+      home: PopScope(
+        canPop: false,
+        child: build == null
+            ? Scaffold(
+                body: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const LogoMark(size: 72),
+                      const SizedBox(height: 24),
+                      Text(
+                        prefs.t(
+                          'আপডেট যাচাই করা হচ্ছে…',
+                          'Checking for updates…',
+                        ),
                       ),
+                      const SizedBox(height: 14),
+                      const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : _RequiredUpdateScreen(updates: updates, latestBuild: build),
+      ),
+    );
+  }
+}
+
+class _RequiredUpdateScreen extends StatelessWidget {
+  const _RequiredUpdateScreen({
+    required this.updates,
+    required this.latestBuild,
+  });
+  final AppUpdates updates;
+  final int latestBuild;
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = context.watch<Prefs>();
+    final t = prefs.t;
+    final p = context.palette;
+    final type = Theme.of(context).textTheme;
+    final buildLabel = digits('$latestBuild', prefs);
+    final installedLabel = digits('${updates.installed}', prefs);
+    return Scaffold(
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(0, -.82),
+            radius: .95,
+            colors: [p.brandSoft, p.bg],
+          ),
+        ),
+        child: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, limits) => SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (limits.maxHeight - 40).clamp(
+                    0.0,
+                    double.infinity,
+                  ),
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Center(child: LogoMark(size: 80)),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Talkie',
+                          textAlign: TextAlign.center,
+                          style: type.titleMedium,
+                        ),
+                        const SizedBox(height: 24),
+                        Container(
+                          padding: const EdgeInsets.all(22),
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(26),
+                            border: Border.all(color: p.border),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: .07),
+                                blurRadius: 32,
+                                offset: const Offset(0, 12),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Semantics(
+                                header: true,
+                                child: Text(
+                                  t('আপডেট প্রয়োজন', 'Update required'),
+                                  style: type.headlineMedium?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                t(
+                                  'Talkie ব্যবহার করতে নতুন সংস্করণ ইনস্টল করুন।',
+                                  'Install the latest version to continue using Talkie.',
+                                ),
+                                style: type.bodyMedium?.copyWith(
+                                  color: p.muted,
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: p.surface2,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      t(
+                                        'নতুন বিল্ড $buildLabel',
+                                        'New build $buildLabel',
+                                      ),
+                                      style: type.titleSmall,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      t(
+                                        'ইনস্টল করা বিল্ড $installedLabel',
+                                        'Installed build $installedLabel',
+                                      ),
+                                      style: type.bodySmall?.copyWith(
+                                        color: p.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+                              GradientButton(
+                                label: t('আপডেট করুন', 'Update now'),
+                                icon: LucideIcons.download,
+                                onPressed: () => _openUpdate(context, updates),
+                              ),
+                              const SizedBox(height: 8),
+                              Center(
+                                child: TextButton(
+                                  onPressed: updates.checking
+                                      ? null
+                                      : () async {
+                                          final result = await updates.check(
+                                            manual: true,
+                                          );
+                                          if (result ==
+                                                  UpdateResult.unavailable &&
+                                              context.mounted) {
+                                            showMessage(
+                                              context,
+                                              t(
+                                                'আপডেট যাচাই করা যায়নি। আবার চেষ্টা করুন।',
+                                                'Couldn’t check for an update. Try again.',
+                                              ),
+                                              error: true,
+                                            );
+                                          }
+                                        },
+                                  child: Text(
+                                    updates.checking
+                                        ? t('যাচাই করা হচ্ছে…', 'Checking…')
+                                        : t('আবার যাচাই করুন', 'Check again'),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: t('পরে দেখুন', 'Remind me later'),
-                    onPressed: updates.dismissBanner,
-                    icon: Icon(LucideIcons.x, size: 18, color: p.muted),
-                  ),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.only(left: 30, right: 6),
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  children: [
-                    Text(
-                      t('বিল্ড ${digits('$build', prefs)}', 'Build $build'),
-                      style: TextStyle(color: p.muted),
-                    ),
-                    TextButton(
-                      onPressed: () => _openUpdate(context, updates),
-                      child: Text(t('আপডেট', 'Update')),
-                    ),
-                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -137,12 +296,8 @@ class AppUpdateSettingsRow extends StatelessWidget {
       onTap: updates.checking
           ? null
           : () async {
-              if (latest != null) return _openUpdate(context, updates);
               final result = await updates.check(manual: true);
-              if (!context.mounted) return;
-              if (result == UpdateResult.available) {
-                await _openUpdate(context, updates);
-              } else {
+              if (context.mounted && result != UpdateResult.available) {
                 showMessage(
                   context,
                   result == UpdateResult.current

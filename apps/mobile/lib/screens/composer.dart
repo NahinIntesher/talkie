@@ -256,8 +256,34 @@ class _ComposerState extends State<Composer> {
     final result = await FilePicker.pickFiles();
     if (result.isEmpty) return;
     final file = result.first;
-    final bytes = await file.xFile.readAsBytes();
     final mime = lookupMimeType(file.name) ?? 'application/octet-stream';
+    if (!mounted) return;
+    if (mime == 'application/pdf') {
+      final t = context.read<Prefs>().t;
+      final confirmed = await showModalBottomSheet<bool>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(t('PDF পাঠান', 'Send PDF'), style: Theme.of(sheet).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            ListTile(
+              tileColor: sheet.palette.surface2,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              leading: const Icon(LucideIcons.fileText, color: Color(0xff993e53)),
+              title: Text(file.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+              subtitle: const Text('PDF'),
+            ),
+            const SizedBox(height: 14),
+            GradientButton(label: t('পাঠান', 'Send'), icon: LucideIcons.send, onPressed: () => Navigator.pop(sheet, true)),
+          ]),
+        )),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    final bytes = await file.xFile.readAsBytes();
+    if (!mounted) return;
     await sendFile(bytes, kind: mime.startsWith('audio/') ? 'audio' : 'document', name: file.name, mime: mime);
   }
 

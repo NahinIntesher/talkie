@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:talkie/chat/chat.dart';
 import 'package:talkie/chat/models.dart';
 import 'package:talkie/core/prefs.dart';
 import 'package:talkie/core/session.dart';
+import 'package:talkie/screens/attachments.dart';
+import 'package:talkie/screens/bubble.dart';
 import 'package:talkie/screens/thread.dart';
 import 'package:talkie/ui/chat_theme.dart';
+import 'package:talkie/ui/format.dart';
+import 'package:talkie/ui/widgets.dart';
 
 class _TestChat extends Chat {
   _TestChat() : super(Session()..user = {'id': '1'});
@@ -30,6 +35,49 @@ class _TestChat extends Chat {
 }
 
 void main() {
+  setUpAll(() => initializeDateFormatting('en'));
+  for (final group in [false, true]) {
+    testWidgets('chat cards keep photo time inside the album and group-only avatars ($group)', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 720);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final chat = _TestChat();
+      final prefs = Prefs()..locale = 'en';
+      chat.conversations['10'] = Conversation({
+        'id': '10', 'kind': group ? 'group' : 'direct', 'peerId': '2', 'active': false,
+      });
+      final album = ChatMessage(id: '12', conversationId: '10', senderId: '2', senderDeviceId: '3',
+        kind: 'image', createdAt: '2026-12-03T10:01:00Z', body: {
+          'attachments': [for (var i = 0; i < 5; i++) {'mediaId': 'local-$i', 'name': '$i.jpg'}],
+        });
+      chat.threads['10'] = Thread()..loaded = true..items = [
+        ChatMessage(id: '11', conversationId: '10', senderId: '2', senderDeviceId: '3',
+          kind: 'text', createdAt: '2026-12-03T10:00:00Z', body: {'text': 'First message'}),
+        album,
+        ChatMessage(id: '13', conversationId: '10', senderId: '1', senderDeviceId: '3',
+          kind: 'document', local: 'sending', createdAt: '2026-12-03T10:02:00Z', body: {
+            'attachments': [{'mediaId': 'local-pdf', 'name': 'Report.pdf', 'mime': 'application/pdf'}],
+          }),
+      ];
+      await tester.pumpWidget(MultiProvider(
+        providers: [ChangeNotifierProvider<Chat>.value(value: chat), ChangeNotifierProvider<Prefs>.value(value: prefs)],
+        child: const MaterialApp(home: ThreadScreen(conversationId: '10')),
+      ));
+      await tester.pump();
+      final avatar = find.descendant(of: find.byType(MessageBubble), matching: find.byType(Avatar));
+      expect(avatar, group ? findsOneWidget : findsNothing);
+      expect(find.text('+2'), findsOneWidget);
+      final grid = tester.getRect(find.byType(PhotoAlbum));
+      final stamp = tester.getRect(find.text(clock(album.time, prefs)));
+      expect(grid.contains(stamp.center), isTrue);
+      expect(stamp.center.dx, greaterThan(grid.center.dx));
+      expect(find.text('PDF'), findsOneWidget);
+      expect(find.text('Sending…'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('a conversation doodle replaces the default wallpaper and can be reset', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     final chat = _TestChat();

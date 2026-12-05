@@ -1,16 +1,27 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
 import 'package:talkie/core/app_updates.dart';
+import 'package:talkie/core/prefs.dart';
+import 'package:talkie/screens/app_update.dart';
 
 void main() {
-  setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.android);
-  tearDown(() => debugDefaultTargetPlatformOverride = null);
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  void useAndroid() {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  }
 
   test('only a newer published build enables the update and opens the official page', () async {
+    useAndroid();
     var published = 4037;
     final updates = AppUpdates(
       readVersion: () async => 4038,
@@ -23,7 +34,7 @@ void main() {
     );
     addTearDown(updates.dispose);
     expect(await updates.check(), UpdateResult.current);
-    expect(updates.showBanner, isFalse);
+    expect(updates.available, isNull);
     published = 4038;
     expect(await updates.check(manual: true), UpdateResult.current);
     published = 4039;
@@ -34,17 +45,89 @@ void main() {
       'from': '4038',
       'lang': 'bn',
     });
-    updates.dismissBanner();
-    expect(updates.showBanner, isFalse);
-    expect(updates.available, 4039);
     published = 4040;
     await updates.check(manual: true);
-    expect(updates.showBanner, isTrue);
+    expect(updates.available, 4040);
   });
+
+  test('an update confirmed on the server stays required across an offline restart', () async {
+    useAndroid();
+    final online = AppUpdates(
+      readVersion: () async => 4040,
+      client: MockClient((_) async => http.Response('{"version":4041}', 200)),
+    );
+    addTearDown(online.dispose);
+    expect(await online.check(), UpdateResult.available);
+
+    AppUpdates offline(int installed) => AppUpdates(
+      readVersion: () async => installed,
+      client: MockClient((_) async => http.Response('', 503)),
+    );
+    final old = offline(4040);
+    final upgraded = offline(4041);
+    addTearDown(old.dispose);
+    addTearDown(upgraded.dispose);
+    expect(await old.check(), UpdateResult.unavailable);
+    expect(old.available, 4041);
+    expect(await upgraded.check(), UpdateResult.unavailable);
+    expect(upgraded.available, isNull);
+  });
+
+  testWidgets(
+    'startup waits for the version check and a required update replaces the app root',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 580);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final firstResponse = Completer<http.Response>();
+      var published = 4040;
+      var requests = 0;
+      final updates = AppUpdates(
+        readVersion: () async => 4040,
+        client: MockClient(
+          (_) async => ++requests == 1
+              ? firstResponse.future
+              : http.Response('{"version":$published}', 200),
+        ),
+      );
+      addTearDown(updates.dispose);
+      unawaited(updates.check());
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: Prefs()..locale = 'en'),
+            ChangeNotifierProvider.value(value: updates),
+          ],
+          child: const MandatoryUpdateGate(
+            child: MaterialApp(home: Scaffold(body: Text('Chat route'))),
+          ),
+        ),
+      );
+      expect(find.text('Checking for updates…'), findsOneWidget);
+      expect(find.text('Chat route'), findsNothing);
+      firstResponse.complete(http.Response('{"version":4040}', 200));
+      await tester.pumpAndSettle();
+      expect(find.text('Chat route'), findsOneWidget);
+
+      published = 4041;
+      await updates.check(manual: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Update required'), findsOneWidget);
+      expect(find.text('Update now'), findsOneWidget);
+      expect(find.text('Chat route'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Update required'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   test(
     'missing and invalid metadata do not produce a false update alert',
     () async {
+      useAndroid();
       final responses = [
         http.Response('{"version":null}', 200),
         http.Response('<html>Busy</html>', 200),
@@ -57,7 +140,7 @@ void main() {
       addTearDown(updates.dispose);
       for (var i = 0; i < 3; i++) {
         expect(await updates.check(manual: true), UpdateResult.unavailable);
-        expect(updates.showBanner, isFalse);
+        expect(updates.available, isNull);
       }
     },
   );

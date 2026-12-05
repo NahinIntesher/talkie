@@ -9,6 +9,8 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.Bitmap;
@@ -42,6 +44,7 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
     private static final Pattern ID = Pattern.compile("[1-9][0-9]{0,19}");
     private Context context;
     private MethodChannel channel;
+    private MethodChannel appInfoChannel;
     private AudioRoutes audioRoutes;
     private ActivityPluginBinding binding;
     private Map<String, String> pending;
@@ -55,12 +58,32 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
         context = engine.getApplicationContext();
         channel = new MethodChannel(engine.getBinaryMessenger(), "talkie/bubbles");
         channel.setMethodCallHandler(this);
+        // Registered on both the main and floating-chat engines.
+        appInfoChannel = new MethodChannel(engine.getBinaryMessenger(), "talkie/app-info");
+        appInfoChannel.setMethodCallHandler((call, result) -> {
+            if (!call.method.equals("version")) {
+                result.notImplemented();
+                return;
+            }
+            try {
+                result.success(installedVersion());
+            } catch (PackageManager.NameNotFoundException error) {
+                result.error("version_unavailable", "Could not read the installed version.", null);
+            }
+        });
         audioRoutes = new AudioRoutes(context, engine.getBinaryMessenger());
+    }
+
+    @SuppressWarnings("deprecation")
+    private long installedVersion() throws PackageManager.NameNotFoundException {
+        PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+        return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
     }
 
     @Override
     public void onDetachedFromEngine(FlutterPluginBinding engine) {
         channel.setMethodCallHandler(null);
+        appInfoChannel.setMethodCallHandler(null);
         if (audioRoutes != null) audioRoutes.dispose();
     }
 

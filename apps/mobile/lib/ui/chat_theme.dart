@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/prefs.dart';
-import 'theme.dart';
 
 typedef ChatColors = ({
   Color wallpaper,
   Color bubble,
   Color ink,
+  Color incoming,
   String? doodle,
 });
 
@@ -67,7 +67,7 @@ enum ChatThemePreset {
     'Paper Press',
     0xfff6ead8,
     0xff81451f,
-    0xff2a201b,
+    0xff211a18,
     0xff985328,
     0xfffff8ef,
     0xfffff8ef,
@@ -78,7 +78,7 @@ enum ChatThemePreset {
     'River Walk',
     0xffe5eee9,
     0xff215b52,
-    0xff132a27,
+    0xff142320,
     0xff2b6356,
     0xfff0fffa,
     0xfff0fffa,
@@ -89,7 +89,7 @@ enum ChatThemePreset {
     'Berry Orchard',
     0xfff5e6ea,
     0xff843a60,
-    0xff321e2c,
+    0xff281c26,
     0xff8a3c64,
     0xfffff4fa,
     0xfffff4fa,
@@ -100,7 +100,7 @@ enum ChatThemePreset {
     'Night Orbit',
     0xffe7e8f5,
     0xff494778,
-    0xff201e36,
+    0xff1c1d2c,
     0xff514b87,
     0xfff9f5ff,
     0xfff9f5ff,
@@ -131,6 +131,7 @@ enum ChatThemePreset {
       wallpaper: Color(dark ? darkPaper : lightPaper),
       bubble: Color(dark ? darkBubble : lightBubble),
       ink: Color(dark ? darkInk : lightInk),
+      incoming: dark ? const Color(0xff242a30) : Colors.white,
       doodle: doodle ? name : null,
     );
   }
@@ -147,7 +148,7 @@ BoxDecoration chatWallpaper(ChatColors colors, {bool preview = false}) {
             image: AssetImage('assets/chat-wallpapers/$doodle.png'),
             repeat: ImageRepeat.repeat,
             alignment: Alignment.topLeft,
-            scale: preview ? 4 : 2,
+            scale: preview ? 5 : 2.5,
             fit: BoxFit.none,
           ),
   );
@@ -264,7 +265,7 @@ class _ChatSwatch extends StatelessWidget {
       children: [
         Align(
           alignment: Alignment.centerLeft,
-          child: _pill(context.palette.surface, 20),
+          child: _pill(colors.incoming, 20),
         ),
         Align(
           alignment: Alignment.centerRight,

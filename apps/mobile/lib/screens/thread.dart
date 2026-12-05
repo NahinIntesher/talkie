@@ -208,8 +208,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     final prev = i > 0 ? items[i - 1] : null;
                     final next = i < items.length - 1 ? items[i + 1] : null;
                     final newDay = prev == null || !sameDay(prev.time, m.time);
-                    final firstOfRun = newDay || prev.senderId != m.senderId || prev.kind == 'system';
-                    final lastOfRun = next == null || next.senderId != m.senderId || !sameDay(next.time, m.time) || next.kind == 'system';
+                    bool sameRun(ChatMessage? other) => other != null && other.senderId == m.senderId &&
+                        other.kind != 'system' && other.kind != 'call' && m.kind != 'call' &&
+                        sameDay(other.time, m.time) && other.time.difference(m.time).abs() < const Duration(minutes: 5);
+                    final firstOfRun = !sameRun(prev);
+                    final lastOfRun = !sameRun(next);
                     return Column(children: [
                       if (newDay) _DayChip(label: dayLabel(m.time, prefs)),
                       if (selected.length == 1 && selected.single.id == m.id && m.kind != 'call')

@@ -20,7 +20,6 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'backup_pin.dart';
 import 'chats.dart';
-import 'settings.dart';
 import 'thread.dart';
 import '../core/push.dart';
 import '../core/notification_reply.dart';
@@ -136,7 +135,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final unread = context.select<Chat, int>((c) => c.unreadChats);
     final p = context.palette;
     final freshStatus = context.select<Statuses, bool>((s) => s.groups.any((g) => !g.allViewed && !s.muted.contains(g.ownerId)));
-    const pages = [ChatsScreen(), StatusScreen(), CallsScreen(), MeetScreen(), SettingsScreen()];
+    const pages = [ChatsScreen(), StatusScreen(), CallsScreen(), MeetScreen()];
     final ongoing = context.select<Calls, bool>((c) => c.phase != null) || context.select<MeetingHub, bool>((h) => h.current?.room != null);
     return PopScope(canPop: !ongoing, onPopInvokedWithResult: (popped, _) {
       if (!popped && ongoing) CallOverlay.native.invokeMethod<void>('background');
@@ -164,7 +163,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             NavigationDestination(icon: const Icon(LucideIcons.phone), label: prefs.t('কল', 'Calls')),
             NavigationDestination(icon: const Icon(LucideIcons.video), label: prefs.t('মিট', 'Meet')),
-            NavigationDestination(icon: const Icon(LucideIcons.settings), label: prefs.t('সেটিংস', 'Settings')),
           ],
         ),
       ),

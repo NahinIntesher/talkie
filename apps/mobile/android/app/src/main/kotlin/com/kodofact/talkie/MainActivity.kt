@@ -8,7 +8,6 @@ import android.os.Build
 import android.util.Rational
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
-import androidx.core.content.pm.PackageInfoCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -20,20 +19,11 @@ class MainActivity : FlutterActivity() {
     private var openAction = "open"
     private var meetCode: String? = null
     private var meetChannel: MethodChannel? = null
-    private var appInfoChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         readCallIntent(intent, false)
         readMeetIntent(intent)
-        appInfoChannel = MethodChannel(engine.dartExecutor.binaryMessenger, "talkie/app-info")
-        appInfoChannel?.setMethodCallHandler { call, result ->
-            if (call.method == "version") {
-                @Suppress("DEPRECATION")
-                val installed = packageManager.getPackageInfo(packageName, 0)
-                result.success(PackageInfoCompat.getLongVersionCode(installed))
-            } else result.notImplemented()
-        }
         meetChannel = MethodChannel(engine.dartExecutor.binaryMessenger, "talkie/meet-link")
         meetChannel?.setMethodCallHandler { call, result ->
             if (call.method == "take") {
@@ -173,8 +163,6 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(engine: FlutterEngine) {
-        appInfoChannel?.setMethodCallHandler(null)
-        appInfoChannel = null
         meetChannel?.setMethodCallHandler(null)
         meetChannel = null
         channel?.setMethodCallHandler(null)

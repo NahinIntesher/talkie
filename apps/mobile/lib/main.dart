@@ -15,6 +15,7 @@ import 'core/push.dart';
 import 'core/session.dart';
 import 'screens/home.dart';
 import 'screens/floating_chat.dart';
+import 'screens/app_update.dart';
 import 'screens/signin.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -26,20 +27,17 @@ Future<void> main() async {
   final prefs = Prefs();
   await prefs.load();
   final initialRoute = WidgetsBinding.instance.platformDispatcher.defaultRouteName;
-  if (initialRoute.startsWith('/floating-chat')) {
-    runApp(FloatingChatApp(prefs: prefs, route: initialRoute));
-    return;
-  }
-  await push.init(bangla: prefs.bn);
-  final session = Session();
-  session.restore();
+  final floating = initialRoute.startsWith('/floating-chat');
+  if (!floating) await push.init(bangla: prefs.bn);
   runApp(MultiProvider(
     providers: [
       ChangeNotifierProvider.value(value: prefs),
-      ChangeNotifierProvider.value(value: session),
+      if (!floating) ChangeNotifierProvider(create: (_) => Session()..restore()),
       ChangeNotifierProvider(lazy: false, create: (_) => AppUpdates()..start()),
     ],
-    child: const TalkieApp(),
+    child: MandatoryUpdateGate(
+      child: floating ? FloatingChatApp(prefs: prefs, route: initialRoute) : const TalkieApp(),
+    ),
   ));
 }
 
