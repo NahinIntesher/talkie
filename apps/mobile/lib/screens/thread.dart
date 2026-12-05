@@ -170,6 +170,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
             }),
         Expanded(
           child: Stack(fit: StackFit.expand, children: [
+          if (colors.doodle != null)
+            IgnorePointer(child: DecoratedBox(decoration: chatWallpaper(colors))),
           loadFailed && (c == null || (thread?.loaded != true && items.isEmpty))
               ? Center(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
