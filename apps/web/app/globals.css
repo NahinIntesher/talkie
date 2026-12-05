@@ -215,13 +215,15 @@
   .chat-bubble-first::before {
     position: absolute;
     top: 0;
-    width: 10px;
-    height: 12px;
+    width: 8px;
+    height: 9px;
     content: '';
     pointer-events: none;
     background: var(--message-fill);
-    clip-path: polygon(0 0, 100% 0, 78% 19%, 50% 43%, 0 100%);
+    clip-path: path('M 0 0 H 7 Q 8 0 7 1.5 Q 4 5 2 9 H 0 Z');
   }
+  .chat-bubble-first.chat-bubble-out { border-top-right-radius: 0; }
+  .chat-bubble-first.chat-bubble-in { border-top-left-radius: 0; }
   .chat-bubble-first.chat-bubble-out::before { right: -5px; }
   .chat-bubble-first.chat-bubble-in::before { left: -5px; transform: scaleX(-1); }
   [data-custom-chat-theme] {

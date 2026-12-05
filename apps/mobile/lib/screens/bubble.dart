@@ -101,13 +101,16 @@ class _MessageBubbleState extends State<MessageBubble> {
     final reply = m.replyToId != null && !m.deleted ? _ReplyQuote(conversationId: m.conversationId, messageId: m.replyToId!, mine: gold) : null;
     final progress = chat.uploads[m.id];
 
-    final bubble = callEntry ? _CallHistoryCard(message: m, mine: mine) : Container(
+    final shape = widget.firstOfRun
+        ? _LeadingMessageBorder(mine: mine, borderRadius: radius)
+        : RoundedRectangleBorder(borderRadius: radius);
+    final bubble = callEntry ? _CallHistoryCard(message: m, mine: mine, shape: shape) : Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
       padding: media && (m.text ?? '').isEmpty ? const EdgeInsets.all(4) : EdgeInsets.fromLTRB(media ? 4 : 13, media ? 4 : 8, media ? 4 : 13, 7),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: fill,
-        borderRadius: radius,
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.13 : 0.06), blurRadius: 1.5, offset: const Offset(0, 1))],
+        shape: shape,
+        shadows: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.13 : 0.06), blurRadius: 1.5, offset: const Offset(0, 1))],
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
         Align(widthFactor: 1, alignment: Alignment.centerLeft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -152,9 +155,6 @@ class _MessageBubbleState extends State<MessageBubble> {
                   const SizedBox(width: 10),
                 ],
                 Flexible(child: Stack(clipBehavior: Clip.none, children: [
-                  if (widget.firstOfRun)
-                    Positioned(top: 0, left: mine ? null : -5, right: mine ? -5 : null,
-                      child: CustomPaint(size: const Size(10, 12), painter: _MessageTip(fill, mine))),
                   bubble,
                   if (m.reactions.isNotEmpty)
                     Positioned(
@@ -180,29 +180,41 @@ class _MessageBubbleState extends State<MessageBubble> {
   }
 }
 
-class _MessageTip extends CustomPainter {
-  const _MessageTip(this.color, this.mine);
-  final Color color;
+class _LeadingMessageBorder extends RoundedRectangleBorder {
+  _LeadingMessageBorder({required this.mine, required BorderRadius borderRadius})
+    : super(borderRadius: borderRadius.copyWith(
+        topRight: mine ? Radius.zero : null,
+        topLeft: mine ? null : Radius.zero,
+      ));
+
   final bool mine;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    if (!mine) { canvas.translate(size.width, 0); canvas.scale(-1, 1); }
-    canvas.drawPath(Path()..moveTo(0, 0)..lineTo(size.width - 1.5, 0)
-      ..quadraticBezierTo(size.width, 0, size.width - 1, 2)
-      ..quadraticBezierTo(size.width - 4, 4, 0, size.height)..close(), Paint()..color = color);
-  }
+  bool get preferPaintInterior => false;
 
   @override
-  bool shouldRepaint(_MessageTip oldDelegate) => color != oldDelegate.color || mine != oldDelegate.mine;
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) {
+    final edge = mine ? rect.right : rect.left;
+    final sign = mine ? 1 : -1;
+    final top = rect.top;
+    final tip = Path()
+      ..moveTo(edge - sign * 2, top)
+      ..lineTo(edge + sign * 5, top)
+      ..quadraticBezierTo(edge + sign * 6, top, edge + sign * 5, top + 1.5)
+      ..quadraticBezierTo(edge + sign * 2, top + 5, edge, top + 9)
+      ..lineTo(edge - sign * 2, top + 9)
+      ..close();
+    return Path.combine(PathOperation.union, super.getOuterPath(rect), tip);
+  }
 }
 
 /// A call in the chat, laid out like a message (same side, same avatar column). Tap to call back.
 class _CallHistoryCard extends StatelessWidget {
-  const _CallHistoryCard({required this.message, required this.mine});
+  const _CallHistoryCard({required this.message, required this.mine, required this.shape});
 
   final ChatMessage message;
   final bool mine;
+  final ShapeBorder shape;
 
   @override
   Widget build(BuildContext context) {
@@ -227,16 +239,15 @@ class _CallHistoryCard extends StatelessWidget {
     final meta = mine ? colors.meta : p.muted;
     final accent = missed ? p.danger : (mine ? colors.ink : p.brand);
     final calls = context.read<Calls?>();
-    final radius = BorderRadius.circular(14);
     return Material(
       color: Colors.transparent,
       child: Ink(
-        decoration: BoxDecoration(
+        decoration: ShapeDecoration(
           color: mine ? colors.bubble : colors.incoming,
-          borderRadius: radius,
+          shape: shape,
         ),
         child: InkWell(
-          borderRadius: radius,
+          customBorder: shape,
           onTap: calls == null ? null : () async {
             final error = await calls.start(message.conversationId, video);
             if (error != null && context.mounted) showMessage(context, error, error: true);
