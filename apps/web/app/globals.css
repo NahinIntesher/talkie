@@ -200,8 +200,8 @@
   }
   .chat-wallpaper {
     background-color: var(--wallpaper);
-    background-image: radial-gradient(var(--wallpaper-dot) 1.2px, transparent 1.2px), radial-gradient(var(--wallpaper-dot) 1.2px, transparent 1.2px);
-    background-size: 26px 26px;
+    background-image: var(--chat-doodle, radial-gradient(var(--wallpaper-dot) 1.2px, transparent 1.2px), radial-gradient(var(--wallpaper-dot) 1.2px, transparent 1.2px));
+    background-size: var(--chat-doodle-size, 26px 26px);
     background-position: 0 0, 13px 13px;
   }
   [data-custom-chat-theme] {

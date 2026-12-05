@@ -10,8 +10,15 @@ const presets = {
   sand: { en: 'Warm Sand', bn: 'বালুকাবেলা', paper: ['#f2e9de', '#261f1b'], bubble: ['#efdbb4', '#5a412d'], ink: ['#3e2b1d', '#fff0de'] },
   ocean: { en: 'Blue Hour', bn: 'নীল সন্ধ্যা', paper: ['#e3edf9', '#122032'], bubble: ['#c5dafa', '#244771'], ink: ['#172b4d', '#e7f2ff'] },
   rose: { en: 'Rose Dusk', bn: 'গোলাপি গোধূলি', paper: ['#faeaf0', '#2a1b26'], bubble: ['#f2c9da', '#663751'], ink: ['#4e1e36', '#ffecf5'] },
+  press: { en: 'Paper Press', bn: 'পেপার প্রেস', paper: ['#f6ead8', '#2a201b'], bubble: ['#81451f', '#985328'], ink: ['#fff8ef', '#fff8ef'], doodle: true },
+  river: { en: 'River Walk', bn: 'নদীর পথে', paper: ['#e5eee9', '#132a27'], bubble: ['#215b52', '#2b6356'], ink: ['#f0fffa', '#f0fffa'], doodle: true },
+  orchard: { en: 'Berry Orchard', bn: 'বেরির বাগান', paper: ['#f5e6ea', '#321e2c'], bubble: ['#843a60', '#8a3c64'], ink: ['#fff4fa', '#fff4fa'], doodle: true },
+  orbit: { en: 'Night Orbit', bn: 'রাতের কক্ষপথ', paper: ['#e7e8f5', '#201e36'], bubble: ['#494778', '#514b87'], ink: ['#f9f5ff', '#f9f5ff'], doodle: true },
 };
 type Preset = keyof typeof presets;
+const presetKeys = Object.keys(presets) as Preset[];
+const standardPresets = presetKeys.filter((preset) => !('doodle' in presets[preset]));
+const doodlePresets = presetKeys.filter((preset) => 'doodle' in presets[preset]);
 const themeEvent = 'talkie-chat-theme';
 const keyFor = (user: string, conversation?: string) => `talkie.chatTheme:${user}:${conversation ?? ''}`;
 
@@ -40,13 +47,16 @@ export function useChatTheme(user?: string, conversation?: string) {
   return { selected, preset: selected ?? fallback ?? 'gold' };
 }
 
-export function chatThemeStyle(preset: Preset): CSSProperties | undefined {
-  if (preset === 'gold') return undefined;
-  const { paper, bubble, ink } = presets[preset];
+export function chatThemeStyle(preset: Preset, preview = false): CSSProperties | undefined {
+  if (preset === 'gold' && !preview) return undefined;
+  const theme = presets[preset];
+  const { paper, bubble, ink } = theme;
   return {
     '--wallpaper': `light-dark(${paper.join(', ')})`,
     '--bubble-out': `light-dark(${bubble.join(', ')})`,
     '--bubble-out-text': `light-dark(${ink.join(', ')})`,
+    '--chat-doodle': 'doodle' in theme ? `url('/chat-wallpapers/${preset}.png')` : 'initial',
+    '--chat-doodle-size': 'doodle' in theme ? (preview ? '72px 68px' : '144px 136px') : '26px 26px',
   } as CSSProperties;
 }
 
@@ -69,20 +79,25 @@ export function ChatThemePicker({ user, conversation, onSelect }: { user: string
           {selected === null && <Check className="size-4 text-brand" aria-hidden />}
         </button>
       )}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {(Object.keys(presets) as Preset[]).map((value) => {
-          const active = (conversation ? selected : preset) === value;
-          return (
-            <button key={value} type="button" aria-pressed={active} onClick={() => choose(value)} className="min-w-0 rounded-xl border border-border p-2 text-left hover:bg-surface-2 aria-pressed:border-brand">
-              <span className="chat-wallpaper flex h-14 flex-col justify-between gap-2 overflow-hidden rounded-lg p-2.5" style={chatThemeStyle(value)} aria-hidden>
-                <span className="h-2.5 w-2/5 rounded-full bg-surface shadow-sm" />
-                <span className="h-2.5 w-3/5 self-end rounded-full bg-[var(--bubble-out)] shadow-sm" />
-              </span>
-              <span className="mt-2 flex items-center justify-between gap-1 text-sm font-semibold">{presets[value][locale]}{active && <Check className="size-4 shrink-0 text-brand" aria-hidden />}</span>
-            </button>
-          );
-        })}
-      </div>
+      {[standardPresets, doodlePresets].map((group) => (
+        <div key={group[0]}>
+          {group === doodlePresets && <h3 className="mb-2 text-sm font-semibold text-muted">{locale === 'bn' ? 'ডুডল' : 'Doodle'}</h3>}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {group.map((value) => {
+              const active = (conversation ? selected : preset) === value;
+              return (
+                <button key={value} type="button" aria-pressed={active} onClick={() => choose(value)} className="min-w-0 rounded-xl border border-border p-2 text-left hover:bg-surface-2 aria-pressed:border-brand">
+                  <span className="chat-wallpaper flex h-14 flex-col justify-between gap-2 overflow-hidden rounded-lg p-2.5" style={chatThemeStyle(value, true)} aria-hidden>
+                    <span className="h-2.5 w-2/5 rounded-full bg-surface shadow-sm" />
+                    <span className="h-2.5 w-3/5 self-end rounded-full bg-[var(--bubble-out)] shadow-sm" />
+                  </span>
+                  <span className="mt-2 flex items-center justify-between gap-1 text-sm font-semibold">{presets[value][locale]}{active && <Check className="size-4 shrink-0 text-brand" aria-hidden />}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

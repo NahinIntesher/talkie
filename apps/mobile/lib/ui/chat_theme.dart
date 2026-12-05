@@ -4,7 +4,12 @@ import 'package:provider/provider.dart';
 import '../core/prefs.dart';
 import 'theme.dart';
 
-typedef ChatColors = ({Color wallpaper, Color bubble, Color ink});
+typedef ChatColors = ({
+  Color wallpaper,
+  Color bubble,
+  Color ink,
+  String? doodle,
+});
 
 enum ChatThemePreset {
   gold(
@@ -56,6 +61,50 @@ enum ChatThemePreset {
     0xff663751,
     0xff4e1e36,
     0xffffecf5,
+  ),
+  press(
+    'পেপার প্রেস',
+    'Paper Press',
+    0xfff6ead8,
+    0xff81451f,
+    0xff2a201b,
+    0xff985328,
+    0xfffff8ef,
+    0xfffff8ef,
+    doodle: true,
+  ),
+  river(
+    'নদীর পথে',
+    'River Walk',
+    0xffe5eee9,
+    0xff215b52,
+    0xff132a27,
+    0xff2b6356,
+    0xfff0fffa,
+    0xfff0fffa,
+    doodle: true,
+  ),
+  orchard(
+    'বেরির বাগান',
+    'Berry Orchard',
+    0xfff5e6ea,
+    0xff843a60,
+    0xff321e2c,
+    0xff8a3c64,
+    0xfffff4fa,
+    0xfffff4fa,
+    doodle: true,
+  ),
+  orbit(
+    'রাতের কক্ষপথ',
+    'Night Orbit',
+    0xffe7e8f5,
+    0xff494778,
+    0xff201e36,
+    0xff514b87,
+    0xfff9f5ff,
+    0xfff9f5ff,
+    doodle: true,
   );
 
   const ChatThemePreset(
@@ -66,25 +115,42 @@ enum ChatThemePreset {
     this.darkPaper,
     this.darkBubble,
     this.lightInk,
-    this.darkInk,
-  );
+    this.darkInk, {
+    this.doodle = false,
+  });
   final String bn, en;
   final int lightPaper, lightBubble, darkPaper, darkBubble, lightInk, darkInk;
+  final bool doodle;
 
   static ChatThemePreset resolve(String? name) =>
       values.firstWhere((preset) => preset.name == name, orElse: () => gold);
 
-  ChatColors colors(Brightness brightness) => brightness == Brightness.dark
-      ? (
-          wallpaper: Color(darkPaper),
-          bubble: Color(darkBubble),
-          ink: Color(darkInk),
-        )
-      : (
-          wallpaper: Color(lightPaper),
-          bubble: Color(lightBubble),
-          ink: Color(lightInk),
-        );
+  ChatColors colors(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    return (
+      wallpaper: Color(dark ? darkPaper : lightPaper),
+      bubble: Color(dark ? darkBubble : lightBubble),
+      ink: Color(dark ? darkInk : lightInk),
+      doodle: doodle ? name : null,
+    );
+  }
+}
+
+BoxDecoration chatWallpaper(ChatColors colors, {bool preview = false}) {
+  final doodle = colors.doodle;
+  return BoxDecoration(
+    color: colors.wallpaper,
+    borderRadius: preview ? BorderRadius.circular(10) : null,
+    image: doodle == null
+        ? null
+        : DecorationImage(
+            image: AssetImage('assets/chat-wallpapers/$doodle.png'),
+            repeat: ImageRepeat.repeat,
+            alignment: Alignment.topLeft,
+            scale: preview ? 4 : 2,
+            fit: BoxFit.none,
+          ),
+  );
 }
 
 class ChatThemeScope extends InheritedWidget {
@@ -140,7 +206,18 @@ Future<void> showChatThemePicker(
                   trailing: current == null ? const Icon(Icons.check) : null,
                   onTap: () => Navigator.pop(sheet, 'default'),
                 ),
-              for (final preset in ChatThemePreset.values)
+              for (final preset in ChatThemePreset.values) ...[
+                if (preset == ChatThemePreset.press)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 14, 6, 6),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        t('ডুডল', 'Doodle'),
+                        style: Theme.of(sheet).textTheme.titleSmall,
+                      ),
+                    ),
+                  ),
                 ListTile(
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 6,
@@ -156,6 +233,7 @@ Future<void> showChatThemePicker(
                       : null,
                   onTap: () => Navigator.pop(sheet, preset.name),
                 ),
+              ],
             ],
           ),
         ),
@@ -180,10 +258,7 @@ class _ChatSwatch extends StatelessWidget {
     width: 64,
     height: 44,
     padding: const EdgeInsets.all(6),
-    decoration: BoxDecoration(
-      color: colors.wallpaper,
-      borderRadius: BorderRadius.circular(10),
-    ),
+    decoration: chatWallpaper(colors, preview: true),
     child: Column(
       mainAxisAlignment: MainAxisAlignment.spaceAround,
       children: [
