@@ -1,5 +1,18 @@
 {
-  "version": 4041,
-  "sizeBytes": 48814452,
-  "sha256": "839a7fc81c5d9caddef42e4e70542ae415387050696572937b722bea6b79751a"
+  "version": 4042,
+  "minimumSupportedBuild": 4042,
+  "sizeBytes": 48826901,
+  "sha256": "e45568233312e90089651ff8bb4e4af3952121a0c7a07afcf86370aaafbb8327",
+  "notes": {
+    "en": [
+      "Refreshed Talkie Gold doodle and three new chat themes",
+      "Better reconnect, chat loading and history restore guidance",
+      "Required updates wait until ongoing calls and meetings end"
+    ],
+    "bn": [
+      "নতুন টকি গোল্ড ডুডল ও আরও তিনটি চ্যাট থিম",
+      "সংযোগ, চ্যাট লোডিং ও পুরোনো বার্তা ফেরানোর নির্দেশনায় উন্নতি",
+      "চলতি কল বা মিটিং শেষ হলে বাধ্যতামূলক আপডেট দেখানো হয়"
+    ]
+  }
 }

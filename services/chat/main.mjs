@@ -956,24 +956,31 @@ async function toWire(db2, rows, viewerId) {
     };
   });
 }
-async function receiptsFor(db2, conversationId, viewerId, kind) {
-  const others = await db2.query(
-    `SELECT cm.user_id, cm.last_read_message_id, cm.last_delivered_message_id, f.read_receipts
-     FROM conversation_members cm LEFT JOIN user_flags f ON f.user_id = cm.user_id
-     WHERE cm.conversation_id = ? AND cm.user_id <> ? AND cm.left_at IS NULL`,
-    [conversationId, viewerId]
+async function receiptsForMany(db2, viewerId, conversations) {
+  if (!conversations.length) return /* @__PURE__ */ new Map();
+  const ids2 = conversations.map(({ id: id2 }) => id2);
+  const marks = ids2.map(() => "?").join(",");
+  const rows = await db2.query(
+    `SELECT cm.conversation_id, CAST(MIN(cm.last_read_message_id) AS CHAR) AS read_id,
+            CAST(MIN(cm.last_delivered_message_id) AS CHAR) AS delivered_id,
+            MAX(COALESCE(peer.read_receipts = 0, 0)) AS peer_off,
+            MAX(COALESCE(viewer.read_receipts = 0, 0)) AS viewer_off
+     FROM conversation_members cm
+     LEFT JOIN user_flags peer ON peer.user_id = cm.user_id
+     LEFT JOIN user_flags viewer ON viewer.user_id = ?
+     WHERE cm.conversation_id IN (${marks}) AND cm.user_id <> ? AND cm.left_at IS NULL
+     GROUP BY cm.conversation_id`,
+    [viewerId, ...ids2, viewerId]
   );
-  if (!others.length) return { delivered: "0", read: "0" };
-  const min = (values) => values.reduce((a, b) => BigInt(a) < BigInt(b) ? a : b);
-  const delivered = min(others.map((row) => row.last_delivered_message_id));
-  let read = min(others.map((row) => row.last_read_message_id));
-  if (kind === "direct") {
-    const mine = await db2.one("SELECT read_receipts FROM user_flags WHERE user_id = ?", [viewerId]);
-    const peerOff = others[0].read_receipts !== null && Number(others[0].read_receipts) === 0;
-    const meOff = mine !== void 0 && Number(mine.read_receipts) === 0;
-    if (peerOff || meOff) read = "0";
-  }
-  return { delivered: BigInt(delivered) > BigInt(read) ? delivered : read, read };
+  const kinds = new Map(conversations.map(({ id: id2, kind }) => [id2, kind]));
+  return new Map(rows.map((row) => {
+    const read = kinds.get(row.conversation_id) === "direct" && (Number(row.peer_off) || Number(row.viewer_off)) ? "0" : row.read_id;
+    const delivered = BigInt(row.delivered_id) > BigInt(read) ? row.delivered_id : read;
+    return [row.conversation_id, { read, delivered }];
+  }));
+}
+async function receiptsFor(db2, conversationId, viewerId, kind) {
+  return (await receiptsForMany(db2, viewerId, [{ id: conversationId, kind }])).get(conversationId) ?? { delivered: "0", read: "0" };
 }
 var decode = (value) => Buffer.from(value, "base64url");
 
@@ -1391,6 +1398,7 @@ function registerConversationRoutes(app, ctx2) {
   const avatar = (mediaId) => mediaId ? `${ctx2.env.MEDIA_PUBLIC_URL}/avatars/${mediaId}` : null;
   const summaries = async (userId, deviceId, rows) => {
     if (!rows.length) return [];
+    const ids2 = rows.map((row) => row.id);
     const lastIds = rows.map((row) => row.last_message_id).filter((id2) => !!id2);
     const lastRows = lastIds.length ? await db2.query(
       `SELECT ${MESSAGE_COLUMNS} FROM messages m LEFT JOIN message_keys k ON k.message_id = m.id AND k.device_id = ?
@@ -1403,39 +1411,38 @@ function registerConversationRoutes(app, ctx2) {
        FROM conversation_members cm
        JOIN messages m ON m.conversation_id = cm.conversation_id AND m.id > cm.last_read_message_id
                        AND m.sender_id <> cm.user_id AND m.kind <> 'system' AND m.deleted_at IS NULL
-       WHERE cm.user_id = ? AND cm.left_at IS NULL
+       WHERE cm.user_id = ? AND cm.left_at IS NULL AND cm.conversation_id IN (${ids2.map(() => "?").join(",")})
        GROUP BY m.conversation_id`,
-      [userId]
+      [userId, ...ids2]
     );
     const unreadBy = new Map(unread.map((row) => [row.conversation_id, Number(row.total)]));
-    return Promise.all(
-      rows.map(async (row) => ({
-        id: row.id,
-        kind: row.kind,
-        peerId: row.peer_id,
-        group: row.kind === "group" ? {
-          name: row.name ?? "",
-          description: row.description ?? "",
-          avatarUrl: avatar(row.avatar_media_id),
-          memberCount: Number(row.member_count ?? 0),
-          sendPolicy: row.send_policy ?? "all",
-          editInfoPolicy: row.edit_info_policy ?? "admins",
-          addMemberPolicy: row.add_member_policy ?? "admins",
-          approvalRequired: Number(row.approval_required) === 1
-        } : null,
-        role: row.role,
-        active: !row.left_at,
-        lastMessage: row.last_message_id && last.get(row.last_message_id) || null,
-        unreadCount: unreadBy.get(row.id) ?? 0,
-        mutedUntil: row.muted_until && row.muted_until.getTime() > Date.now() ? row.muted_until.toISOString() : null,
-        archived: !!row.archived_at,
-        pinned: !!row.pinned_at,
-        markedUnread: Number(row.marked_unread) === 1,
-        disappearingSeconds: row.disappearing_seconds,
-        receipts: await receiptsFor(db2, row.id, userId, row.kind),
-        updatedAt: last.get(row.last_message_id ?? "")?.createdAt ?? row.updated_at.toISOString()
-      }))
-    );
+    const receipts = await receiptsForMany(db2, userId, rows);
+    return rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      peerId: row.peer_id,
+      group: row.kind === "group" ? {
+        name: row.name ?? "",
+        description: row.description ?? "",
+        avatarUrl: avatar(row.avatar_media_id),
+        memberCount: Number(row.member_count ?? 0),
+        sendPolicy: row.send_policy ?? "all",
+        editInfoPolicy: row.edit_info_policy ?? "admins",
+        addMemberPolicy: row.add_member_policy ?? "admins",
+        approvalRequired: Number(row.approval_required) === 1
+      } : null,
+      role: row.role,
+      active: !row.left_at,
+      lastMessage: row.last_message_id && last.get(row.last_message_id) || null,
+      unreadCount: unreadBy.get(row.id) ?? 0,
+      mutedUntil: row.muted_until && row.muted_until.getTime() > Date.now() ? row.muted_until.toISOString() : null,
+      archived: !!row.archived_at,
+      pinned: !!row.pinned_at,
+      markedUnread: Number(row.marked_unread) === 1,
+      disappearingSeconds: row.disappearing_seconds,
+      receipts: receipts.get(row.id) ?? { delivered: "0", read: "0" },
+      updatedAt: last.get(row.last_message_id ?? "")?.createdAt ?? row.updated_at.toISOString()
+    }));
   };
   const one = async (userId, deviceId, conversationId) => {
     const rows = await db2.query(`${SUMMARY_SQL} WHERE cm.user_id = ? AND c.id = ?`, [userId, conversationId]);
@@ -1444,10 +1451,22 @@ function registerConversationRoutes(app, ctx2) {
   };
   app.get("/chat/conversations", auth, async (request) => {
     const me = caller(request);
-    const rows = await db2.query(`${SUMMARY_SQL} WHERE cm.user_id = ?
+    const { cursor, limit: pageSize } = z4.object({
+      cursor: z4.string().regex(/^\d{1,20}\.[1-9]\d{0,19}$/).optional(),
+      limit: z4.coerce.number().int().min(1).max(500).default(500)
+    }).parse(request.query);
+    const boundary = cursor ? { last: cursor.slice(0, cursor.indexOf(".")), id: cursor.slice(cursor.indexOf(".") + 1) } : null;
+    const rows = await db2.query(
+      `${SUMMARY_SQL} WHERE cm.user_id = ?
          AND (cm.deleted_before_message_id = 0 OR EXISTS (SELECT 1 FROM messages d WHERE d.conversation_id = c.id AND d.id >= cm.deleted_before_message_id))
-       ORDER BY COALESCE(last_message_id, 0) DESC, c.id DESC LIMIT 500`, [me.userId]);
-    return { conversations: await summaries(me.userId, me.deviceId, rows) };
+       ${cursor ? "HAVING COALESCE(last_message_id, 0) < CAST(? AS UNSIGNED) OR (COALESCE(last_message_id, 0) = CAST(? AS UNSIGNED) AND id < CAST(? AS UNSIGNED))" : ""}
+       ORDER BY COALESCE(last_message_id, 0) DESC, c.id DESC LIMIT ${pageSize + 1}`,
+      [me.userId, ...boundary ? [boundary.last, boundary.last, boundary.id] : []]
+    );
+    const page = rows.slice(0, pageSize);
+    const last = page.at(-1);
+    const nextCursor = rows.length > pageSize && last ? `${last.last_message_id ?? "0"}.${last.id}` : null;
+    return { conversations: await summaries(me.userId, me.deviceId, page), nextCursor };
   });
   app.get("/chat/conversations/:id", auth, async (request) => {
     const me = caller(request);
