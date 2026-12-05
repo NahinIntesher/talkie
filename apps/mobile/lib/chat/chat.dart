@@ -98,7 +98,7 @@ class Chat extends ChangeNotifier {
       final summaries = (data['conversations'] as List? ?? const []).cast<Json>();
       if (showList && conversations.isEmpty && summaries.isNotEmpty) {
         ready = true;
-        await _storeSummaries(summaries, replace: true);
+        await _storeSummaries(summaries, replace: true, cached: true);
       }
     } catch (_) {}
   }
@@ -239,19 +239,19 @@ class Chat extends ChangeNotifier {
 
   // ───────── Profiles ─────────
 
-  Future<void> loadProfiles(Iterable<String> ids) async {
-    final missing = ids.toSet().where((id) => !profiles.containsKey(id) && !_profileRequests.contains(id)).toList();
-    if (missing.isEmpty) return;
-    _profileRequests.addAll(missing);
+  Future<void> loadProfiles(Iterable<String> ids, {bool refresh = false}) async {
+    final requested = ids.toSet().where((id) => (refresh || !profiles.containsKey(id)) && !_profileRequests.contains(id)).toList();
+    if (requested.isEmpty || _disposed) return;
+    _profileRequests.addAll(requested);
     try {
-      for (var i = 0; i < missing.length; i += 50) {
-        final batch = missing.sublist(i, (i + 50).clamp(0, missing.length));
+      for (var i = 0; i < requested.length && !_disposed; i += 50) {
+        final batch = requested.sublist(i, (i + 50).clamp(0, requested.length));
         try {
           final result = await retryTemporary(() => api.post('/users/lookup', {'ids': batch}));
-          for (final u in result['users'] as List) {
-            final p = Profile(u as Json);
-            profiles[p.id] = p;
-          }
+          if (_disposed) return;
+          final users = (result['users'] as List).cast<Json>().map(Profile.new).toList();
+          batch.forEach(profiles.remove);
+          profiles.addEntries(users.map((p) => MapEntry(p.id, p)));
           _changed();
           _persistSoon();
         } on ApiError catch (error) {
@@ -260,20 +260,28 @@ class Chat extends ChangeNotifier {
             if (_disposed) return;
             try {
               await refreshProfile(id);
+            } on ApiError catch (error) {
+              if (error.status == 404 && !_disposed && profiles.remove(id) != null) {
+                _changed();
+                _persistSoon();
+              }
             } catch (_) {}
           }
         }
       }
     } finally {
-      _profileRequests.removeAll(missing);
+      _profileRequests.removeAll(requested);
     }
   }
 
   Future<Profile> refreshProfile(String userId) async {
     final result = await api.get('/users/$userId');
     final p = Profile(result['user'] as Json);
-    profiles[userId] = p;
-    _changed();
+    if (!_disposed) {
+      profiles[userId] = p;
+      _changed();
+      _persistSoon();
+    }
     return p;
   }
 
@@ -294,7 +302,7 @@ class Chat extends ChangeNotifier {
 
   // ───────── Conversations ─────────
 
-  Future<void> _storeSummaries(List<Json> summaries, {bool replace = false}) async {
+  Future<void> _storeSummaries(List<Json> summaries, {bool replace = false, bool cached = false}) async {
     if (_disposed) return;
     final stamped = <String, Conversation>{};
     if (replace) conversations.clear();
@@ -309,7 +317,10 @@ class Chat extends ChangeNotifier {
       receipts[id] = Receipts.fromJson(s['receipts'] as Json?);
     }
     _changed();
-    loadProfiles(summaries.expand((s) => [s['peerId'], (s['lastMessage'] as Json?)?['senderId']]).whereType<String>());
+    if (!cached) {
+      final people = summaries.expand((s) => [s['peerId'], (s['lastMessage'] as Json?)?['senderId']]).whereType<String>();
+      unawaited(loadProfiles(people, refresh: replace));
+    }
     _watchPresence();
     final lasts = await _decrypt(summaries.map((s) => s['lastMessage']).whereType<Json>().toList());
     for (final message in lasts) {

@@ -54,33 +54,50 @@ async function decrypt(messages: WireMessage[]): Promise<ChatMessage[]> {
 
 // ───────── Profiles ─────────
 
-const profileRequests = new Set<string>();
-export async function loadProfiles(userIds: string[]) {
-  const missing = [...new Set(userIds)].filter((id) => !get().profiles[id] && !profileRequests.has(id));
-  if (!missing.length) return;
-  missing.forEach((id) => profileRequests.add(id));
+let profileRequests = new Set<string>();
+export async function loadProfiles(userIds: string[], { refresh = false } = {}) {
+  const pending = profileRequests;
+  const requested = [...new Set(userIds)].filter((id) => (refresh || !get().profiles[id]) && !pending.has(id));
+  if (!requested.length) return;
+  requested.forEach((id) => pending.add(id));
   try {
-    for (let offset = 0; offset < missing.length; offset += 50) {
-      const ids = missing.slice(offset, offset + 50);
-      const { users } = await retryTemporary(() => api<{ users: Profile[] }>('/users/lookup', { method: 'POST', body: { ids } })).catch(async (error: unknown) => {
-        if (!(error instanceof ApiError) || error.status !== 404) return { users: [] };
-        const users: Profile[] = [];
+    for (let offset = 0; offset < requested.length && pending === profileRequests; offset += 50) {
+      const ids = requested.slice(offset, offset + 50);
+      const records = await retryTemporary(() => api<{ users: Profile[] }>('/users/lookup', { method: 'POST', body: { ids } })).then(({ users }) => {
+        const byId = new Map(users.map((user) => [user.id, user]));
+        return new Map(ids.map((id) => [id, byId.get(id) ?? null]));
+      }).catch(async (error: unknown) => {
+        const records = new Map<string, Profile | null>();
+        if (!(error instanceof ApiError) || error.status !== 404) return records;
         for (const id of ids) {
-          const result = await api<{ user: Profile }>(`/users/${id}`).catch(() => null);
-          if (result) users.push(result.user);
+          if (pending !== profileRequests) break;
+          try {
+            const { user } = await api<{ user: Profile }>(`/users/${id}`);
+            records.set(id, user);
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 404) records.set(id, null);
+          }
         }
-        return { users };
+        return records;
       });
-      set((state) => ({ profiles: { ...state.profiles, ...Object.fromEntries(users.map((u) => [u.id, u])) } }));
+      if (records.size && pending === profileRequests) set((state) => {
+        const profiles = { ...state.profiles };
+        for (const [id, user] of records) {
+          if (user) profiles[id] = user;
+          else delete profiles[id];
+        }
+        return { profiles };
+      });
     }
   } finally {
-    missing.forEach((id) => profileRequests.delete(id));
+    requested.forEach((id) => pending.delete(id));
   }
 }
 
 export async function refreshProfile(userId: string) {
+  const generation = startupGeneration;
   const { user } = await api<{ user: Profile }>(`/users/${userId}`);
-  set((state) => ({ profiles: { ...state.profiles, [userId]: user } }));
+  if (generation === startupGeneration) set((state) => ({ profiles: { ...state.profiles, [userId]: user } }));
   return user;
 }
 
@@ -105,7 +122,7 @@ async function storeSummaries(summaries: ConversationSummary[], replace = false,
     return { conversations, receipts };
   });
   const people = summaries.flatMap((s) => [s.peerId, s.lastMessage?.senderId]).filter((id): id is string => !!id);
-  void loadProfiles(people);
+  void loadProfiles(people, { refresh: replace });
   watchPresence();
 }
 
@@ -935,6 +952,7 @@ export function stopChat() {
   catchUps.clear();
   readSent.clear();
   deliveredSent.clear();
+  profileRequests = new Set();
   disconnectRealtime();
   resetChat();
 }

@@ -109,7 +109,6 @@ class AppUpdateSettingsRow extends StatelessWidget {
     if (updates == null || !updates.supported) return const SizedBox.shrink();
     final prefs = context.watch<Prefs>();
     final t = prefs.t;
-    final build = updates.installed;
     final latest = updates.available;
     final p = context.palette;
     return ListTile(
@@ -129,14 +128,6 @@ class AppUpdateSettingsRow extends StatelessWidget {
             : t('নতুন আপডেট আছে', 'Update available'),
         style: TextStyle(fontWeight: FontWeight.w700, color: p.text),
       ),
-      subtitle: build == null
-          ? null
-          : Text(
-              t(
-                'ইনস্টল করা বিল্ড ${digits('$build', prefs)}',
-                'Installed build $build',
-              ),
-            ),
       trailing: updates.checking
           ? const SizedBox.square(
               dimension: 18,
