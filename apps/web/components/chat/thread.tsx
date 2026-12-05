@@ -402,7 +402,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
           const canReact = checked && selected.length === 1 && message.kind !== 'call';
           const myReaction = canReact ? message.reactions.find((reaction) => me && reaction.userIds.includes(me))?.emoji : null;
           const sameRun = (a?: ChatMessage, b?: ChatMessage) =>
-            !!a && !!b && a.senderId === b.senderId && a.kind !== 'system' && b.kind !== 'system' && Math.abs(new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) < 5 * 60_000;
+            !!a && !!b && a.senderId === b.senderId && a.kind !== 'system' && b.kind !== 'system' && a.kind !== 'call' && b.kind !== 'call' && Math.abs(new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) < 5 * 60_000;
           return (
             <div key={message.id}>
               {newDay && (

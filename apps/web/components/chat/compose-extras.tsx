@@ -30,16 +30,25 @@ export function AttachDialog({ files, onClose, onSend }: { files: File[]; onClos
   const previews = useMemo(() => list.map((file) => (kindOf(file) === 'image' || kindOf(file) === 'video' ? URL.createObjectURL(file) : null)), [list]);
   useEffect(() => () => previews.forEach((url) => url && URL.revokeObjectURL(url)), [previews]);
   const current = list[selected];
+  const pdf = current != null && (current.type === 'application/pdf' || /\.pdf$/i.test(current.name));
   const hasPhotos = list.some((file) => kindOf(file) === 'image');
   return (
-    <Dialog open={files.length > 0} onClose={onClose} title={s.sendFiles.replace('{n}', String(list.length))} wide>
+    <Dialog open={files.length > 0} onClose={onClose} title={pdf && list.length === 1 ? (locale === 'bn' ? 'PDF পাঠান' : 'Send PDF') : s.sendFiles.replace('{n}', String(list.length))} wide>
       {current && (
         <div className="flex min-h-0 flex-col gap-4 px-5 pb-5">
-          <div className="chat-wallpaper flex h-72 items-center justify-center overflow-hidden rounded-2xl">
+          <div className={clsx('flex items-center justify-center overflow-hidden rounded-2xl', pdf ? 'min-h-28 border border-border bg-surface-2 px-4 py-3' : 'chat-wallpaper h-72')}>
             {kindOf(current) === 'image' && previews[selected] ? (
               <img src={previews[selected]!} alt={current.name} className="max-h-full max-w-full object-contain" />
             ) : kindOf(current) === 'video' && previews[selected] ? (
               <video src={previews[selected]!} controls className="max-h-full max-w-full" />
+            ) : pdf ? (
+              <div className="flex w-full items-center gap-3 text-left">
+                <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-xl bg-[#993e53] text-xs font-extrabold text-white">PDF</span>
+                <div className="min-w-0 flex-1">
+                  <p className="break-words font-semibold">{current.name}</p>
+                  <p className="text-sm text-muted">PDF · {formatBytes(current.size, locale)}</p>
+                </div>
+              </div>
             ) : (
               <div className="flex flex-col items-center text-center">
                 <span className="inline-flex size-20 items-center justify-center rounded-3xl bg-brand-soft text-brand">

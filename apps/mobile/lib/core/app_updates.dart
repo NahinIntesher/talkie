@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import 'config.dart';
@@ -22,9 +23,11 @@ class AppUpdates extends ChangeNotifier {
   UpdateResult? _lastResult;
   int? _installed;
   int? _latest;
-  int? _dismissed;
   bool _disposed = false;
   AppLifecycleListener? _lifecycle;
+  Timer? _foregroundChecks;
+  static const _storage = FlutterSecureStorage();
+  static const _latestKey = 'talkie.latestBuild:${Config.origin}';
 
   bool get supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -33,7 +36,7 @@ class AppUpdates extends ChangeNotifier {
       _installed != null && _latest != null && _latest! > _installed!
       ? _latest
       : null;
-  bool get showBanner => available != null && available != _dismissed;
+  bool get initialCheckPending => supported && _lastResult == null;
   bool get checking => _pending != null;
 
   static Future<int?> _installedBuild() =>
@@ -41,13 +44,15 @@ class AppUpdates extends ChangeNotifier {
 
   void start() {
     if (!supported || _lifecycle != null || _disposed) return;
-    _lifecycle = AppLifecycleListener(onResume: () => unawaited(check()));
+    _lifecycle = AppLifecycleListener(
+      onResume: () => unawaited(check(manual: true)),
+    );
+    _foregroundChecks = Timer.periodic(const Duration(minutes: 15), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(check());
+      }
+    });
     unawaited(check());
-  }
-
-  void dismissBanner() {
-    _dismissed = available;
-    notifyListeners();
   }
 
   Uri updatePage(String locale) => Uri.parse(Config.asset('/update')).replace(
@@ -82,10 +87,24 @@ class AppUpdates extends ChangeNotifier {
 
   Future<UpdateResult> _fetch() async {
     try {
-      _installed ??= await _readVersion();
+      _installed ??= await _readVersion().timeout(const Duration(seconds: 2));
       if (_disposed || _installed == null || _installed! <= 0) {
         return UpdateResult.unavailable;
       }
+      if (_latest == null) {
+        try {
+          _latest = int.tryParse(
+            await _storage
+                    .read(key: _latestKey)
+                    .timeout(const Duration(seconds: 2)) ??
+                '',
+          );
+        } catch (_) {
+          // A storage error should not prevent checking the current release.
+        }
+      }
+      if (_disposed) return UpdateResult.unavailable;
+      if (available != null) notifyListeners();
       final response = await _client
           .get(
             Uri.parse(Config.api('/health?version=1')),
@@ -103,7 +122,19 @@ class AppUpdates extends ChangeNotifier {
           (data['version'] as int) <= 0) {
         return UpdateResult.unavailable;
       }
-      _latest = data['version'] as int;
+      if (_disposed) return UpdateResult.unavailable;
+      final published = data['version'] as int;
+      if (_latest != published) {
+        _latest = published;
+        notifyListeners();
+        try {
+          await _storage
+              .write(key: _latestKey, value: '$published')
+              .timeout(const Duration(seconds: 2));
+        } catch (_) {
+          // Keep enforcing the confirmed version for this process.
+        }
+      }
       return available == null ? UpdateResult.current : UpdateResult.available;
     } catch (_) {
       return UpdateResult.unavailable;
@@ -114,6 +145,7 @@ class AppUpdates extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _lifecycle?.dispose();
+    _foregroundChecks?.cancel();
     _client.close();
     super.dispose();
   }

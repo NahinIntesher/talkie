@@ -13,7 +13,9 @@ import '../chat/media.dart';
 import '../chat/models.dart';
 import '../core/prefs.dart';
 import '../ui/format.dart';
+import '../ui/chat_theme.dart';
 import '../ui/theme.dart';
+import '../ui/widgets.dart';
 
 class AttachmentView extends StatelessWidget {
   const AttachmentView({super.key, required this.message, required this.attachment, required this.mine});
@@ -32,7 +34,8 @@ class AttachmentView extends StatelessWidget {
       case 'voice':
         return _Voice(attachment: attachment, mine: mine, pending: pending);
       default:
-        return _Document(attachment: attachment, mine: mine, pending: pending);
+        return _Document(attachment: attachment, mine: mine, pending: pending,
+          progress: context.select<Chat, double?>((chat) => chat.uploads[message.id]), failed: message.local == 'failed');
     }
   }
 }
@@ -51,7 +54,7 @@ class PhotoAlbum extends StatelessWidget {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaViewer(attachment: item, video: false)));
     }
     Widget tile(int index, {bool more = false}) {
-      final thumb = Media.thumbBytes(attachments[index]['thumb'] as String?);
+      final item = attachments[index];
       return Semantics(
         button: true,
         label: more ? t('সব ছবি দেখুন', 'View all photos') : t('ছবি ${index + 1}', 'Photo ${index + 1}'),
@@ -59,15 +62,14 @@ class PhotoAlbum extends StatelessWidget {
           onTap: more ? () => showModalBottomSheet<void>(
             context: context,
             showDragHandle: true,
-            builder: (sheet) => SafeArea(child: GridView.count(
-              crossAxisCount: 2, crossAxisSpacing: 4, mainAxisSpacing: 4,
+            builder: (sheet) => SafeArea(child: GridView.builder(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 4, mainAxisSpacing: 4),
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              children: [for (var i = 0; i < count; i++) tile(i)],
+              itemCount: count, itemBuilder: (_, i) => tile(i),
             )),
           ) : () => open(index),
           child: Stack(fit: StackFit.expand, children: [
-            ColoredBox(color: context.palette.surface2),
-            if (thumb != null) Image.memory(thumb, fit: BoxFit.cover),
+            _Visual(key: ValueKey(item['mediaId']), attachment: item, pending: (item['key'] as String? ?? '').isEmpty, video: false, tile: true),
             if (more) ColoredBox(color: Colors.black54, child: Center(child: Text('+${count - 3}',
               style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800)))),
           ]),
@@ -89,10 +91,11 @@ class PhotoAlbum extends StatelessWidget {
 }
 
 class _Visual extends StatefulWidget {
-  const _Visual({required this.attachment, required this.pending, required this.video});
+  const _Visual({super.key, required this.attachment, required this.pending, required this.video, this.tile = false});
   final Json attachment;
   final bool pending;
   final bool video;
+  final bool tile;
   @override
   State<_Visual> createState() => _VisualState();
 }
@@ -110,15 +113,20 @@ class _VisualState extends State<_Visual> {
   @override
   void didUpdateWidget(_Visual old) {
     super.didUpdateWidget(old);
-    if (old.pending && !widget.pending && !widget.video) _load();
+    if (!widget.pending && !widget.video && (old.pending || old.attachment['mediaId'] != widget.attachment['mediaId'])) {
+      file = null;
+      failed = false;
+      _load();
+    }
   }
 
   Future<void> _load() async {
+    final attachment = widget.attachment;
     try {
-      final f = await Media.open(widget.attachment);
-      if (mounted) setState(() => file = f);
+      final f = await Media.open(attachment);
+      if (mounted && widget.attachment['mediaId'] == attachment['mediaId']) setState(() => file = f);
     } catch (_) {
-      if (mounted) setState(() => failed = true);
+      if (mounted && widget.attachment['mediaId'] == attachment['mediaId']) setState(() => failed = true);
     }
   }
 
@@ -131,15 +139,15 @@ class _VisualState extends State<_Visual> {
     final ratio = (w / h).clamp(0.6, 1.8);
     final thumb = Media.thumbBytes(a['thumb'] as String?);
     return GestureDetector(
-      onTap: widget.pending ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaViewer(attachment: a, video: widget.video))),
+      onTap: widget.pending || widget.tile ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaViewer(attachment: a, video: widget.video))),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(widget.tile ? 0 : 13),
         child: SizedBox(
           width: maxW,
           height: maxW / ratio,
           child: Stack(fit: StackFit.expand, children: [
             if (thumb != null) Image.memory(thumb, fit: BoxFit.cover, filterQuality: FilterQuality.low, gaplessPlayback: true) else Container(color: Colors.black26),
-            if (file != null) Image.file(file!, fit: BoxFit.cover, gaplessPlayback: true),
+            if (file != null) Image.file(file!, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: widget.tile ? 480 : null),
             if (widget.video)
               Center(
                 child: Container(
@@ -159,7 +167,7 @@ class _VisualState extends State<_Visual> {
                   child: Text(duration((a['durationMs'] as num).toInt()), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
                 ),
               ),
-            if (!widget.video && file == null && !failed && !widget.pending) const Center(child: SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))),
+            if (!widget.video && file == null && !failed && !widget.pending && (!widget.tile || thumb == null)) const Center(child: SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))),
             if (failed) const Center(child: Icon(LucideIcons.imageOff, color: Colors.white70)),
           ]),
         ),
@@ -287,8 +295,9 @@ class _VoiceState extends State<_Voice> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final fg = widget.mine ? p.bubbleOutText : p.brand;
-    final dim = widget.mine ? p.bubbleOutText.withValues(alpha: 0.38) : p.surface3;
+    final ink = ChatThemeScope.of(context).ink;
+    final fg = widget.mine ? ink : p.brand;
+    final dim = widget.mine ? ink.withValues(alpha: 0.38) : p.surface3;
     final bars = ((widget.attachment['waveform'] as List?) ?? List.filled(48, 30)).map((v) => (v as num).toDouble()).toList();
     final total = (widget.attachment['durationMs'] as num?)?.toInt() ?? 0;
     return SizedBox(
@@ -299,7 +308,7 @@ class _VoiceState extends State<_Voice> {
           child: Container(
             width: 40,
             height: 40,
-            decoration: BoxDecoration(color: widget.mine ? p.bubbleOutText.withValues(alpha: 0.16) : p.brandSoft, shape: BoxShape.circle),
+            decoration: BoxDecoration(color: widget.mine ? ink.withValues(alpha: 0.16) : p.brandSoft, shape: BoxShape.circle),
             child: loading
                 ? Padding(padding: const EdgeInsets.all(11), child: CircularProgressIndicator(strokeWidth: 2, color: fg))
                 : Icon(player.playing ? LucideIcons.pause : LucideIcons.play, color: fg, size: 20),
@@ -326,7 +335,7 @@ class _VoiceState extends State<_Voice> {
                       ),
                   ]),
                 ),
-                Text(duration(pos > 0 ? pos : total), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: widget.mine ? p.bubbleOutText.withValues(alpha: 0.7) : p.subtle)),
+                Text(duration(pos > 0 ? pos : total), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: widget.mine ? ink.withValues(alpha: 0.8) : p.muted)),
               ]);
             },
           ),
@@ -337,10 +346,12 @@ class _VoiceState extends State<_Voice> {
 }
 
 class _Document extends StatefulWidget {
-  const _Document({required this.attachment, required this.mine, required this.pending});
+  const _Document({required this.attachment, required this.mine, required this.pending, required this.progress, required this.failed});
   final Json attachment;
   final bool mine;
   final bool pending;
+  final double? progress;
+  final bool failed;
   @override
   State<_Document> createState() => _DocumentState();
 }
@@ -352,8 +363,10 @@ class _DocumentState extends State<_Document> {
     setState(() => loading = true);
     try {
       final file = await Media.openNamed(widget.attachment);
-      await OpenFilex.open(file.path, type: widget.attachment['mime'] as String?);
+      final result = await OpenFilex.open(file.path, type: widget.attachment['mime'] as String?);
+      if (result.type != ResultType.done) throw StateError('Could not open attachment');
     } catch (_) {
+      if (mounted) showMessage(context, context.read<Prefs>().t('ফাইলটি খোলা যায়নি', 'Couldn’t open file'), error: true);
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -363,30 +376,41 @@ class _DocumentState extends State<_Document> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final a = widget.attachment;
-    final fg = widget.mine ? p.bubbleOutText : p.text;
+    final colors = ChatThemeScope.of(context);
+    final fg = widget.mine ? colors.ink : p.text;
+    final t = context.read<Prefs>().t;
     final name = a['name'] as String? ?? '';
     final ext = name.contains('.') ? name.split('.').last.toUpperCase() : '';
+    final pdf = ext == 'PDF' || a['mime'] == 'application/pdf';
+    final status = widget.failed ? t('পাঠানো যায়নি', 'Failed to send')
+        : widget.pending ? (widget.progress == null ? t('পাঠানো হচ্ছে…', 'Sending…') : '${(widget.progress! * 100).round()}%')
+        : loading ? t('ফাইল খোলা হচ্ছে…', 'Opening…')
+        : [pdf ? 'PDF' : ext, fileSize((a['size'] as num?)?.toInt() ?? 0)].where((s) => s.isNotEmpty).join(' · ');
     return InkWell(
       onTap: widget.pending || loading ? null : open,
       borderRadius: BorderRadius.circular(14),
       child: Container(
         width: 240,
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: widget.mine ? p.bubbleOutText.withValues(alpha: 0.14) : (Theme.of(context).brightness == Brightness.dark ? p.surface3 : p.surface2), borderRadius: BorderRadius.circular(14)),
+        decoration: BoxDecoration(color: widget.mine ? fg.withValues(alpha: 0.11) : p.surface3.withValues(alpha: .55), borderRadius: BorderRadius.circular(12)),
         child: Row(children: [
           Container(
             width: 42,
             height: 42,
-            decoration: BoxDecoration(color: widget.mine ? p.bubbleOutText.withValues(alpha: 0.16) : p.brandSoft, borderRadius: BorderRadius.circular(12)),
-            child: loading ? Padding(padding: const EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2, color: fg)) : Icon(LucideIcons.fileText, color: widget.mine ? p.bubbleOutText : p.brand),
+            decoration: BoxDecoration(color: pdf ? const Color(0xff993e53) : fg.withValues(alpha: .12), borderRadius: BorderRadius.circular(9)),
+            child: pdf ? const Center(child: Text('PDF', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))) : Icon(LucideIcons.fileText, color: fg),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w700)),
-              Text([fileSize((a['size'] as num?)?.toInt() ?? 0), ext].where((s) => s.isNotEmpty).join(' · '), style: TextStyle(fontSize: 12, color: widget.mine ? p.bubbleOutText.withValues(alpha: 0.7) : p.subtle, fontWeight: FontWeight.w600)),
+              Text(status, style: TextStyle(fontSize: 12, color: fg.withValues(alpha: .8), fontWeight: FontWeight.w600)),
             ]),
           ),
+          const SizedBox(width: 8),
+          if ((loading || widget.pending) && !widget.failed)
+            SizedBox.square(dimension: 18, child: CircularProgressIndicator(value: widget.progress, strokeWidth: 2, color: fg))
+          else Icon(widget.failed ? LucideIcons.circleAlert : LucideIcons.arrowUpRight, size: 18, color: fg),
         ]),
       ),
     );
@@ -409,7 +433,7 @@ class PollView extends StatelessWidget {
     final votes = {for (final v in message.pollVotes ?? <MapEntry<int, List<String>>>[]) v.key: v.value};
     final voters = votes.values.expand((u) => u).toSet().length;
     final mineSelected = votes.entries.where((e) => e.value.contains(chat.me)).map((e) => e.key).toSet();
-    final fg = mine ? p.bubbleOutText : p.text;
+    final fg = mine ? ChatThemeScope.of(context).ink : p.text;
     return SizedBox(
       width: 250,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -433,7 +457,7 @@ class PollView extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 5),
               child: Row(children: [
-                Icon(mineSelected.contains(i) ? LucideIcons.circleCheck : LucideIcons.circle, size: 20, color: mine ? p.bubbleOutText : p.brand),
+                Icon(mineSelected.contains(i) ? LucideIcons.circleCheck : LucideIcons.circle, size: 20, color: mine ? fg : p.brand),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -446,8 +470,8 @@ class PollView extends StatelessWidget {
                       value: voters == 0 ? 0 : (votes[i]?.length ?? 0) / voters,
                       minHeight: 5,
                       borderRadius: BorderRadius.circular(9),
-                      color: mine ? p.bubbleOutText : p.brand,
-                      backgroundColor: mine ? p.bubbleOutText.withValues(alpha: 0.16) : p.surface3,
+                      color: mine ? fg : p.brand,
+                      backgroundColor: mine ? fg.withValues(alpha: 0.16) : p.surface3,
                     ),
                   ]),
                 ),

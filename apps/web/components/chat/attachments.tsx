@@ -21,6 +21,7 @@ function useAttachment(ref: AttachmentRef, auto: boolean) {
   const [failed, setFailed] = useState(false);
   const local = ref.mediaId.startsWith('local-');
   const load = useCallback(() => {
+    if (local && !cachedAttachment(ref)) return;
     setFailed(false);
     setProgress(0);
     const job = cachedAttachment(ref) ?? (local ? undefined : openAttachment(ref, setProgress));
@@ -34,6 +35,7 @@ function useAttachment(ref: AttachmentRef, auto: boolean) {
         setFailed(true);
         setProgress(null);
       });
+    return job;
   }, [ref, local]);
   useEffect(() => {
     if (cachedAttachment(ref) || auto) load();
@@ -57,10 +59,10 @@ function ProgressRing({ value, size = 48, label }: { value: number | null; size?
 
 // ───────── Photo ─────────
 
-export function ImageAttachment({ attachment, uploading, tile = false }: { attachment: AttachmentRef; uploading: number | null; tile?: boolean }) {
+export function ImageAttachment({ attachment, uploading, tile = false, more = 0, onOpenAlbum }: { attachment: AttachmentRef; uploading: number | null; tile?: boolean; more?: number; onOpenAlbum?: () => void }) {
   const { locale } = useI18n();
   const s = chatStrings(locale);
-  const auto = !tile && attachment.size < 15 * 1024 * 1024;
+  const auto = attachment.size < 15 * 1024 * 1024;
   const { url, progress, failed, load } = useAttachment(attachment, auto);
   const [open, setOpen] = useState(false);
   const thumb = embeddedThumb(attachment.thumb);
@@ -69,19 +71,20 @@ export function ImageAttachment({ attachment, uploading, tile = false }: { attac
   return (
     <>
       <button
-        onClick={() => { setOpen(true); if (!url) load(); }}
-        className={clsx('relative block overflow-hidden bg-surface-3', tile ? 'aspect-square w-full rounded-md' : '-mx-2 -mt-0.5 mb-1 rounded-xl')}
+        onClick={() => { if (onOpenAlbum) return onOpenAlbum(); setOpen(true); if (!url) load(); }}
+        className={clsx('relative block overflow-hidden bg-surface-3', tile ? 'aspect-square w-full' : 'max-w-full rounded-xl')}
         style={tile ? undefined : { width: `min(${width}px, 62vw)`, aspectRatio: String(Math.max(0.5, Math.min(2.2, ratio))) }}
-        aria-label={s.photo}
+        aria-label={onOpenAlbum ? (locale === 'bn' ? 'সব ছবি দেখুন' : 'View all photos') : s.photo}
       >
-        {thumb && <img src={thumb} alt="" className="absolute inset-0 size-full scale-110 object-cover blur-md" />}
+        {thumb && !url && <img src={thumb} alt="" className="absolute inset-0 size-full object-cover" />}
         {url && <motion.img initial={{ opacity: 0 }} animate={{ opacity: 1 }} src={url} alt="" className="absolute inset-0 size-full object-cover" />}
         {((!url && (!tile || !thumb || progress !== null || failed)) || uploading !== null) && (
           <span className="absolute inset-0 flex items-center justify-center">
             {failed ? <RotateCw className="size-8 text-white drop-shadow" aria-label={s.downloadFailed} /> : <ProgressRing value={uploading ?? progress} label={uploading !== null ? s.uploading : s.download} />}
           </span>
         )}
-        {!url && !failed && progress === null && uploading === null && <span className="absolute right-2 bottom-2 rounded-full bg-black/50 px-2 py-0.5 text-[0.7rem] font-semibold text-white">{formatBytes(attachment.size, locale)}</span>}
+        {!tile && !url && !failed && progress === null && uploading === null && <span className="absolute bottom-2 left-2 rounded-full bg-black/65 px-2 py-0.5 text-[0.7rem] font-semibold text-white">{formatBytes(attachment.size, locale)}</span>}
+        {more > 0 && <span className="absolute inset-0 grid place-items-center bg-black/50 text-2xl font-bold text-white">+{more}</span>}
       </button>
       {url && <Lightbox open={open} onClose={() => setOpen(false)} url={url} name={attachment.name} kind="image" />}
     </>
@@ -94,14 +97,12 @@ export function PhotoAlbum({ attachments, uploading }: { attachments: Attachment
   const title = locale === 'bn' ? 'সব ছবি দেখুন' : 'View all photos';
   return (
     <>
-      <div className="mb-1 grid w-[min(56vw,340px)] max-w-full grid-cols-2 gap-1 overflow-hidden rounded-xl">
-        {attachments.slice(0, 4).map((attachment, index) => index === 3 && attachments.length > 4 ? (
-          <button key={attachment.mediaId} type="button" onClick={() => setOpen(true)} aria-label={title}
-            className="relative aspect-square overflow-hidden rounded-md bg-surface-3 text-white">
-            <img src={embeddedThumb(attachment.thumb)} alt="" className="absolute inset-0 size-full object-cover" />
-            <span className="absolute inset-0 grid place-items-center bg-black/55 text-2xl font-bold">+{attachments.length - 3}</span>
-          </button>
-        ) : <ImageAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} tile />)}
+      <div className="grid w-[min(65vw,340px)] max-w-full grid-cols-2 gap-[3px] overflow-hidden rounded-xl">
+        {attachments.slice(0, 4).map((attachment, index) => {
+          const overflow = index === 3 && attachments.length > 4;
+          return <ImageAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} tile
+            more={overflow ? attachments.length - 3 : 0} onOpenAlbum={overflow ? () => setOpen(true) : undefined} />;
+        })}
       </div>
       {open && <Dialog open onClose={() => setOpen(false)} title={title}>
         <div className="grid max-h-[65dvh] grid-cols-2 gap-1 overflow-y-auto px-4 pb-4">
@@ -166,32 +167,35 @@ const docIcon = (name: string, mime: string) => {
   return FileIcon;
 };
 
-export function DocumentAttachment({ attachment, uploading, mine }: { attachment: AttachmentRef; uploading: number | null; mine: boolean }) {
+export function DocumentAttachment({ attachment, uploading, mine, delivery }: { attachment: AttachmentRef; uploading: number | null; mine: boolean; delivery?: 'sending' | 'failed' }) {
   const { locale } = useI18n();
   const s = chatStrings(locale);
   const { url, progress, failed, load } = useAttachment(attachment, false);
   const Icon = docIcon(attachment.name.toLowerCase(), attachment.mime);
   const extension = attachment.name.includes('.') ? attachment.name.split('.').pop()!.toUpperCase().slice(0, 5) : '';
-  const save = () => {
-    if (!url) return load();
+  const pdf = extension === 'PDF' || attachment.mime === 'application/pdf';
+  const busy = delivery === 'sending' || progress !== null;
+  const save = async () => {
+    const fileUrl = url ?? await load()?.catch(() => undefined);
+    if (!fileUrl) return;
     const link = document.createElement('a');
-    link.href = url;
+    link.href = fileUrl;
     link.download = attachment.name;
     link.click();
   };
   return (
-    <button onClick={save} className={clsx('-mx-1 mb-1 flex w-72 max-w-full items-center gap-3 rounded-xl p-2.5 text-left', mine ? 'bg-[var(--bubble-ink-12)]' : 'bg-surface-2 dark:bg-surface-3')}>
-      <span className={clsx('relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl', mine ? 'bg-[var(--bubble-ink-20)]' : 'bg-brand-soft text-brand')}>
-        <Icon className="size-6" aria-hidden />
+    <button onClick={() => void save()} disabled={busy || delivery === 'failed'} className={clsx('mb-1 flex w-72 max-w-full items-center gap-2.5 rounded-xl p-2.5 text-left', mine ? 'bg-[var(--bubble-ink-12)]' : 'bg-surface-3/55')}>
+      <span className={clsx('inline-flex size-10 shrink-0 items-center justify-center rounded-lg', pdf ? 'bg-[#993e53] text-white' : 'bg-current/10')}>
+        {pdf ? <span className="text-[0.65rem] font-extrabold">PDF</span> : <Icon className="size-5" aria-hidden />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold">{attachment.name}</span>
         <span className="block text-xs opacity-75">
-          {uploading !== null ? `${s.uploading} ${Math.round(uploading * 100)}%` : progress !== null ? `${Math.round(progress * 100)}%` : failed ? s.downloadFailed : [formatBytes(attachment.size, locale), extension].filter(Boolean).join(' · ')}
+          {delivery === 'failed' ? s.failed : uploading !== null ? `${s.uploading} ${Math.round(uploading * 100)}%` : delivery === 'sending' ? s.uploading : progress !== null ? `${Math.round(progress * 100)}%` : failed ? s.downloadFailed : [pdf ? 'PDF' : extension, formatBytes(attachment.size, locale)].filter(Boolean).join(' · ')}
         </span>
       </span>
       <span className="shrink-0 opacity-80" aria-label={s.download}>
-        {uploading !== null || progress !== null ? <Loader2 className="size-5 animate-spin" /> : url ? <Check className="size-5" /> : <Download className="size-5" />}
+        {busy ? <Loader2 className="size-5 animate-spin" /> : failed ? <RotateCw className="size-5" /> : url ? <Check className="size-5" /> : <Download className="size-5" />}
       </span>
     </button>
   );

@@ -14,6 +14,7 @@ import { chatStrings, timeOf } from '@/lib/chat/strings';
 import { Ticks } from './conversation-list';
 import { previewText, systemText } from './text';
 import { canForward, canRetrySend } from '@/lib/chat/engine';
+import { Avatar } from '@/components/ui/primitives';
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -93,7 +94,7 @@ export const MessageBubble = memo(function MessageBubble({
     };
   }, [menu, picker]);
 
-  if (message.systemEvent?.type === 'call' && message.systemEvent.call) return <CallLine message={message} />;
+  if (!message.deletedAt && message.systemEvent?.type === 'call' && message.systemEvent.call) return <CallLine message={message} isGroup={isGroup} />;
 
   if (message.kind === 'system' && message.systemEvent) {
     return (
@@ -109,10 +110,8 @@ export const MessageBubble = memo(function MessageBubble({
   const poll = message.body?.poll as PollBody | undefined;
   const uploading = state.uploads[message.id] ?? null;
   const emojiOnly = !deleted && !!text && !attachments && onlyEmoji(text);
-  // Photos, videos and files sit in a quiet frame like WhatsApp (white in light mode, dark in dark mode),
-  // whoever sent them. Only text and voice keep the gold bubble.
-  const framed = !deleted && !!message.body && !!attachments?.length && message.kind !== 'voice';
-  const gold = mine && !framed;
+  const photo = !deleted && message.kind === 'image' && !!attachments?.length;
+  const gold = mine;
   const age = Date.now() - new Date(message.createdAt).getTime();
   const local = message.id.startsWith('local:');
   const canEdit = mine && !deleted && !local && message.kind === 'text' && age < EDIT_WINDOW_MS;
@@ -132,6 +131,18 @@ export const MessageBubble = memo(function MessageBubble({
     { label: s.delete, icon: <Trash2 />, run: () => actions.remove(message), show: !local || message.local === 'failed', danger: true },
   ].filter((item) => item.show);
 
+  const time = (
+    <span className={clsx('flex flex-wrap items-center justify-end gap-1 text-[0.68rem] select-none', photo
+      ? 'pointer-events-none absolute right-1.5 bottom-1.5 z-10 max-w-[calc(100%_-_12px)] rounded-lg bg-black/75 px-1.5 py-0.5 text-white'
+      : 'ml-auto mt-1 w-fit', !photo && (gold ? 'text-[var(--bubble-out-meta)]' : 'text-muted'), emojiOnly && 'rounded-full bg-surface/90 px-2 py-0.5 text-subtle')}>
+      {message.starred && <Star className="size-3 fill-current" aria-label={s.star} />}
+      {message.expiresAt && <Clock className="size-3" aria-hidden />}
+      {message.editedAt && !deleted && <span>{s.edited}</span>}
+      <time dateTime={message.createdAt}>{timeOf(message.createdAt, locale)}</time>
+      {mine && !deleted && (message.local === 'failed' ? <AlertCircle className="size-3.5 text-danger" /> : <Ticks state={state} conversationId={conversationId} messageId={message.id} className={clsx(!emojiOnly && '[&:not(.text-sky-500)]:opacity-90')} />)}
+    </span>
+  );
+
   return (
     <div
       ref={box}
@@ -139,20 +150,25 @@ export const MessageBubble = memo(function MessageBubble({
       className={clsx('group/msg relative flex px-3 sm:px-6', mine ? 'justify-end' : 'justify-start', firstOfRun ? 'mt-2' : 'mt-0.5', message.reactions.length && 'mb-3')}
       onDoubleClick={() => !deleted && !local && actions.react(message, myReaction === '❤️' ? null : '❤️')}
     >
-      <div className={clsx('relative flex max-w-[min(78%,38rem)] flex-col', mine ? 'items-end' : 'items-start')}>
+      {isGroup && !mine && <span className="mr-3 w-[26px] shrink-0 pt-0.5">
+        {firstOfRun && <Avatar name={nameOf(state, message.senderId, s.you)} src={state.profiles[message.senderId]?.avatarUrl} size={26} />}
+      </span>}
+      <div className={clsx('relative flex min-w-0 max-w-[min(84%,38rem)] flex-col', mine ? 'items-end' : 'items-start')}>
         <motion.div
           initial={local ? { opacity: 0, y: 8, scale: 0.98 } : false}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           className={clsx(
-            'relative min-w-[5.5rem] px-3 pt-1.5 pb-1 text-[0.95rem] leading-relaxed shadow-soft transition-[box-shadow,background]',
+            'relative min-w-[5rem] max-w-full text-[0.95rem] leading-relaxed chat-bubble-surface',
+            photo ? 'p-1' : 'px-3 pt-1.5 pb-1',
             emojiOnly && '!bg-transparent px-1 !shadow-none',
-            gold ? 'bg-[var(--bubble-out)] text-[var(--bubble-out-text)]' : framed ? 'bg-surface text-text dark:bg-surface-2' : 'bg-surface text-text',
-            mine ? (lastOfRun ? 'rounded-2xl rounded-br-md' : 'rounded-2xl rounded-r-md') : lastOfRun ? 'rounded-2xl rounded-bl-md' : 'rounded-2xl rounded-l-md',
+            gold ? 'chat-bubble-out text-[var(--bubble-out-text)]' : 'chat-bubble-in text-text',
+            !emojiOnly && firstOfRun && 'chat-bubble-first',
+            mine ? (lastOfRun ? 'rounded-2xl rounded-tr-md' : 'rounded-2xl rounded-r-md') : lastOfRun ? 'rounded-2xl rounded-tl-md' : 'rounded-2xl rounded-l-md',
             highlighted && 'ring-2 ring-[var(--ring)]',
             message.local === 'failed' && 'ring-2 ring-danger/60',
           )}
         >
-          {isGroup && !mine && firstOfRun && <p className={clsx('mb-0.5 text-[0.8rem] font-bold', senderTone(message.senderId))}>{nameOf(state, message.senderId, s.you)}</p>}
+          {isGroup && !mine && firstOfRun && <p className={clsx('mb-0.5 text-[0.8rem] font-bold', photo && 'px-1.5', senderTone(message.senderId))}>{nameOf(state, message.senderId, s.you)}</p>}
           {message.forwardedCount > 0 && !deleted && (
             <p className="mb-0.5 flex items-center gap-1 text-xs font-medium opacity-75">
               <Forward className="size-3.5" aria-hidden />
@@ -162,7 +178,7 @@ export const MessageBubble = memo(function MessageBubble({
           {message.replyToId && !deleted && (
             <button
               onClick={() => actions.jumpTo(message.replyToId!)}
-              className={clsx('mb-1 block w-full rounded-lg border-l-4 px-2.5 py-1.5 text-left text-[0.82rem]', gold ? 'border-[var(--bubble-ink-70)] bg-[var(--bubble-ink-12)]' : framed ? 'border-brand bg-surface-2 dark:bg-surface-3' : 'border-brand bg-surface-2')}
+              className={clsx('mb-1 block w-full rounded-lg border-l-4 px-2.5 py-1.5 text-left text-[0.82rem]', gold ? 'border-[var(--bubble-ink-70)] bg-[var(--bubble-ink-12)]' : 'border-brand bg-surface-2')}
             >
               <span className={clsx('block text-xs font-bold', gold ? 'text-[var(--bubble-out-text)]' : 'text-brand')}>{reply ? nameOf(state, reply.senderId, s.you) : '…'}</span>
               <span className="line-clamp-2 opacity-80">{reply ? previewText(state, reply, reply.body, s) : '…'}</span>
@@ -175,19 +191,20 @@ export const MessageBubble = memo(function MessageBubble({
             </p>
           ) : message.body ? (
             <>
-              {message.kind === 'image' && attachments && attachments.length > 1 ? <PhotoAlbum attachments={attachments} uploading={uploading} /> : attachments?.map((attachment) =>
-                message.kind === 'image' ? (
-                  <ImageAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} />
-                ) : message.kind === 'video' ? (
+              {photo && attachments ? <div className="relative">
+                {attachments.length > 1 ? <PhotoAlbum attachments={attachments} uploading={uploading} /> : <ImageAttachment attachment={attachments[0]!} uploading={uploading} />}
+                {time}
+              </div> : attachments?.map((attachment) =>
+                message.kind === 'video' ? (
                   <VideoAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} />
                 ) : message.kind === 'voice' ? (
                   <VoiceAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} mine={mine} senderId={message.senderId} />
                 ) : (
-                  <DocumentAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} mine={gold} />
+                  <DocumentAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} mine={gold} delivery={message.local} />
                 ),
               )}
               {poll && <PollView poll={poll} conversationId={conversationId} messageId={message.id} votes={message.pollVotes ?? []} mine={mine} />}
-              {text && <p className={clsx('break-words whitespace-pre-wrap', emojiOnly && 'text-5xl leading-tight')}>{linkify(text)}</p>}
+              {text && <p className={clsx('break-words whitespace-pre-wrap', photo && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text)}</p>}
             </>
           ) : (
             <p className="flex items-center gap-1.5 text-[0.9rem] leading-snug opacity-75">
@@ -195,13 +212,7 @@ export const MessageBubble = memo(function MessageBubble({
               {message.unreadable === 'not_for_this_device' ? <Link href="/app/settings?section=devices" className="underline underline-offset-2">{s.notForDevice}</Link> : s.decryptFailed}
             </p>
           )}
-          <span className={clsx('mt-1 flex flex-wrap items-center justify-end gap-1 text-[0.68rem] select-none', framed ? 'w-full px-0.5 pb-0.5' : 'ml-auto w-fit', gold ? 'text-[var(--bubble-out-meta)]' : 'text-subtle', emojiOnly && 'rounded-full bg-surface/80 px-2 py-0.5 text-subtle')}>
-            {message.starred && <Star className="size-3 fill-current" aria-label={s.star} />}
-            {message.expiresAt && <Clock className="size-3" aria-hidden />}
-            {message.editedAt && !deleted && <span>{s.edited}</span>}
-            <time dateTime={message.createdAt}>{timeOf(message.createdAt, locale)}</time>
-            {mine && !deleted && (message.local === 'failed' ? <AlertCircle className="size-3.5 text-danger" /> : <Ticks state={state} conversationId={conversationId} messageId={message.id} className={clsx(!emojiOnly && '[&:not(.text-sky-500)]:opacity-90')} />)}
-          </span>
+          {!photo && time}
         </motion.div>
 
         {message.local === 'failed' && (
@@ -248,7 +259,7 @@ export const MessageBubble = memo(function MessageBubble({
             setMenu((v) => !v);
             setPicker(false);
           }}
-          className={clsx('absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded-full opacity-0 transition-opacity group-hover/msg:opacity-100 focus:opacity-100', gold ? 'bg-[var(--bubble-out)] text-[var(--bubble-out-meta)]' : framed ? 'bg-surface text-subtle dark:bg-surface-2' : 'bg-surface text-subtle', menu && 'opacity-100')}
+          className={clsx('absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded-full opacity-0 transition-opacity group-hover/msg:opacity-100 focus:opacity-100', gold ? 'bg-[var(--bubble-out)] text-[var(--bubble-out-meta)]' : 'bg-surface text-muted', menu && 'opacity-100')}
         >
           <ChevronDown className="size-4" />
         </button>

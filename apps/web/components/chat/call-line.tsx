@@ -3,36 +3,41 @@
 import clsx from 'clsx';
 import { PhoneIncoming, PhoneMissed, PhoneOutgoing, Video } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
-import { useChat, type ChatMessage } from '@/lib/chat/store';
+import { nameOf, useChat, type ChatMessage } from '@/lib/chat/store';
 import { timeOf } from '@/lib/chat/strings';
 import { startCall } from '@/lib/call/engine';
 import { useToast } from '@/components/ui/toast';
 import { callText } from './text';
+import { Avatar } from '@/components/ui/primitives';
 
 /** A call in the chat history: icon, outcome, length, and a button to call back. */
-export function CallLine({ message }: { message: ChatMessage }) {
+export function CallLine({ message, isGroup }: { message: ChatMessage; isGroup: boolean }) {
   const { locale } = useI18n();
   const toast = useToast();
-  const me = useChat((s) => s.me?.userId);
   const event = message.systemEvent!;
   const call = event.call!;
+  const me = useChat((s) => s.me?.userId);
+  const caller = useChat((s) => nameOf(s, event.actorId));
+  const avatar = useChat((s) => s.profiles[event.actorId]?.avatarUrl);
   const mine = event.actorId === me;
   const missed = !call.durationSeconds && ['missed', 'cancelled', 'busy', 'declined'].includes(call.outcome);
   const Icon = call.media === 'video' ? Video : missed && !mine ? PhoneMissed : mine ? PhoneOutgoing : PhoneIncoming;
   return (
-    <div className={clsx('my-2 flex px-3 sm:px-6', mine ? 'justify-end' : 'justify-start')} id={`m-${message.id}`}>
+    <div className={clsx('my-2 flex items-start px-3 sm:px-6', mine ? 'justify-end' : 'justify-start')} id={`m-${message.id}`}>
+      {isGroup && !mine && <span className="mr-3 shrink-0 pt-0.5"><Avatar name={caller} src={avatar} size={26} /></span>}
       <button
         onClick={() => void startCall(message.conversationId, call.media).then((error) => error && toast(error, 'error'))}
-        className="flex items-center gap-3 rounded-2xl bg-surface px-4 py-2.5 text-left shadow-soft transition hover:shadow-card"
+        className={clsx('chat-bubble-surface chat-bubble-first relative flex min-w-0 max-w-[84%] items-center gap-2.5 rounded-2xl px-3 py-2 text-left',
+          mine ? 'chat-bubble-out rounded-tr-md text-[var(--bubble-out-text)]' : 'chat-bubble-in rounded-tl-md text-text')}
         aria-label={locale === 'bn' ? 'আবার কল করুন' : 'Call back'}
       >
-        <span className={clsx('inline-flex size-10 items-center justify-center rounded-full', missed && !mine ? 'bg-danger-soft text-danger' : 'bg-brand-soft text-brand')}>
+        <span className={clsx('inline-flex size-9 shrink-0 items-center justify-center rounded-full', missed && !mine ? 'bg-danger-soft text-danger' : mine ? 'bg-[var(--bubble-ink-12)]' : 'bg-brand-soft text-brand')}>
           <Icon className="size-5" aria-hidden />
         </span>
-        <span>
+        <span className="min-w-0">
           <span className={clsx('block text-sm font-semibold', missed && !mine && 'text-danger')}>{callText(event, mine, locale)}</span>
-          <span className="block text-xs text-subtle">{timeOf(message.createdAt, locale)}</span>
         </span>
+        <time dateTime={message.createdAt} className="ml-auto shrink-0 self-end text-[0.68rem] opacity-80">{timeOf(message.createdAt, locale)}</time>
       </button>
     </div>
   );

@@ -204,6 +204,24 @@
     background-size: var(--chat-doodle-size, 26px 26px);
     background-position: 0 0, 13px 13px;
   }
+  .chat-bubble-surface {
+    background-color: var(--message-fill);
+    box-shadow: 0 1px 2px light-dark(rgb(20 25 32 / .07), rgb(0 0 0 / .14));
+  }
+  .chat-bubble-in { --message-fill: light-dark(#fff, #242a30); }
+  .chat-bubble-out { --message-fill: var(--bubble-out); }
+  .chat-bubble-first::before {
+    position: absolute;
+    top: 0;
+    width: 10px;
+    height: 12px;
+    content: '';
+    pointer-events: none;
+    background: var(--message-fill);
+    clip-path: polygon(0 0, 100% 0, 78% 19%, 50% 43%, 0 100%);
+  }
+  .chat-bubble-first.chat-bubble-out::before { right: -5px; }
+  .chat-bubble-first.chat-bubble-in::before { left: -5px; transform: scaleX(-1); }
   [data-custom-chat-theme] {
     --wallpaper-dot: color-mix(in srgb, var(--bubble-out-text) 8%, transparent);
     --bubble-out-meta: color-mix(in srgb, var(--bubble-out-text) 80%, transparent);

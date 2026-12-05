@@ -42,22 +42,27 @@ class _MessageBubbleState extends State<MessageBubble> {
     final mine = m.senderId == chat.me;
     final callEntry = !m.deleted && m.kind == 'call';
     final media = m.kind == 'image' || m.kind == 'video';
-    // Photos, videos and files sit in a quiet frame like WhatsApp: white in light mode, dark in dark mode,
-    // whoever sent them. Only text and voice keep the gold bubble.
-    final framed = !m.deleted && m.unreadable == null && m.attachments.isNotEmpty && m.kind != 'voice';
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final frame = dark ? p.surface2 : p.surface;
-    final gold = mine && !framed;
+    final fill = mine ? colors.bubble : colors.incoming;
+    final gold = mine;
     final fg = gold ? colors.ink : p.text;
-    final meta = gold ? colors.ink.withValues(alpha: 0.75) : p.subtle;
-    const r = Radius.circular(22);
-    const tight = Radius.circular(12);
+    final overlayTime = m.kind == 'image' && !m.deleted && m.unreadable == null && m.attachments.isNotEmpty;
+    final meta = overlayTime ? Colors.white : (gold ? colors.ink.withValues(alpha: 0.84) : p.muted);
+    const r = Radius.circular(16);
+    const tight = Radius.circular(7);
     final radius = BorderRadius.only(
-      topLeft: !mine && !widget.firstOfRun ? tight : r,
-      topRight: mine && !widget.firstOfRun ? tight : r,
+      topLeft: !mine ? tight : r,
+      topRight: mine ? tight : r,
       bottomLeft: !mine && !widget.lastOfRun ? tight : r,
       bottomRight: mine && !widget.lastOfRun ? tight : r,
     );
+
+    final time = Wrap(spacing: 3, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.end, children: [
+      if (m.starred) Icon(LucideIcons.star, size: 11, color: meta),
+      if (m.editedAt != null && !m.deleted) Text('${t('সম্পাদিত', 'edited')} · ', style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
+      Text(clock(m.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
+      if (mine) Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: overlayTime, color: meta),
+    ]);
 
     Widget content;
     if (m.deleted) {
@@ -77,21 +82,22 @@ class _MessageBubbleState extends State<MessageBubble> {
       ]);
     } else {
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        if (m.kind == 'image' && m.attachments.length > 1)
-          PhotoAlbum(attachments: m.attachments)
+        if (overlayTime)
+          Stack(children: [
+            if (m.attachments.length > 1) PhotoAlbum(attachments: m.attachments)
+            else AttachmentView(message: m, attachment: m.attachments.single, mine: mine),
+            Positioned(right: 6, bottom: 6, left: 6, child: IgnorePointer(child: Align(
+              alignment: Alignment.centerRight,
+              child: DecoratedBox(decoration: BoxDecoration(color: Colors.black.withValues(alpha: .70), borderRadius: BorderRadius.circular(8)),
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), child: time)),
+            ))),
+          ])
         else
           for (final a in m.attachments) Padding(padding: EdgeInsets.only(bottom: (m.text ?? '').isNotEmpty ? 6 : 0), child: AttachmentView(message: m, attachment: a, mine: gold)),
         if (m.poll != null) PollView(message: m, mine: mine),
-        if ((m.text ?? '').isNotEmpty) Padding(padding: EdgeInsets.symmetric(horizontal: media ? 6 : 0), child: _LinkText(text: m.text!, color: fg)),
+        if ((m.text ?? '').isNotEmpty) Padding(padding: EdgeInsets.fromLTRB(media ? 6 : 0, overlayTime ? 5 : 0, media ? 6 : 0, 0), child: _LinkText(text: m.text!, color: fg)),
       ]);
     }
-
-    final time = Wrap(spacing: 3, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.end, children: [
-      if (m.starred) Padding(padding: const EdgeInsets.only(right: 3), child: Icon(LucideIcons.star, size: 11, color: meta)),
-      if (m.editedAt != null && !m.deleted) Text('${t('সম্পাদিত', 'edited')} · ', style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
-      Text(clock(m.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
-      if (mine) Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: gold),
-    ]);
 
     final reply = m.replyToId != null && !m.deleted ? _ReplyQuote(conversationId: m.conversationId, messageId: m.replyToId!, mine: gold) : null;
     final progress = chat.uploads[m.id];
@@ -100,12 +106,12 @@ class _MessageBubbleState extends State<MessageBubble> {
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
       padding: media && (m.text ?? '').isEmpty ? const EdgeInsets.all(4) : EdgeInsets.fromLTRB(media ? 4 : 13, media ? 4 : 8, media ? 4 : 13, 7),
       decoration: BoxDecoration(
-        color: gold ? null : (framed ? frame : p.surface),
-        gradient: gold ? LinearGradient(colors: [colors.bubble, Color.lerp(colors.bubble, Colors.black, 0.06)!], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
+        color: fill,
         borderRadius: radius,
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.25 : 0.06), blurRadius: 6, offset: const Offset(0, 2))],
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.13 : 0.06), blurRadius: 1.5, offset: const Offset(0, 1))],
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+        Align(widthFactor: 1, alignment: Alignment.centerLeft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (widget.conversation.isGroup && !mine && widget.firstOfRun)
           Padding(padding: EdgeInsets.fromLTRB(media ? 6 : 0, media ? 4 : 0, 0, 3), child: Text(chat.nameOf(m.senderId), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.brand))),
         if (m.forwardedCount > 0)
@@ -120,8 +126,9 @@ class _MessageBubbleState extends State<MessageBubble> {
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen(historyFirst: true))),
             child: Text(t('চ্যাট ইতিহাস ফিরিয়ে আনুন', 'Restore chat history')),
           ),
-        if (progress != null) Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: gold ? colors.ink : p.brand, backgroundColor: (gold ? colors.ink : p.text).withValues(alpha: 0.16))),
-        Padding(padding: media ? const EdgeInsets.fromLTRB(6, 4, 6, 3) : const EdgeInsets.only(top: 2), child: Align(alignment: Alignment.centerRight, widthFactor: 1, child: time)),
+        if (progress != null && m.kind != 'document') Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: gold ? colors.ink : p.brand, backgroundColor: (gold ? colors.ink : p.text).withValues(alpha: 0.16))),
+        ])),
+        if (!overlayTime) Padding(padding: media ? const EdgeInsets.fromLTRB(6, 4, 6, 3) : const EdgeInsets.only(top: 2), child: time),
       ]),
     );
 
@@ -133,7 +140,7 @@ class _MessageBubbleState extends State<MessageBubble> {
         setState(() => drag = 0);
       },
       child: Padding(
-        padding: EdgeInsets.only(top: widget.firstOfRun ? 6 : 1.5, bottom: m.reactions.isNotEmpty ? 14 : 0),
+        padding: EdgeInsets.only(top: widget.firstOfRun ? 6 : 1.5, bottom: m.reactions.isNotEmpty ? 14 : 0, left: mine ? 0 : 5, right: mine ? 5 : 0),
         child: Stack(clipBehavior: Clip.none, children: [
           if (drag > 0)
             Positioned(left: 4, top: 0, bottom: 0, child: Opacity(opacity: (drag / 56).clamp(0, 1), child: Icon(LucideIcons.reply, color: p.brand))),
@@ -142,15 +149,18 @@ class _MessageBubbleState extends State<MessageBubble> {
             transform: Matrix4.translationValues(drag, 0, 0),
             child: Align(
               alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-              child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                if (!mine) ...[
-                  if (widget.lastOfRun)
+              child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (!mine && widget.conversation.isGroup) ...[
+                  if (widget.firstOfRun)
                     Avatar(name: chat.nameOf(m.senderId), url: chat.profiles[m.senderId]?.avatarUrl, size: 26)
                   else
                     const SizedBox(width: 26),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 10),
                 ],
                 Flexible(child: Stack(clipBehavior: Clip.none, children: [
+                  if (widget.firstOfRun)
+                    Positioned(top: 0, left: mine ? null : -5, right: mine ? -5 : null,
+                      child: CustomPaint(size: const Size(10, 12), painter: _MessageTip(fill, mine))),
                   bubble,
                   if (m.reactions.isNotEmpty)
                     Positioned(
@@ -159,7 +169,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                       left: mine ? null : 10,
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(99), border: Border.all(color: p.wallpaper, width: 2)),
+                        decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(99), border: Border.all(color: colors.wallpaper, width: 1.5)),
                         child: Text(
                           '${m.reactions.map((r) => r.emoji).take(3).join()}${m.reactions.fold<int>(0, (a, r) => a + r.userIds.length) > 1 ? ' ${m.reactions.fold<int>(0, (a, r) => a + r.userIds.length)}' : ''}',
                           style: TextStyle(fontSize: 13, color: p.muted, fontWeight: FontWeight.w700),
@@ -174,6 +184,23 @@ class _MessageBubbleState extends State<MessageBubble> {
       ),
     );
   }
+}
+
+class _MessageTip extends CustomPainter {
+  const _MessageTip(this.color, this.mine);
+  final Color color;
+  final bool mine;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!mine) { canvas.translate(size.width, 0); canvas.scale(-1, 1); }
+    canvas.drawPath(Path()..moveTo(0, 0)..lineTo(size.width - 1.5, 0)
+      ..quadraticBezierTo(size.width, 0, size.width - 1, 2)
+      ..quadraticBezierTo(size.width - 4, 4, 0, size.height)..close(), Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_MessageTip oldDelegate) => color != oldDelegate.color || mine != oldDelegate.mine;
 }
 
 /// A call in the chat, laid out like a message (same side, same avatar column). Tap to call back.
@@ -205,19 +232,19 @@ class _CallHistoryCard extends StatelessWidget {
     final fg = mine ? colors.ink : p.text;
     final meta = mine ? colors.ink.withValues(alpha: 0.75) : p.subtle;
     final accent = missed ? p.danger : (mine ? colors.ink : p.brand);
+    final calls = context.read<Calls?>();
+    final radius = BorderRadius.circular(14);
     return Material(
       color: Colors.transparent,
       child: Ink(
         decoration: BoxDecoration(
-          color: mine ? null : p.surface,
-          gradient: mine ? LinearGradient(colors: [colors.bubble, Color.lerp(colors.bubble, Colors.black, 0.06)!], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
-          borderRadius: BorderRadius.circular(22),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 6, offset: const Offset(0, 2))],
+          color: mine ? colors.bubble : colors.incoming,
+          borderRadius: radius,
         ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(22),
-          onTap: () async {
-            final error = await context.read<Calls>().start(message.conversationId, video);
+          borderRadius: radius,
+          onTap: calls == null ? null : () async {
+            final error = await calls.start(message.conversationId, video);
             if (error != null && context.mounted) showMessage(context, error, error: true);
           },
           child: Padding(
@@ -237,8 +264,10 @@ class _CallHistoryCard extends StatelessWidget {
               Flexible(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(title, style: TextStyle(fontWeight: FontWeight.w800, color: fg)),
                 const SizedBox(height: 2),
-                Text('${clock(message.time, prefs)}${seconds > 0 ? ' · $length' : ''}', style: TextStyle(fontSize: 12, color: meta, fontWeight: FontWeight.w600)),
+                if (seconds > 0) Text(length, style: TextStyle(fontSize: 12, color: meta, fontWeight: FontWeight.w600)),
               ])),
+              const SizedBox(width: 12),
+              Text(clock(message.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
             ]),
           ),
         ),

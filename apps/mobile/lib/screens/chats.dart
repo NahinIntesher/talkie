@@ -14,7 +14,6 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import '../status/status.dart';
 import '../status/status_screen.dart';
-import 'app_update.dart';
 import 'camera_share.dart';
 import 'info.dart';
 import 'new_chat.dart';
@@ -319,7 +318,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
         title: widget.archived
             ? PageTitle(t('আর্কাইভ', 'Archived'))
             : Row(children: [
-                const Text('Talkie', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
+                Text('Talkie', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: p.text,
+                  shadows: [for (final offset in const [Offset(-.3, 0), Offset(.3, 0), Offset(0, -.3), Offset(0, .3)]) Shadow(color: p.text, offset: offset)])),
                 const SizedBox(width: 10),
                 ValueListenableBuilder(
                   valueListenable: realtime.state,
@@ -354,7 +354,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
         color: p.brand,
         onRefresh: chat.loadConversations,
         child: CustomScrollView(slivers: [
-          if (!widget.archived && !selecting) const SliverToBoxAdapter(child: AppUpdateBanner()),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -561,15 +560,16 @@ class _ChatRow extends StatelessWidget {
 
 /// Sent / delivered / read ticks for my messages.
 class Ticks extends StatelessWidget {
-  const Ticks({super.key, required this.message, required this.receipts, this.size = 15, this.onBubble = false});
+  const Ticks({super.key, required this.message, required this.receipts, this.size = 15, this.onBubble = false, this.color});
   final ChatMessage message;
   final Receipts? receipts;
   final double size;
   final bool onBubble;
+  final Color? color;
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final base = onBubble ? Colors.white.withValues(alpha: 0.75) : p.subtle;
+    final base = color ?? (onBubble ? Colors.white.withValues(alpha: 0.75) : p.subtle);
     if (message.local == 'sending') return Icon(LucideIcons.clock3, size: size - 2, color: base);
     if (message.local == 'failed') return Icon(LucideIcons.circleAlert, size: size, color: p.danger);
     final r = receipts;
