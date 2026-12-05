@@ -582,7 +582,7 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
                 right: 0,
                 bottom: 0,
                 child: Container(
-                  padding: const EdgeInsets.fromLTRB(24, 40, 24, 90),
+                  padding: EdgeInsets.fromLTRB(24, 40, 24, 90 + MediaQuery.paddingOf(context).bottom),
                   decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87])),
                   child: Text(text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600)),
                 ),

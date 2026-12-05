@@ -1,16 +1,18 @@
 {
-  "version": 4043,
-  "minimumSupportedBuild": 4043,
-  "sizeBytes": 48826901,
-  "sha256": "3918f2576e0a4248e9cabf3c47609382d2b8cb983528dbe27f98624cfad2d71e",
+  "version": 4044,
+  "minimumSupportedBuild": 4044,
+  "sizeBytes": 48761317,
+  "sha256": "77085584ccc72040f36439028629a473d4c96f45ae8192b3873555d9d1c2d1e3",
   "notes": {
-    "en": [
-      "Message direction marks join the first bubble",
-      "Back and outside taps dismiss chat search without clearing the query"
-    ],
     "bn": [
-      "প্রথম মেসেজের বাবলের সঙ্গেই দিকচিহ্ন জোড়া থাকে",
-      "Back চাপলে বা বাইরে ট্যাপ করলে সার্চের ফোকাস সরে, লেখা থাকে"
+      "ছবি ও ভিডিও Android নেভিগেশন বারের ওপরে থাকে",
+      "মেসেজ সিলেক্ট করলেও কম্পোজার ও মেসেজের জায়গা বদলায় না",
+      "Meet-এর বাটনের কোণ মিলেছে এবং সাইন-ইন ইমেইলে কোড কপি যোগ হয়েছে"
+    ],
+    "en": [
+      "Photos and video stay clear of Android navigation buttons",
+      "Chat composer and messages hold position during selection",
+      "Matching Meet action buttons and a clearer sign-in email with code copy"
     ]
   }
 }

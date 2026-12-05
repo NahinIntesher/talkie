@@ -47,7 +47,10 @@ const mailer = env.SMTP_HOST
 service.app.post('/internal/email/otp', { preHandler: guards.requireInternal }, async (request) => {
   const input = z.object({ to: contract.email, code: contract.otpCode, locale: contract.locale }).parse(request.body);
   if (!mailer) throw new AppError('unavailable', 'Email delivery is not configured.');
-  const message = otpEmail(input.code, input.locale);
+  const publicOrigin = env.NODE_ENV === 'production' && !process.env.PUBLIC_ORIGIN
+    ? undefined
+    : env.PUBLIC_ORIGIN;
+  const message = otpEmail(input.code, input.locale, publicOrigin);
   const id = ids.next();
   const audit = (status: 'sent' | 'failed', providerId: string | null, error: string | null) => {
     void db.run('INSERT INTO email_deliveries (id, recipient, template, status, provider_message_id, error) VALUES (?, ?, ?, ?, ?, ?)',

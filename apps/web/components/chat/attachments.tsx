@@ -396,8 +396,8 @@ function Lightbox({ open, onClose, url, name, kind }: { open: boolean; onClose: 
   return createPortal(
     <AnimatePresence>
       {open && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[90] flex flex-col bg-black/92 backdrop-blur" role="dialog" aria-modal="true" aria-label={name}>
-          <div className="flex items-center justify-between p-3 text-white">
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-x-0 top-0 z-[90] flex h-dvh flex-col bg-black/92 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur" role="dialog" aria-modal="true" aria-label={name}>
+          <div className="flex shrink-0 items-center justify-between p-3 text-white">
             <span className="truncate px-2 text-sm font-medium">{name}</span>
             <div className="flex gap-1">
               <a href={url} download={name} className="inline-flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Download">

@@ -130,6 +130,7 @@ double bottomClearance(BuildContext context) =>
 /// The main call-to-action button with the brand gradient.
 class GradientButton extends StatelessWidget {
   const GradientButton({super.key, required this.label, this.onPressed, this.loading = false, this.icon});
+  static const radius = BorderRadius.all(Radius.circular(18));
   final String label;
   final VoidCallback? onPressed;
   final bool loading;
@@ -142,11 +143,11 @@ class GradientButton extends StatelessWidget {
       duration: const Duration(milliseconds: 200),
       opacity: enabled ? 1 : 0.55,
       child: DecoratedBox(
-        decoration: BoxDecoration(gradient: p.gradient, borderRadius: BorderRadius.circular(18), boxShadow: [if (enabled) BoxShadow(color: p.brand.withValues(alpha: 0.35), blurRadius: 24, offset: const Offset(0, 10))]),
+        decoration: BoxDecoration(gradient: p.gradient, borderRadius: radius, boxShadow: [if (enabled) BoxShadow(color: p.brand.withValues(alpha: 0.35), blurRadius: 24, offset: const Offset(0, 10))]),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: radius,
             onTap: enabled
                 ? () {
                     HapticFeedback.lightImpact();
@@ -159,7 +160,8 @@ class GradientButton extends StatelessWidget {
                 child: loading
                     ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Palette.onBrand))
                     : Row(mainAxisSize: MainAxisSize.min, children: [
-                        Text(label, style: const TextStyle(color: Palette.onBrand, fontWeight: FontWeight.w800, fontSize: 16)),
+                        Flexible(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+                          style: const TextStyle(color: Palette.onBrand, fontWeight: FontWeight.w800, fontSize: 16))),
                         if (icon != null) ...[const SizedBox(width: 8), Icon(icon, color: Palette.onBrand, size: 20)],
                       ]),
               ),

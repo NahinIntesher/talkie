@@ -226,9 +226,14 @@ void main() {
   });
 
   testWidgets('long press starts selection and subsequent taps toggle messages', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 48);
+    tester.view.viewPadding = tester.view.padding;
+    addTearDown(tester.view.reset);
     final chat = _TestChat();
     final prefs = Prefs()..locale = 'en';
-    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2', 'active': false});
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2'});
     chat.threads['10'] = Thread()
       ..loaded = true
       ..items = [
@@ -250,10 +255,19 @@ void main() {
 
     final first = find.text('First message');
     final second = find.text('Second message');
+    final composer = find.byType(TextField);
+    final composerRect = tester.getRect(composer);
+    final firstPosition = tester.getCenter(first);
+    final secondPosition = tester.getCenter(second);
+    expect(composerRect.bottom, lessThanOrEqualTo(692));
     await tester.longPress(first);
     await tester.pumpAndSettle();
     expect(find.text('1 selected'), findsOneWidget);
     expect(find.byTooltip('React 👍'), findsOneWidget);
+    expect(tester.getRect(composer), composerRect);
+    expect(tester.getCenter(first), firstPosition);
+    expect(tester.getCenter(second), secondPosition);
+    expect(composer.hitTestable(), findsNothing);
     await tester.tapAt(tester.getCenter(second));
     await tester.pumpAndSettle();
     expect(find.text('2 selected'), findsOneWidget);
@@ -266,6 +280,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 selected'), findsNothing);
     expect(first, findsOneWidget);
+    expect(tester.getRect(composer), composerRect);
+    expect(composer.hitTestable(), findsOneWidget);
 
     await tester.longPress(first);
     await tester.pumpAndSettle();
@@ -276,13 +292,31 @@ void main() {
 
     await tester.longPress(second);
     await tester.pumpAndSettle();
-    await tester.tapAt(tester.getCenter(first));
+    await tester.tapAt(Offset(22, firstPosition.dy));
     await tester.pumpAndSettle();
+    expect(find.text('2 selected'), findsOneWidget);
     await tester.tap(find.byTooltip('Delete'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('For me'));
     await tester.pumpAndSettle();
     expect(chat.deleted, ['11:me', '12:me']);
     expect(find.text('2 selected'), findsNothing);
+  });
+
+  testWidgets('full-screen media keeps its viewport inside system navigation', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(740, 360);
+    tester.view.padding = const FakeViewPadding(top: 24, right: 48, bottom: 48);
+    tester.view.viewPadding = tester.view.padding;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(
+      home: MediaViewer(attachment: {'mediaId': 'unavailable'}, video: false),
+    ));
+    await tester.pump();
+    final safe = find.byWidgetPredicate((widget) => widget is SafeArea && !widget.top && widget.child is Center);
+    final bounds = tester.getRect(find.descendant(of: safe, matching: find.byType(Center)).first);
+    expect(bounds.right, 692);
+    expect(bounds.bottom, 312);
+    expect(tester.takeException(), isNull);
   });
 }

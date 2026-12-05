@@ -221,7 +221,7 @@ class _MediaViewerState extends State<MediaViewer> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
-      body: Center(
+      body: SafeArea(top: false, child: Center(
         child: failed
             ? const Icon(LucideIcons.imageOff, color: Colors.white54, size: 48)
             : file != null
@@ -236,7 +236,7 @@ class _MediaViewerState extends State<MediaViewer> {
                         ]),
                       )
                     : const CircularProgressIndicator(color: Colors.white),
-      ),
+      )),
     );
   }
 }
