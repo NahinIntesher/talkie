@@ -12,6 +12,7 @@
   "/app/page": "/app",
   "/app/settings/page": "/app/settings",
   "/app/status/page": "/app/status",
+  "/copy-code/route": "/copy-code",
   "/join/[code]/page": "/join/[code]",
   "/manifest.webmanifest/route": "/manifest.webmanifest",
   "/meet/[code]/page": "/meet/[code]",
