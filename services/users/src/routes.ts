@@ -18,6 +18,15 @@ interface ProfileRow {
   created_at: Date;
 }
 
+interface ProfileRelation {
+  user_id: string;
+  in_their_contacts: number;
+  in_my_contacts: number;
+  blocked_by_me: number;
+  blocked_me: number;
+  nickname: string | null;
+}
+
 const PROFILE_COLUMNS = 'user_id, username, display_name, about, avatar_media_id, locale, last_seen_at, created_at';
 const DEFAULT_AUDIENCE: Record<contract.PrivacyKey, contract.PrivacyAudience> = {
   last_seen: 'everyone',
@@ -57,20 +66,8 @@ export function registerRoutes(
   };
 
   /** What `viewerId` may see of `row`, after blocks and the owner's privacy choices. */
-  const publicView = async (viewerId: string, row: ProfileRow) => {
+  const profileView = (viewerId: string, row: ProfileRow, privacy: Record<contract.PrivacyKey, contract.PrivacyAudience>, relation?: ProfileRelation) => {
     if (viewerId === row.user_id) return { ...ownView(row), lastSeenAt: row.last_seen_at?.toISOString() ?? null, isContact: false, blockedByMe: false };
-    const [privacy, relation] = await Promise.all([
-      privacyOf(row.user_id),
-      db.one<{ in_their_contacts: number; in_my_contacts: number; blocked_by_me: number; blocked_me: number; nickname: string | null }>(
-        `SELECT
-           EXISTS(SELECT 1 FROM contacts WHERE owner_id = ? AND contact_id = ?) AS in_their_contacts,
-           EXISTS(SELECT 1 FROM contacts WHERE owner_id = ? AND contact_id = ?) AS in_my_contacts,
-           EXISTS(SELECT 1 FROM blocks WHERE blocker_id = ? AND blocked_id = ?) AS blocked_by_me,
-           EXISTS(SELECT 1 FROM blocks WHERE blocker_id = ? AND blocked_id = ?) AS blocked_me,
-           (SELECT nickname FROM contacts WHERE owner_id = ? AND contact_id = ?) AS nickname`,
-        [row.user_id, viewerId, viewerId, row.user_id, viewerId, row.user_id, row.user_id, viewerId, viewerId, row.user_id],
-      ),
-    ]);
     const blockedMe = Number(relation?.blocked_me) === 1;
     const allowed = (key: contract.PrivacyKey) =>
       !blockedMe && (privacy[key] === 'everyone' || (privacy[key] === 'contacts' && Number(relation?.in_their_contacts) === 1));
@@ -88,6 +85,40 @@ export function registerRoutes(
       blockedByMe: Number(relation?.blocked_by_me) === 1,
     };
   };
+
+  const publicViews = async (viewerId: string, rows: ProfileRow[]) => {
+    const ids = rows.map((row) => row.user_id).filter((id) => id !== viewerId);
+    if (!ids.length) return rows.map((row) => profileView(viewerId, row, DEFAULT_AUDIENCE));
+    const slots = ids.map(() => '?').join(',');
+    const [settings, relations] = await Promise.all([
+      db.query<{ user_id: string; setting_key: contract.PrivacyKey; audience: contract.PrivacyAudience }>(
+        `SELECT user_id, setting_key, audience FROM privacy_settings WHERE user_id IN (${slots})`, ids,
+      ),
+      db.query<ProfileRelation>(
+        `SELECT p.user_id, theirs.owner_id IS NOT NULL AS in_their_contacts,
+                mine.owner_id IS NOT NULL AS in_my_contacts,
+                my_block.blocker_id IS NOT NULL AS blocked_by_me,
+                their_block.blocker_id IS NOT NULL AS blocked_me, mine.nickname
+         FROM profiles p
+         LEFT JOIN contacts theirs ON theirs.owner_id = p.user_id AND theirs.contact_id = ?
+         LEFT JOIN contacts mine ON mine.owner_id = ? AND mine.contact_id = p.user_id
+         LEFT JOIN blocks my_block ON my_block.blocker_id = ? AND my_block.blocked_id = p.user_id
+         LEFT JOIN blocks their_block ON their_block.blocker_id = p.user_id AND their_block.blocked_id = ?
+         WHERE p.user_id IN (${slots})`,
+        [viewerId, viewerId, viewerId, viewerId, ...ids],
+      ),
+    ]);
+    const privacyById = new Map<string, Record<contract.PrivacyKey, contract.PrivacyAudience>>();
+    for (const setting of settings) {
+      const privacy = privacyById.get(setting.user_id) ?? { ...DEFAULT_AUDIENCE };
+      privacy[setting.setting_key] = setting.audience;
+      privacyById.set(setting.user_id, privacy);
+    }
+    const relationById = new Map(relations.map((relation) => [relation.user_id, relation]));
+    return rows.map((row) => profileView(viewerId, row, privacyById.get(row.user_id) ?? DEFAULT_AUDIENCE, relationById.get(row.user_id)));
+  };
+
+  const publicView = async (viewerId: string, row: ProfileRow) => (await publicViews(viewerId, [row]))[0]!;
 
   const activeProfile = async (userId: string, executor: Executor = db) => {
     const row = await executor.one<ProfileRow>(`SELECT ${PROFILE_COLUMNS} FROM profiles WHERE user_id = ? AND deleted_at IS NULL`, [userId]);
@@ -197,33 +228,35 @@ export function registerRoutes(
     return { user: await publicView(caller(request).userId, row!) };
   });
 
-  app.get('/users/:userId', { preHandler: guards.requireAuth }, async (request) => {
+  app.get('/users/:userId', { preHandler: guards.requireAuth }, async (request, reply) => {
     const { userId } = z.object({ userId: contract.id }).parse(request.params);
+    reply.header('cache-control', 'private, no-store');
     return { user: await publicView(caller(request).userId, await activeProfile(userId)) };
   });
 
   /** Profiles for a list of ids (chat list, group members). */
-  app.post('/users/lookup', { preHandler: guards.requireAuth }, async (request) => {
+  app.post('/users/lookup', { preHandler: guards.requireAuth }, async (request, reply) => {
     const { ids: userIds } = z.object({ ids: z.array(contract.id).min(1).max(200) }).parse(request.body);
     const rows = await db.query<ProfileRow>(
       `SELECT ${PROFILE_COLUMNS} FROM profiles WHERE user_id IN (${userIds.map(() => '?').join(',')}) AND deleted_at IS NULL`,
       userIds,
     );
     const viewer = caller(request).userId;
-    return { users: await Promise.all(rows.map((row) => publicView(viewer, row))) };
+    reply.header('cache-control', 'private, no-store');
+    return { users: await publicViews(viewer, rows) };
   });
 
   // ───────── Contacts ─────────
 
   app.get('/users/me/contacts', { preHandler: guards.requireAuth }, async (request) => {
     const auth = caller(request);
-    const rows = await db.query<ProfileRow & { nickname: string | null }>(
-      `SELECT ${PROFILE_COLUMNS.split(', ').map((c) => 'p.' + c).join(', ')}, c.nickname
+    const rows = await db.query<ProfileRow>(
+      `SELECT ${PROFILE_COLUMNS.split(', ').map((c) => 'p.' + c).join(', ')}
        FROM contacts c JOIN profiles p ON p.user_id = c.contact_id AND p.deleted_at IS NULL
        WHERE c.owner_id = ? ORDER BY COALESCE(c.nickname, p.display_name)`,
       [auth.userId],
     );
-    return { contacts: await Promise.all(rows.map((row) => publicView(auth.userId, row))) };
+    return { contacts: await publicViews(auth.userId, rows) };
   });
 
   app.put('/users/me/contacts/:userId', { preHandler: guards.requireAuth }, async (request) => {

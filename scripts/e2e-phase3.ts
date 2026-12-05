@@ -131,11 +131,24 @@ export async function phase3(
   check('only the owner sees the viewer list', peek.status === 404);
 
   // Profile and group photos
+  const lookupAvatar = async () => {
+    const result = await call('users', '/users/lookup', { token: rafi.token, body: { ids: [ayesha.userId, mim.userId] } });
+    if (result.status !== 200) throw new Error(`Profile lookup returned ${result.status}`);
+    return result.body.users.find((user: { id: string }) => user.id === ayesha.userId)?.avatarUrl;
+  };
+  check('chat profile initially has no photo', await lookupAvatar() === null);
   const sharp = (await import('sharp')).default;
   const png = await sharp({ create: { width: 1200, height: 900, channels: 3, background: '#8b5cf6' } }).png().toBuffer();
   const avatar = await upload(ayesha, 'avatar', new Uint8Array(png), 'image/png');
   const setAvatar = await call('users', '/users/me/avatar', { method: 'PUT', token: ayesha.token, body: { mediaId: avatar.body.mediaId } });
   check('profile photo set', setAvatar.status === 200 && !!setAvatar.body.avatarUrl, setAvatar.body);
+  check('chat profile lookup returns the uploaded photo on refresh', await lookupAvatar() === setAvatar.body.avatarUrl);
+  await call('users', '/users/me/privacy', { method: 'PUT', token: ayesha.token, body: { settings: [{ key: 'profile_photo', audience: 'nobody' }] } });
+  check('chat profile refresh respects photo privacy', await lookupAvatar() === null);
+  await call('users', '/users/me/privacy', { method: 'PUT', token: ayesha.token, body: { settings: [{ key: 'profile_photo', audience: 'everyone' }] } });
+  check('chat profile refresh shows the photo when shared again', await lookupAvatar() === setAvatar.body.avatarUrl);
+  await call('users', '/users/me/avatar', { method: 'PUT', token: ayesha.token, body: { mediaId: null } });
+  check('chat profile refresh clears a removed photo', await lookupAvatar() === null);
   const image = await fetch(`${media}/media/avatars/${avatar.body.mediaId}`);
   const meta = await sharp(Buffer.from(await image.arrayBuffer())).metadata();
   check('photo is re-encoded to a 640×640 JPEG', image.ok && meta.format === 'jpeg' && meta.width === 640 && meta.height === 640, { format: meta.format, width: meta.width });

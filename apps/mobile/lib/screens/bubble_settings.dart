@@ -135,7 +135,6 @@ class _BubbleSettingsRowState extends State<BubbleSettingsRow>
             child: const Icon(LucideIcons.messageCircle, size: 18, color: Colors.white),
           ),
           title: Text(t('চ্যাট বাবল', 'Chat bubbles'), style: TextStyle(fontWeight: FontWeight.w700, color: context.palette.text)),
-          subtitle: Text(t('Android-এর নিজস্ব বাবল', "Android's own bubbles"), style: TextStyle(color: context.palette.subtle, fontSize: 12.5)),
           value: status.enabled,
           onChanged: _busy
               ? null
