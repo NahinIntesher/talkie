@@ -14,6 +14,8 @@ import { previewText } from './text';
 import { useStatus } from '@/lib/chat/status';
 import { useRouter } from 'next/navigation';
 import { CHAT_SEARCH_ID } from '@/components/ui/shortcuts';
+import { loadConversations } from '@/lib/chat/engine';
+import { realtime } from '@/lib/realtime';
 
 type Filter = 'all' | 'unread' | 'groups' | 'archived';
 
@@ -359,11 +361,11 @@ const Row = memo(function Row({
   );
 });
 
-export function Ticks({ state, conversationId, messageId, className }: { state: ChatState; conversationId: string; messageId: string; className?: string }) {
+export function Ticks({ state, conversationId, messageId, className, readColor }: { state: ChatState; conversationId: string; messageId: string; className?: string; readColor?: string }) {
   const receipts = state.receipts[conversationId];
   const reached = (mark?: string) => !!mark && mark !== '0' && BigInt(mark) >= BigInt(messageId);
   if (messageId.startsWith('local:')) return <Clock className={clsx('size-3.5 shrink-0', className)} aria-label="sending" />;
-  if (reached(receipts?.read)) return <CheckCheck className={clsx('size-4 shrink-0 text-sky-500', className)} aria-label="read" />;
+  if (reached(receipts?.read)) return <CheckCheck className={clsx('size-4 shrink-0', !readColor && 'text-sky-500', className)} style={{ color: readColor }} aria-label="read" />;
   if (reached(receipts?.delivered)) return <CheckCheck className={clsx('size-4 shrink-0', className)} aria-label="delivered" />;
   return <Check className={clsx('size-4 shrink-0', className)} aria-label="sent" />;
 }
@@ -374,10 +376,10 @@ function ConnectionBadge() {
   if (connection === 'connected') return null;
   const s = chatStrings(locale);
   return (
-    <span className="mr-1 inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-xs font-semibold text-muted" role="status">
-      <span className={clsx('size-2 rounded-full', connection === 'offline' ? 'bg-danger' : 'animate-pulse bg-warning')} />
-      {connection === 'offline' ? s.offline : s.connecting}
-    </span>
+    <button type="button" onClick={() => { realtime()?.connect(); void loadConversations().catch(() => {}); }} className="mr-1 inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-xs font-semibold text-muted" aria-label={locale === 'bn' ? 'আবার সংযোগ করুন' : 'Retry connection'}>
+      <span className={clsx('size-2 rounded-full', connection === 'offline' ? 'bg-danger' : 'bg-warning')} />
+      <span role="status">{connection === 'offline' ? (locale === 'bn' ? 'আবার চেষ্টা' : 'Retry') : s.connecting}</span>
+    </button>
   );
 }
 

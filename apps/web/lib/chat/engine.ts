@@ -128,8 +128,17 @@ async function storeSummaries(summaries: ConversationSummary[], replace = false,
 
 export async function loadConversations() {
   const generation = startupGeneration;
-  const { conversations } = await api<{ conversations: ConversationSummary[] }>('/chat/conversations');
-  await storeSummaries(conversations, true, generation);
+  const conversations = new Map<string, ConversationSummary>();
+  let cursor: string | null = null;
+  do {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    const page: { conversations: ConversationSummary[]; nextCursor?: string | null } = await retryTemporary(() => api(`/chat/conversations${query}`));
+    if (generation !== startupGeneration) return;
+    for (const conversation of page.conversations) if (!conversations.has(conversation.id)) conversations.set(conversation.id, conversation);
+    if (cursor && page.nextCursor === cursor) throw new Error('Conversation cursor did not advance');
+    cursor = page.nextCursor ?? null;
+  } while (cursor);
+  await storeSummaries([...conversations.values()], true, generation);
 }
 
 async function reloadConversation(conversationId: string) {
@@ -765,8 +774,8 @@ function bindRealtime() {
     // Catch up on anything missed while offline.
     void loadConversations().then(() => {
       const active = get().activeId;
-      if (active) void loadNewer(active);
-    });
+      if (active) return loadNewer(active);
+    }).catch(() => {});
   });
 
   on('chat:message', async ({ conversationId, messageId, senderId }: { conversationId: string; messageId: string; senderId: string }) => {

@@ -344,11 +344,23 @@ class Chat extends ChangeNotifier {
   Future<void> loadConversations() async {
     return _loadingConversations ??= () async {
       try {
-        final result = await retryTemporary(() => api.get('/chat/conversations'));
+        final fetched = <String, Json>{};
+        String? cursor;
+        do {
+          final query = cursor == null ? '' : '?cursor=${Uri.encodeQueryComponent(cursor)}';
+          final result = await retryTemporary(() => api.get('/chat/conversations$query'));
+          if (_disposed) return;
+          for (final summary in (result['conversations'] as List).cast<Json>()) {
+            fetched.putIfAbsent(summary['id'] as String, () => summary);
+          }
+          final next = result['nextCursor'] as String?;
+          if (cursor != null && next == cursor) throw StateError('Conversation cursor did not advance');
+          cursor = next;
+        } while (cursor != null);
         ready = true;
         loadFailed = false;
         conversationLoadError = null;
-        await _storeSummaries((result['conversations'] as List).cast<Json>(), replace: true);
+        await _storeSummaries(fetched.values.toList(), replace: true);
         _cachedPages.removeWhere((id, _) => !conversations.containsKey(id));
         _persistSoon();
       } catch (error) {

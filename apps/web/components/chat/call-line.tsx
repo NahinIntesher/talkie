@@ -37,7 +37,7 @@ export function CallLine({ message, isGroup }: { message: ChatMessage; isGroup: 
         <span className="min-w-0">
           <span className={clsx('block text-sm font-semibold', missed && !mine && 'text-danger')}>{callText(event, mine, locale)}</span>
         </span>
-        <time dateTime={message.createdAt} className="ml-auto shrink-0 self-end text-[0.68rem] opacity-80">{timeOf(message.createdAt, locale)}</time>
+        <time dateTime={message.createdAt} className={clsx('ml-auto shrink-0 self-end text-[0.68rem]', mine ? 'text-[var(--bubble-out-meta)]' : 'text-muted')}>{timeOf(message.createdAt, locale)}</time>
       </button>
     </div>
   );

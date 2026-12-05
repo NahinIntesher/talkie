@@ -7,6 +7,8 @@ typedef ChatColors = ({
   Color wallpaper,
   Color bubble,
   Color ink,
+  Color meta,
+  Color receipt,
   Color incoming,
   String? doodle,
 });
@@ -15,12 +17,12 @@ enum ChatThemePreset {
   gold(
     'টকি গোল্ড',
     'Talkie Gold',
-    0xffeceef6,
-    0xfffbbf24,
-    0xff0a1217,
-    0xff4d3a12,
+    0xfff6efe6,
+    0xffffcd57,
+    0xff10191e,
+    0xffa05027,
     0xff2a1700,
-    0xfffdf2d8,
+    0xfffff8f0,
   ),
   sage(
     'সেইজ',
@@ -61,6 +63,36 @@ enum ChatThemePreset {
     0xff663751,
     0xff4e1e36,
     0xffffecf5,
+  ),
+  citrus(
+    'সাইট্রাস গ্রোভ',
+    'Citrus Grove',
+    0xffeff0df,
+    0xfff6df9c,
+    0xff1b211a,
+    0xff66531c,
+    0xff322404,
+    0xfffff4d2,
+  ),
+  harbor(
+    'হারবার স্লেট',
+    'Harbor Slate',
+    0xffe7eff2,
+    0xffcde5e9,
+    0xff172127,
+    0xff28545e,
+    0xff15353d,
+    0xffe9fcff,
+  ),
+  plum(
+    'প্লাম ইঙ্ক',
+    'Plum Ink',
+    0xffeee8f0,
+    0xffead5f2,
+    0xff221d28,
+    0xff5e3b71,
+    0xff342046,
+    0xfffcf1ff,
   ),
   press(
     'পেপার প্রেস',
@@ -127,18 +159,36 @@ enum ChatThemePreset {
 
   ChatColors colors(Brightness brightness) {
     final dark = brightness == Brightness.dark;
+    final bubble = Color(dark ? darkBubble : lightBubble);
+    final ink = Color(dark ? darkInk : lightInk);
+    final lightInkOnBubble = ink.computeLuminance() > .5;
+    final candidate = lightInkOnBubble
+        ? const Color(0xffc7f0ff)
+        : const Color(0xff14567d);
+    final background = bubble.computeLuminance();
+    final foreground = candidate.computeLuminance();
+    final contrast = lightInkOnBubble
+        ? (foreground + .05) / (background + .05)
+        : (background + .05) / (foreground + .05);
     return (
       wallpaper: Color(dark ? darkPaper : lightPaper),
-      bubble: Color(dark ? darkBubble : lightBubble),
-      ink: Color(dark ? darkInk : lightInk),
+      bubble: bubble,
+      ink: ink,
+      meta: this == gold
+          ? (dark ? const Color(0xffffeadb) : const Color(0xff634020))
+          : ink,
+      receipt: contrast >= 4.5 ? candidate : ink,
       incoming: dark ? const Color(0xff242a30) : Colors.white,
-      doodle: doodle ? name : null,
+      doodle: this == gold
+          ? (dark ? 'gold-dark' : 'gold-light')
+          : (doodle ? name : null),
     );
   }
 }
 
 BoxDecoration chatWallpaper(ChatColors colors, {bool preview = false}) {
   final doodle = colors.doodle;
+  final tileScale = doodle?.startsWith('gold-') == true ? 288 / 104 : 2.5;
   return BoxDecoration(
     color: colors.wallpaper,
     borderRadius: preview ? BorderRadius.circular(10) : null,
@@ -148,7 +198,7 @@ BoxDecoration chatWallpaper(ChatColors colors, {bool preview = false}) {
             image: AssetImage('assets/chat-wallpapers/$doodle.png'),
             repeat: ImageRepeat.repeat,
             alignment: Alignment.topLeft,
-            scale: preview ? 5 : 2.5,
+            scale: preview ? tileScale * 2 : tileScale,
             fit: BoxFit.none,
           ),
   );

@@ -335,7 +335,7 @@ class _VoiceState extends State<_Voice> {
                       ),
                   ]),
                 ),
-                Text(duration(pos > 0 ? pos : total), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: widget.mine ? ink.withValues(alpha: 0.8) : p.muted)),
+                Text(duration(pos > 0 ? pos : total), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: widget.mine ? ink : p.muted)),
               ]);
             },
           ),
@@ -392,7 +392,7 @@ class _DocumentState extends State<_Document> {
       child: Container(
         width: 240,
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: widget.mine ? fg.withValues(alpha: 0.11) : p.surface3.withValues(alpha: .55), borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: widget.mine ? fg.withValues(alpha: 0.06) : p.surface3.withValues(alpha: .55), borderRadius: BorderRadius.circular(12)),
         child: Row(children: [
           Container(
             width: 42,
@@ -404,7 +404,7 @@ class _DocumentState extends State<_Document> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w700)),
-              Text(status, style: TextStyle(fontSize: 12, color: fg.withValues(alpha: .8), fontWeight: FontWeight.w600)),
+              Text(status, style: TextStyle(fontSize: 12, color: fg, fontWeight: FontWeight.w600)),
             ]),
           ),
           const SizedBox(width: 8),

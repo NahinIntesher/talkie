@@ -245,7 +245,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   return (
     <section
       className="relative flex h-full min-w-0 flex-1 flex-col"
-      data-custom-chat-theme={preset === 'gold' ? undefined : ''}
+      data-custom-chat-theme=""
       style={chatThemeStyle(preset)}
       aria-label={title}
       onDragEnter={(event) => {
@@ -391,7 +391,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
                 </button>}
           </div>
         )}
-        {items.some(m => m.unreadable) && <Link href="/app/settings?section=devices" className="mx-auto my-2 block w-fit rounded-xl bg-surface px-4 py-2 text-sm font-bold text-brand">{locale === 'bn' ? 'পুরোনো বার্তা ফিরিয়ে আনুন' : 'Restore older messages'}</Link>}
+        {items.some(m => m.unreadable === 'not_for_this_device') && <Link href="/app/settings?section=devices" className="mx-auto my-2 block w-fit rounded-xl bg-surface px-4 py-2 text-sm font-bold text-brand">{locale === 'bn' ? 'এই ডিভাইসে পুরোনো বার্তা খুলতে ব্যাকআপ দেখুন' : 'Check backup to open older messages'}</Link>}
         {items.map((message, index) => {
           const previous = items[index - 1];
           const next = items[index + 1];

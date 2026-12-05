@@ -1,5 +1,8 @@
 param(
-    [Parameter(Mandatory = $true)][string]$Apk
+    [Parameter(Mandatory = $true)][string]$Apk,
+    [long]$MinimumSupportedBuild,
+    [string[]]$NotesEnglish,
+    [string[]]$NotesBangla
 )
 
 $ErrorActionPreference = 'Stop'
@@ -7,6 +10,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $source = (Resolve-Path -LiteralPath $Apk).Path
 $public = Join-Path $root 'apps/web/public'
 $download = Join-Path $public 'Talkie.apk'
+$manifest = Join-Path $public 'android-release.json'
 $tools = Join-Path 'F:/SDKs/android-sdk' 'build-tools/36.0.0'
 $env:JAVA_HOME = 'F:/SDKs/jdk21'
 
@@ -17,6 +21,13 @@ if (!$package -or !($badging | Select-String "^native-code: .*'arm64-v8a'")) {
     throw 'Expected a Talkie APK that supports ARM64.'
 }
 $version = [long]$package.Matches[0].Groups[1].Value
+if (!$PSBoundParameters.ContainsKey('MinimumSupportedBuild')) { $MinimumSupportedBuild = $version }
+if ($MinimumSupportedBuild -le 0 -or $MinimumSupportedBuild -gt $version) { throw 'Minimum supported build must be positive and no greater than the APK version.' }
+$current = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+$sha256 = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($version -lt $current.version -or ($version -eq $current.version -and $sha256 -ne $current.sha256)) {
+    throw "Android build $version cannot replace published build $($current.version). Set a higher version code."
+}
 
 $signer = Join-Path $tools 'apksigner.bat'
 $new = & $signer verify --print-certs $source
@@ -25,13 +36,13 @@ $old = & $signer verify --print-certs $download
 if ($LASTEXITCODE -ne 0 -or ($new | Select-String 'certificate SHA-256 digest').Line -ne ($old | Select-String 'certificate SHA-256 digest').Line) {
     throw 'The APK must use the same signing key as the published app.'
 }
-$sha256 = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($source -ne (Resolve-Path -LiteralPath $download).Path) {
     Copy-Item -LiteralPath $source -Destination $download
 }
 if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sha256) {
     throw 'The download does not match the signed APK.'
 }
-$release = [ordered]@{ version = $version; sizeBytes = (Get-Item -LiteralPath $download).Length; sha256 = $sha256 }
-$release | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $public 'android-release.json') -Encoding utf8NoBOM
+$release = [ordered]@{ version = $version; minimumSupportedBuild = $MinimumSupportedBuild; sizeBytes = (Get-Item -LiteralPath $download).Length; sha256 = $sha256 }
+if ($NotesEnglish -or $NotesBangla) { $release['notes'] = @{ en = @($NotesEnglish | Where-Object { $_ }); bn = @($NotesBangla | Where-Object { $_ }) } }
+$release | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
 Write-Output "Talkie.apk and release metadata are ready for build $version."

@@ -28,7 +28,8 @@ const publicDir = join(root, 'apps', 'web', 'public');
 const release = JSON.parse(readFileSync(join(publicDir, 'android-release.json'), 'utf8'));
 const apk = readFileSync(join(publicDir, 'Talkie.apk'));
 const apkHash = createHash('sha256').update(apk).digest('hex');
-if (!Number.isSafeInteger(release.version) || release.version <= 0 || release.sizeBytes !== apk.length || release.sha256 !== apkHash) {
+const minimumBuild = release.minimumSupportedBuild ?? release.version;
+if (!Number.isSafeInteger(release.version) || !Number.isSafeInteger(minimumBuild) || minimumBuild <= 0 || minimumBuild > release.version || release.sizeBytes !== apk.length || release.sha256 !== apkHash) {
   throw new Error('Android release metadata must match Talkie.apk. Run scripts/stage-android-release.ps1 with the signed APK.');
 }
 

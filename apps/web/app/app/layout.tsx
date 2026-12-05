@@ -18,7 +18,7 @@ import { adminStrings } from '@/lib/admin/strings';
 import { Shortcuts } from '@/components/ui/shortcuts';
 
 export default function AppLayout({ children }: { children: ReactNode }) {
-  const { status, user, signOut } = useSession();
+  const { status, user, signOut, reconnect } = useSession();
   const { t, locale } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
@@ -69,9 +69,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   if (status !== 'signed_in' || !user) {
     return (
       <div className="ambient flex min-h-dvh items-center justify-center" role="status" aria-label={t.app.loading}>
-        <motion.div animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.4 }}>
+        {status === 'reconnecting' ? <button type="button" onClick={reconnect} className="rounded-xl bg-surface px-4 py-3 text-sm font-bold text-brand">{locale === 'bn' ? 'আবার সংযোগ করুন' : 'Reconnect'}</button> : <motion.div animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.4 }}>
           <LogoMark size={64} />
-        </motion.div>
+        </motion.div>}
       </div>
     );
   }

@@ -690,6 +690,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 ),
               ]),
               ],
+              if (widget.historyFirst)
+                _SettingsIntro(icon: LucideIcons.history, title: t('পুরোনো বার্তা ফিরিয়ে আনুন', 'Restore older messages'),
+                  description: t('ব্যাকআপ PIN থাকলে নিচে দিন। PIN না থাকলে অন্য উপায় থেকে পুরোনো ডিভাইসে অনুরোধ পাঠাতে পারবেন।', 'Use your backup PIN below. If you don’t have one, open Other ways to restore to request access from an older device.')),
               Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: BackupPinSection(onChanged: _loadBackup)),
               if (transferring) const LinearProgressIndicator(),
               for (final request in historyRequests)

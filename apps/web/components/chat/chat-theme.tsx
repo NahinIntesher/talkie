@@ -5,11 +5,14 @@ import { Check } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 
 const presets = {
-  gold: { en: 'Talkie Gold', bn: 'টকি গোল্ড', paper: ['#eceef6', '#0a1217'], bubble: ['#fbbf24', '#4d3a12'], ink: ['#2a1700', '#fdf2d8'] },
+  gold: { en: 'Talkie Gold', bn: 'টকি গোল্ড', paper: ['#f6efe6', '#10191e'], bubble: ['#ffcd57', '#a05027'], ink: ['#2a1700', '#fff8f0'] },
   sage: { en: 'Soft Sage', bn: 'সেইজ', paper: ['#e5ece2', '#14221e'], bubble: ['#c5edbd', '#225341'], ink: ['#163526', '#e9fff1'] },
   sand: { en: 'Warm Sand', bn: 'বালুকাবেলা', paper: ['#f2e9de', '#261f1b'], bubble: ['#efdbb4', '#5a412d'], ink: ['#3e2b1d', '#fff0de'] },
   ocean: { en: 'Blue Hour', bn: 'নীল সন্ধ্যা', paper: ['#e3edf9', '#122032'], bubble: ['#c5dafa', '#244771'], ink: ['#172b4d', '#e7f2ff'] },
   rose: { en: 'Rose Dusk', bn: 'গোলাপি গোধূলি', paper: ['#faeaf0', '#2a1b26'], bubble: ['#f2c9da', '#663751'], ink: ['#4e1e36', '#ffecf5'] },
+  citrus: { en: 'Citrus Grove', bn: 'সাইট্রাস গ্রোভ', paper: ['#eff0df', '#1b211a'], bubble: ['#f6df9c', '#66531c'], ink: ['#322404', '#fff4d2'] },
+  harbor: { en: 'Harbor Slate', bn: 'হারবার স্লেট', paper: ['#e7eff2', '#172127'], bubble: ['#cde5e9', '#28545e'], ink: ['#15353d', '#e9fcff'] },
+  plum: { en: 'Plum Ink', bn: 'প্লাম ইঙ্ক', paper: ['#eee8f0', '#221d28'], bubble: ['#ead5f2', '#5e3b71'], ink: ['#342046', '#fcf1ff'] },
   press: { en: 'Paper Press', bn: 'পেপার প্রেস', paper: ['#f6ead8', '#211a18'], bubble: ['#81451f', '#985328'], ink: ['#fff8ef', '#fff8ef'], doodle: true },
   river: { en: 'River Walk', bn: 'নদীর পথে', paper: ['#e5eee9', '#142320'], bubble: ['#215b52', '#2b6356'], ink: ['#f0fffa', '#f0fffa'], doodle: true },
   orchard: { en: 'Berry Orchard', bn: 'বেরির বাগান', paper: ['#f5e6ea', '#281c26'], bubble: ['#843a60', '#8a3c64'], ink: ['#fff4fa', '#fff4fa'], doodle: true },
@@ -47,16 +50,33 @@ export function useChatTheme(user?: string, conversation?: string) {
   return { selected, preset: selected ?? fallback ?? 'gold' };
 }
 
-export function chatThemeStyle(preset: Preset, preview = false): CSSProperties | undefined {
-  if (preset === 'gold' && !preview) return undefined;
+function luminance(hex: string) {
+  const channels = [1, 3, 5].map((index) => {
+    const value = Number.parseInt(hex.slice(index, index + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722;
+}
+
+const receiptColors = Object.fromEntries(presetKeys.map((id) => [id, presets[id].ink.map((ink, mode) => {
+  const accent = luminance(ink) > 0.5 ? '#c7f0ff' : '#14567d';
+  const foreground = luminance(accent);
+  const background = luminance(presets[id].bubble[mode]!);
+  const contrast = (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+  return contrast >= 4.5 ? accent : ink;
+}).join(', ')])) as Record<Preset, string>;
+
+export function chatThemeStyle(preset: Preset, preview = false): CSSProperties {
   const theme = presets[preset];
   const { paper, bubble, ink } = theme;
   return {
     '--wallpaper': `light-dark(${paper.join(', ')})`,
     '--bubble-out': `light-dark(${bubble.join(', ')})`,
     '--bubble-out-text': `light-dark(${ink.join(', ')})`,
-    '--chat-doodle': 'doodle' in theme ? `url('/chat-wallpapers/${preset}.png')` : 'initial',
-    '--chat-doodle-size': 'doodle' in theme ? (preview ? '57.6px 54.4px' : '115.2px 108.8px') : '26px 26px',
+    '--bubble-out-meta': preset === 'gold' ? 'light-dark(#634020, #ffeadb)' : 'var(--bubble-out-text)',
+    '--bubble-out-receipt': `light-dark(${receiptColors[preset]})`,
+    '--chat-doodle': preset === 'gold' ? 'var(--gold-chat-doodle)' : 'doodle' in theme ? `url('/chat-wallpapers/${preset}.png')` : 'initial',
+    '--chat-doodle-size': preset === 'gold' ? (preview ? '52px 49px' : '104px 98px') : 'doodle' in theme ? (preview ? '57.6px 54.4px' : '115.2px 108.8px') : '26px 26px',
   } as CSSProperties;
 }
 

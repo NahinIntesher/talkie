@@ -14,7 +14,6 @@ import '../ui/chat_theme.dart';
 import '../ui/widgets.dart';
 import 'attachments.dart';
 import 'chats.dart';
-import 'settings.dart';
 
 class MessageBubble extends StatefulWidget {
   const MessageBubble({super.key, required this.message, required this.conversation, required this.firstOfRun, required this.lastOfRun, required this.onReply, required this.onLongPress});
@@ -47,7 +46,7 @@ class _MessageBubbleState extends State<MessageBubble> {
     final gold = mine;
     final fg = gold ? colors.ink : p.text;
     final overlayTime = m.kind == 'image' && !m.deleted && m.unreadable == null && m.attachments.isNotEmpty;
-    final meta = overlayTime ? Colors.white : (gold ? colors.ink.withValues(alpha: 0.84) : p.muted);
+    final meta = overlayTime ? Colors.white : (gold ? colors.meta : p.muted);
     const r = Radius.circular(16);
     const tight = Radius.circular(7);
     final radius = BorderRadius.only(
@@ -61,7 +60,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       if (m.starred) Icon(LucideIcons.star, size: 11, color: meta),
       if (m.editedAt != null && !m.deleted) Text('${t('সম্পাদিত', 'edited')} · ', style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
       Text(clock(m.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
-      if (mine) Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: overlayTime, color: meta),
+      if (mine) Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: overlayTime, color: meta, readColor: overlayTime ? const Color(0xffc7f0ff) : colors.receipt),
     ]);
 
     Widget content;
@@ -121,11 +120,6 @@ class _MessageBubbleState extends State<MessageBubble> {
           ),
         ?reply,
         content,
-        if (m.unreadable == 'not_for_this_device')
-          TextButton(
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen(historyFirst: true))),
-            child: Text(t('চ্যাট ইতিহাস ফিরিয়ে আনুন', 'Restore chat history')),
-          ),
         if (progress != null && m.kind != 'document') Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: gold ? colors.ink : p.brand, backgroundColor: (gold ? colors.ink : p.text).withValues(alpha: 0.16))),
         ])),
         if (!overlayTime) Padding(padding: media ? const EdgeInsets.fromLTRB(6, 4, 6, 3) : const EdgeInsets.only(top: 2), child: time),
@@ -230,7 +224,7 @@ class _CallHistoryCard extends StatelessWidget {
             : (video ? t('মিসড ভিডিও কল', 'Missed video call') : t('মিসড ভয়েস কল', 'Missed voice call')))
         : (video ? t('ভিডিও কল', 'Video call') : t('ভয়েস কল', 'Voice call'));
     final fg = mine ? colors.ink : p.text;
-    final meta = mine ? colors.ink.withValues(alpha: 0.75) : p.subtle;
+    final meta = mine ? colors.meta : p.muted;
     final accent = missed ? p.danger : (mine ? colors.ink : p.brand);
     final calls = context.read<Calls?>();
     final radius = BorderRadius.circular(14);
@@ -293,13 +287,13 @@ class _ReplyQuote extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
       decoration: BoxDecoration(
-        color: mine ? colors.ink.withValues(alpha: 0.16) : p.brandSoft,
+        color: mine ? colors.ink.withValues(alpha: 0.06) : p.brandSoft,
         borderRadius: BorderRadius.circular(12),
         border: Border(left: BorderSide(color: mine ? colors.ink : p.brand, width: 3)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(quoted == null ? '…' : chat.nameOf(quoted.senderId, you: prefs.t('আপনি', 'You')), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: mine ? colors.ink : p.brand)),
-        Text(preview(quoted, chat, prefs), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: mine ? colors.ink.withValues(alpha: 0.7) : p.muted)),
+        Text(preview(quoted, chat, prefs), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: mine ? colors.ink : p.muted)),
       ]),
     );
   }

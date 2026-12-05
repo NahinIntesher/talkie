@@ -163,7 +163,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
       ),
       body: Column(children: [
         if (items.any((m) => m.unreadable == 'not_for_this_device'))
-          TextButton.icon(icon: const Icon(Icons.history), label: Text(t('পুরোনো বার্তা ফিরিয়ে আনুন', 'Restore older messages')),
+          TextButton.icon(icon: const Icon(Icons.history), label: Text(t('এই ডিভাইসে পুরোনো বার্তা খুলতে ব্যাকআপ দেখুন', 'Check backup to open older messages')),
             onPressed: () async {
               await Navigator.push(context, MaterialPageRoute(builder: (_) => const DevicesScreen(historyFirst: true)));
               if (mounted) await chat.loadOlder(widget.conversationId, initial: true).catchError((_) {});

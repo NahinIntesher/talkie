@@ -155,10 +155,16 @@ Backups:
 
    ```powershell
    ./scripts/flutter.ps1 build appbundle --release     # for Google Play (.aab)
-   ./scripts/flutter.ps1 build apk --release --split-per-abi   # direct-download APKs
+   ./scripts/flutter.ps1 build apk --release --split-per-abi --target-platform android-arm64 --android-project-arg=force-version-code-ignoring-abi=true --build-number=<next-build>
    ```
 
-For direct downloads, pass a higher `--build-number` than the last release. Stage the signed APK with `./scripts/stage-android-release.ps1 -Apk <path-to-apk>` and commit the updated APK and release metadata together. On cPanel, `/api/health` advertises the packaged APK's Android version code as `version`. The app reads the same value from `/api/health?version=1` without running the service probes.
+Replace `<next-build>` with an Android version code higher than the last release. Stage the signed `apps/mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` with `./scripts/stage-android-release.ps1 -Apk <path-to-apk>` and commit `apps/web/public/Talkie.apk` and its release metadata together. On cPanel, `/api/health` advertises the packaged APK's Android version code as `version`. The app reads the same value from `/api/health?version=1` without running the service probes.
+
+The staging script defaults `minimumSupportedBuild` to the new APK build. Pass `-MinimumSupportedBuild <older-build>` for an optional update on builds at or above that minimum. Pass `-NotesEnglish` and `-NotesBangla` with the changes for that build to display them on `/update`.
+
+### Two-device release check
+
+Use two Android test accounts and install the candidate on one phone over its existing Talkie APK. Confirm that its sign-in, conversations, and encrypted history still open. Send a message to the other phone with Talkie in the background and check the push banner and reply. Call that phone while locked and verify ringing, answer and call completion. Switch the connected phone from Wi-Fi to mobile data during another call, then reconnect and check message delivery. With a test server publishing a higher required build, confirm that an ongoing call can finish and that the update screen takes over when it ends. Confirm that installing the required build opens Talkie again. Record the phone model, Android version and result for each step before publishing.
 
 Without `key.properties`, release builds are signed with the debug key. That is fine for testing, but the Play Store will not accept them.
 

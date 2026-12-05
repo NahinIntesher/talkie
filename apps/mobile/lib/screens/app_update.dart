@@ -4,7 +4,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../call/calls.dart';
 import '../core/app_updates.dart';
+import '../meet/meet_screen.dart';
 import '../core/prefs.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
@@ -37,7 +39,15 @@ class MandatoryUpdateGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final updates = context.watch<AppUpdates>();
-    final build = updates.available;
+    final onCall = context.select<Calls?, bool>(
+      (calls) => calls?.phase != null && calls?.phase != CallPhase.ended,
+    );
+    final inMeeting = context.select<MeetingHub?, bool>(
+      (meetings) => meetings?.current?.room != null,
+    );
+    final build = updates.required && !onCall && !inMeeting
+        ? updates.available
+        : null;
     if (build == null && !updates.initialCheckPending) return child;
 
     final prefs = context.watch<Prefs>();
@@ -297,7 +307,11 @@ class AppUpdateSettingsRow extends StatelessWidget {
           ? null
           : () async {
               final result = await updates.check(manual: true);
-              if (context.mounted && result != UpdateResult.available) {
+              if (context.mounted &&
+                  result == UpdateResult.available &&
+                  !updates.required) {
+                await _openUpdate(context, updates);
+              } else if (context.mounted && result != UpdateResult.available) {
                 showMessage(
                   context,
                   result == UpdateResult.current

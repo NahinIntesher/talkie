@@ -1,5 +1,6 @@
 import release from '@/public/android-release.json';
 
 export function GET() {
-  return Response.json({ version: release.version }, { headers: { 'Cache-Control': 'no-store' } });
+  const manifest: { version: number; minimumSupportedBuild?: number } = release;
+  return Response.json({ version: manifest.version, minimumSupportedBuild: manifest.minimumSupportedBuild ?? manifest.version }, { headers: { 'Cache-Control': 'no-store' } });
 }

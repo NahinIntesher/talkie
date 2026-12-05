@@ -11,7 +11,7 @@ import {
   isAdmin,
   MESSAGE_COLUMNS,
   membership,
-  receiptsFor,
+  receiptsForMany,
   systemMessage,
   toWire,
   type Context,
@@ -60,6 +60,7 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: Context) {
 
   const summaries = async (userId: string, deviceId: string, rows: ConversationRow[]): Promise<contract.ConversationSummary[]> => {
     if (!rows.length) return [];
+    const ids = rows.map((row) => row.id);
     const lastIds = rows.map((row) => row.last_message_id).filter((id): id is string => !!id);
     const lastRows = lastIds.length
       ? await db.query<MessageRow>(
@@ -74,13 +75,13 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: Context) {
        FROM conversation_members cm
        JOIN messages m ON m.conversation_id = cm.conversation_id AND m.id > cm.last_read_message_id
                        AND m.sender_id <> cm.user_id AND m.kind <> 'system' AND m.deleted_at IS NULL
-       WHERE cm.user_id = ? AND cm.left_at IS NULL
+       WHERE cm.user_id = ? AND cm.left_at IS NULL AND cm.conversation_id IN (${ids.map(() => '?').join(',')})
        GROUP BY m.conversation_id`,
-      [userId],
+      [userId, ...ids],
     );
     const unreadBy = new Map(unread.map((row) => [row.conversation_id, Number(row.total)]));
-    return Promise.all(
-      rows.map(async (row) => ({
+    const receipts = await receiptsForMany(db, userId, rows);
+    return rows.map((row) => ({
         id: row.id,
         kind: row.kind,
         peerId: row.peer_id,
@@ -106,10 +107,9 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: Context) {
         pinned: !!row.pinned_at,
         markedUnread: Number(row.marked_unread) === 1,
         disappearingSeconds: row.disappearing_seconds,
-        receipts: await receiptsFor(db, row.id, userId, row.kind),
+        receipts: receipts.get(row.id) ?? { delivered: '0', read: '0' },
         updatedAt: (last.get(row.last_message_id ?? '')?.createdAt ?? row.updated_at.toISOString()),
-      })),
-    );
+      }));
   };
 
   const one = async (userId: string, deviceId: string, conversationId: string) => {
@@ -122,10 +122,20 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: Context) {
 
   app.get('/chat/conversations', auth, async (request) => {
     const me = caller(request);
+    const { cursor, limit: pageSize } = z.object({
+      cursor: z.string().regex(/^\d{1,20}\.[1-9]\d{0,19}$/).optional(),
+      limit: z.coerce.number().int().min(1).max(500).default(500),
+    }).parse(request.query);
+    const boundary = cursor ? { last: cursor.slice(0, cursor.indexOf('.')), id: cursor.slice(cursor.indexOf('.') + 1) } : null;
     const rows = await db.query<ConversationRow>(`${SUMMARY_SQL} WHERE cm.user_id = ?
          AND (cm.deleted_before_message_id = 0 OR EXISTS (SELECT 1 FROM messages d WHERE d.conversation_id = c.id AND d.id >= cm.deleted_before_message_id))
-       ORDER BY COALESCE(last_message_id, 0) DESC, c.id DESC LIMIT 500`, [me.userId]);
-    return { conversations: await summaries(me.userId, me.deviceId, rows) };
+       ${cursor ? 'HAVING COALESCE(last_message_id, 0) < CAST(? AS UNSIGNED) OR (COALESCE(last_message_id, 0) = CAST(? AS UNSIGNED) AND id < CAST(? AS UNSIGNED))' : ''}
+       ORDER BY COALESCE(last_message_id, 0) DESC, c.id DESC LIMIT ${pageSize + 1}`,
+       [me.userId, ...(boundary ? [boundary.last, boundary.last, boundary.id] : [])]);
+    const page = rows.slice(0, pageSize);
+    const last = page.at(-1);
+    const nextCursor = rows.length > pageSize && last ? `${last.last_message_id ?? '0'}.${last.id}` : null;
+    return { conversations: await summaries(me.userId, me.deviceId, page), nextCursor };
   });
 
   app.get('/chat/conversations/:id', auth, async (request) => {

@@ -16,6 +16,7 @@ const copy = {
     verified: 'Signed Talkie APK', instructions: 'After downloading',
     install: 'Open Talkie.apk from your Downloads and follow the Android installer.',
     keep: 'Install over your current Talkie app to keep your sign-in and chat data.',
+    compatibility: 'For Android devices that support ARM64 (arm64-v8a).', changes: 'What’s new',
   },
   bn: {
     home: 'Talkie হোম', title: 'Talkie আপডেট করুন', latest: 'Android-এর জন্য Talkie',
@@ -25,6 +26,7 @@ const copy = {
     verified: 'সাইন করা Talkie APK', instructions: 'ডাউনলোডের পরে',
     install: 'Downloads থেকে Talkie.apk খুলে Android-এর ইনস্টল করার ধাপগুলো অনুসরণ করুন।',
     keep: 'লগইন ও চ্যাটের ডেটা রাখতে বর্তমান Talkie অ্যাপের ওপরেই আপডেট ইনস্টল করুন।',
+    compatibility: 'ARM64 (arm64-v8a) সমর্থিত Android ডিভাইসের জন্য।', changes: 'এই বিল্ডে যা নতুন',
   },
 };
 
@@ -35,6 +37,7 @@ export default async function UpdatePage({ searchParams }: { searchParams: Promi
   const t = copy[locale];
   const installed = typeof from === 'string' && /^[1-9]\d{0,9}$/.test(from) ? Number(from) : null;
   const latest = release.version;
+  const notes = (release as { notes?: Partial<Record<'bn' | 'en', string[]>> }).notes?.[locale];
   const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 1, useGrouping: false });
   const downloadSize = `${format.format(release.sizeBytes / 1024 / 1024)} MiB`;
   const newerInstalled = installed != null && installed > latest;
@@ -73,9 +76,15 @@ export default async function UpdatePage({ searchParams }: { searchParams: Promi
                 <Download className="size-5 shrink-0" aria-hidden />{t.download}
               </a>}
               <p className="mt-4 flex flex-wrap items-center justify-center gap-1.5 text-xs text-[#c9cdd9]"><ShieldCheck className="size-4" aria-hidden />{t.verified} <span aria-hidden>·</span> {downloadSize}</p>
+              <p className="mt-2 text-center text-xs text-[#c9cdd9]">{t.compatibility}</p>
             </div>
           </div>
         </section>
+
+        {!!notes?.length && <section className="mt-5 rounded-3xl border border-border bg-surface p-5 sm:p-6">
+          <h2 className="text-lg font-bold">{t.changes}</h2>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">{notes.map((note) => <li key={note}>{note}</li>)}</ul>
+        </section>}
 
         {!newerInstalled && <section className="mt-5 flex gap-3 rounded-3xl border border-border bg-surface p-5 sm:gap-4 sm:p-6">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand"><ArrowUpRight className="size-5" aria-hidden /></span>
