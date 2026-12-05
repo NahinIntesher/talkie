@@ -8,9 +8,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
+import 'package:talkie/call/calls.dart';
 import 'package:talkie/core/app_updates.dart';
 import 'package:talkie/core/prefs.dart';
 import 'package:talkie/screens/app_update.dart';
+
+class _TestCalls extends ChangeNotifier implements Calls {
+  @override
+  CallPhase? phase;
+
+  void setPhase(CallPhase value) {
+    phase = value;
+    notifyListeners();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -19,6 +33,25 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
   }
+
+  test('an optional update stays optional offline and cannot replace valid policy with an invalid minimum', () async {
+    useAndroid();
+    final responses = [
+      http.Response('{"version":4042,"minimumSupportedBuild":4041}', 200),
+      http.Response('{"version":4042,"minimumSupportedBuild":4043}', 200),
+    ];
+    final updates = AppUpdates(readVersion: () async => 4041, client: MockClient((_) async => responses.removeAt(0)));
+    addTearDown(updates.dispose);
+    expect(await updates.check(), UpdateResult.available);
+    expect(updates.required, isFalse);
+    expect(await updates.check(manual: true), UpdateResult.unavailable);
+    expect(updates.required, isFalse);
+    final offline = AppUpdates(readVersion: () async => 4041, client: MockClient((_) async => http.Response('', 503)));
+    addTearDown(offline.dispose);
+    expect(await offline.check(), UpdateResult.unavailable);
+    expect(offline.available, 4042);
+    expect(offline.required, isFalse);
+  });
 
   test('only a newer published build enables the update and opens the official page', () async {
     useAndroid();
@@ -81,6 +114,8 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final firstResponse = Completer<http.Response>();
+      final calls = _TestCalls();
+      addTearDown(calls.dispose);
       var published = 4040;
       var requests = 0;
       final updates = AppUpdates(
@@ -98,6 +133,7 @@ void main() {
           providers: [
             ChangeNotifierProvider.value(value: Prefs()..locale = 'en'),
             ChangeNotifierProvider.value(value: updates),
+            ChangeNotifierProvider<Calls>.value(value: calls),
           ],
           child: const MandatoryUpdateGate(
             child: MaterialApp(home: Scaffold(body: Text('Chat route'))),
@@ -110,8 +146,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Chat route'), findsOneWidget);
 
+      calls.setPhase(CallPhase.active);
       published = 4041;
       await updates.check(manual: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Chat route'), findsOneWidget);
+      expect(find.text('Update required'), findsNothing);
+      calls.setPhase(CallPhase.ended);
       await tester.pumpAndSettle();
       expect(find.text('Update required'), findsOneWidget);
       expect(find.text('Update now'), findsOneWidget);

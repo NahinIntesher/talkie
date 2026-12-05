@@ -262,24 +262,34 @@ export async function toWire(db: Executor, rows: MessageRow[], viewerId: string)
  * The ticks for messages the viewer sent: what every other active member has received and read.
  * In direct chats the read mark is hidden when either person turned read receipts off.
  */
-export async function receiptsFor(db: Executor, conversationId: string, viewerId: string, kind: 'direct' | 'group'): Promise<Receipts> {
-  const others = await db.query<{ user_id: string; last_read_message_id: string; last_delivered_message_id: string; read_receipts: number | null }>(
-    `SELECT cm.user_id, cm.last_read_message_id, cm.last_delivered_message_id, f.read_receipts
-     FROM conversation_members cm LEFT JOIN user_flags f ON f.user_id = cm.user_id
-     WHERE cm.conversation_id = ? AND cm.user_id <> ? AND cm.left_at IS NULL`,
-    [conversationId, viewerId],
+export async function receiptsForMany(
+  db: Executor, viewerId: string, conversations: ReadonlyArray<{ id: string; kind: 'direct' | 'group' }>,
+): Promise<Map<string, Receipts>> {
+  if (!conversations.length) return new Map();
+  const ids = conversations.map(({ id }) => id);
+  const marks = ids.map(() => '?').join(',');
+  const rows = await db.query<{ conversation_id: string; read_id: string; delivered_id: string; peer_off: number; viewer_off: number }>(
+    `SELECT cm.conversation_id, CAST(MIN(cm.last_read_message_id) AS CHAR) AS read_id,
+            CAST(MIN(cm.last_delivered_message_id) AS CHAR) AS delivered_id,
+            MAX(COALESCE(peer.read_receipts = 0, 0)) AS peer_off,
+            MAX(COALESCE(viewer.read_receipts = 0, 0)) AS viewer_off
+     FROM conversation_members cm
+     LEFT JOIN user_flags peer ON peer.user_id = cm.user_id
+     LEFT JOIN user_flags viewer ON viewer.user_id = ?
+     WHERE cm.conversation_id IN (${marks}) AND cm.user_id <> ? AND cm.left_at IS NULL
+     GROUP BY cm.conversation_id`,
+    [viewerId, ...ids, viewerId],
   );
-  if (!others.length) return { delivered: '0', read: '0' };
-  const min = (values: string[]) => values.reduce((a, b) => (BigInt(a) < BigInt(b) ? a : b));
-  const delivered = min(others.map((row) => row.last_delivered_message_id));
-  let read = min(others.map((row) => row.last_read_message_id));
-  if (kind === 'direct') {
-    const mine = await db.one<{ read_receipts: number }>('SELECT read_receipts FROM user_flags WHERE user_id = ?', [viewerId]);
-    const peerOff = others[0]!.read_receipts !== null && Number(others[0]!.read_receipts) === 0;
-    const meOff = mine !== undefined && Number(mine.read_receipts) === 0;
-    if (peerOff || meOff) read = '0';
-  }
-  return { delivered: BigInt(delivered) > BigInt(read) ? delivered : read, read };
+  const kinds = new Map(conversations.map(({ id, kind }) => [id, kind]));
+  return new Map(rows.map((row) => {
+    const read = kinds.get(row.conversation_id) === 'direct' && (Number(row.peer_off) || Number(row.viewer_off)) ? '0' : row.read_id;
+    const delivered = BigInt(row.delivered_id) > BigInt(read) ? row.delivered_id : read;
+    return [row.conversation_id, { read, delivered }];
+  }));
+}
+
+export async function receiptsFor(db: Executor, conversationId: string, viewerId: string, kind: 'direct' | 'group'): Promise<Receipts> {
+  return (await receiptsForMany(db, viewerId, [{ id: conversationId, kind }])).get(conversationId) ?? { delivered: '0', read: '0' };
 }
 
 export const decode = (value: string): Buffer => Buffer.from(value, 'base64url');

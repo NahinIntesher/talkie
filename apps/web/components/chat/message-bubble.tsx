@@ -1,7 +1,6 @@
 'use client';
 
 import { memo, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
 import { AlertCircle, Ban, ChevronDown, Clock, Copy, Forward, Info, Lock, Pencil, Pin, PinOff, Reply, SmilePlus, SquareCheck, Star, StarOff, Trash2 } from 'lucide-react';
@@ -139,7 +138,7 @@ export const MessageBubble = memo(function MessageBubble({
       {message.expiresAt && <Clock className="size-3" aria-hidden />}
       {message.editedAt && !deleted && <span>{s.edited}</span>}
       <time dateTime={message.createdAt}>{timeOf(message.createdAt, locale)}</time>
-      {mine && !deleted && (message.local === 'failed' ? <AlertCircle className="size-3.5 text-danger" /> : <Ticks state={state} conversationId={conversationId} messageId={message.id} className={clsx(!emojiOnly && '[&:not(.text-sky-500)]:opacity-90')} />)}
+      {mine && !deleted && (message.local === 'failed' ? <AlertCircle className="size-3.5" /> : <Ticks state={state} conversationId={conversationId} messageId={message.id} readColor={photo ? '#c7f0ff' : emojiOnly ? undefined : 'var(--bubble-out-receipt)'} />)}
     </span>
   );
 
@@ -170,7 +169,7 @@ export const MessageBubble = memo(function MessageBubble({
         >
           {isGroup && !mine && firstOfRun && <p className={clsx('mb-0.5 text-[0.8rem] font-bold', photo && 'px-1.5', senderTone(message.senderId))}>{nameOf(state, message.senderId, s.you)}</p>}
           {message.forwardedCount > 0 && !deleted && (
-            <p className="mb-0.5 flex items-center gap-1 text-xs font-medium opacity-75">
+            <p className="mb-0.5 flex items-center gap-1 text-xs font-medium">
               <Forward className="size-3.5" aria-hidden />
               {s.forwarded}
             </p>
@@ -178,14 +177,14 @@ export const MessageBubble = memo(function MessageBubble({
           {message.replyToId && !deleted && (
             <button
               onClick={() => actions.jumpTo(message.replyToId!)}
-              className={clsx('mb-1 block w-full rounded-lg border-l-4 px-2.5 py-1.5 text-left text-[0.82rem]', gold ? 'border-[var(--bubble-ink-70)] bg-[var(--bubble-ink-12)]' : 'border-brand bg-surface-2')}
+              className={clsx('mb-1 block w-full rounded-lg border-l-4 px-2.5 py-1.5 text-left text-[0.82rem]', gold ? 'border-[var(--bubble-ink-70)] bg-[color-mix(in_srgb,var(--bubble-out-text)_6%,transparent)]' : 'border-brand bg-surface-2')}
             >
               <span className={clsx('block text-xs font-bold', gold ? 'text-[var(--bubble-out-text)]' : 'text-brand')}>{reply ? nameOf(state, reply.senderId, s.you) : '…'}</span>
-              <span className="line-clamp-2 opacity-80">{reply ? previewText(state, reply, reply.body, s) : '…'}</span>
+              <span className="line-clamp-2">{reply ? previewText(state, reply, reply.body, s) : '…'}</span>
             </button>
           )}
           {deleted ? (
-            <p className="flex items-center gap-1.5 text-[0.92rem] opacity-75">
+            <p className="flex items-center gap-1.5 text-[0.92rem]">
               <Ban className="size-4" aria-hidden />
               {mine ? s.deletedByMe : s.deleted}
             </p>
@@ -207,9 +206,9 @@ export const MessageBubble = memo(function MessageBubble({
               {text && <p className={clsx('break-words whitespace-pre-wrap', photo && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text)}</p>}
             </>
           ) : (
-            <p className="flex items-center gap-1.5 text-[0.9rem] leading-snug opacity-75">
+            <p className="flex items-center gap-1.5 text-[0.9rem] leading-snug">
               <Lock className="size-4" aria-hidden />
-              {message.unreadable === 'not_for_this_device' ? <Link href="/app/settings?section=devices" className="underline underline-offset-2">{s.notForDevice}</Link> : s.decryptFailed}
+              {message.unreadable === 'not_for_this_device' ? s.notForDevice : s.decryptFailed}
             </p>
           )}
           {!photo && time}

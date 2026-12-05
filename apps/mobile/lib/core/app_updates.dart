@@ -23,6 +23,7 @@ class AppUpdates extends ChangeNotifier {
   UpdateResult? _lastResult;
   int? _installed;
   int? _latest;
+  int? _minimum;
   bool _disposed = false;
   AppLifecycleListener? _lifecycle;
   Timer? _foregroundChecks;
@@ -37,6 +38,8 @@ class AppUpdates extends ChangeNotifier {
       ? _latest
       : null;
   bool get initialCheckPending => supported && _lastResult == null;
+  bool get required =>
+      available != null && _minimum != null && _minimum! > _installed!;
   bool get checking => _pending != null;
 
   static Future<int?> _installedBuild() =>
@@ -93,18 +96,16 @@ class AppUpdates extends ChangeNotifier {
       }
       if (_latest == null) {
         try {
-          _latest = int.tryParse(
-            await _storage
-                    .read(key: _latestKey)
-                    .timeout(const Duration(seconds: 2)) ??
-                '',
-          );
+          final stored = await _storage
+              .read(key: _latestKey)
+              .timeout(const Duration(seconds: 2));
+          if (stored != null) _readRelease(jsonDecode(stored));
         } catch (_) {
           // A storage error should not prevent checking the current release.
         }
       }
       if (_disposed) return UpdateResult.unavailable;
-      if (available != null) notifyListeners();
+      if (required) notifyListeners();
       final response = await _client
           .get(
             Uri.parse(Config.api('/health?version=1')),
@@ -117,19 +118,20 @@ class AppUpdates extends ChangeNotifier {
           .timeout(const Duration(seconds: 7));
       if (response.statusCode != 200) return UpdateResult.unavailable;
       final data = jsonDecode(response.body);
-      if (data is! Map ||
-          data['version'] is! int ||
-          (data['version'] as int) <= 0) {
-        return UpdateResult.unavailable;
-      }
       if (_disposed) return UpdateResult.unavailable;
-      final published = data['version'] as int;
-      if (_latest != published) {
-        _latest = published;
+      final previous = (_latest, _minimum);
+      if (!_readRelease(data)) return UpdateResult.unavailable;
+      if (previous != (_latest, _minimum)) {
         notifyListeners();
         try {
           await _storage
-              .write(key: _latestKey, value: '$published')
+              .write(
+                key: _latestKey,
+                value: jsonEncode({
+                  'version': _latest,
+                  'minimumSupportedBuild': _minimum,
+                }),
+              )
               .timeout(const Duration(seconds: 2));
         } catch (_) {
           // Keep enforcing the confirmed version for this process.
@@ -139,6 +141,23 @@ class AppUpdates extends ChangeNotifier {
     } catch (_) {
       return UpdateResult.unavailable;
     }
+  }
+
+  bool _readRelease(Object? data) {
+    final latest = data is int
+        ? data
+        : data is Map
+        ? data['version']
+        : null;
+    final minimum = data is Map
+        ? data['minimumSupportedBuild'] ?? latest
+        : latest;
+    if (latest is! int || minimum is! int || minimum <= 0 || minimum > latest) {
+      return false;
+    }
+    _latest = latest;
+    _minimum = minimum;
+    return true;
   }
 
   @override

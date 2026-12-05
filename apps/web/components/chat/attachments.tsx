@@ -184,17 +184,17 @@ export function DocumentAttachment({ attachment, uploading, mine, delivery }: { 
     link.click();
   };
   return (
-    <button onClick={() => void save()} disabled={busy || delivery === 'failed'} className={clsx('mb-1 flex w-72 max-w-full items-center gap-2.5 rounded-xl p-2.5 text-left', mine ? 'bg-[var(--bubble-ink-12)]' : 'bg-surface-3/55')}>
+    <button onClick={() => void save()} disabled={busy || delivery === 'failed'} className={clsx('mb-1 flex w-72 max-w-full items-center gap-2.5 rounded-xl p-2.5 text-left', mine ? 'bg-[color-mix(in_srgb,var(--bubble-out-text)_6%,transparent)]' : 'bg-surface-3/55')}>
       <span className={clsx('inline-flex size-10 shrink-0 items-center justify-center rounded-lg', pdf ? 'bg-[#993e53] text-white' : 'bg-current/10')}>
         {pdf ? <span className="text-[0.65rem] font-extrabold">PDF</span> : <Icon className="size-5" aria-hidden />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold">{attachment.name}</span>
-        <span className="block text-xs opacity-75">
+        <span className="block text-xs">
           {delivery === 'failed' ? s.failed : uploading !== null ? `${s.uploading} ${Math.round(uploading * 100)}%` : delivery === 'sending' ? s.uploading : progress !== null ? `${Math.round(progress * 100)}%` : failed ? s.downloadFailed : [pdf ? 'PDF' : extension, formatBytes(attachment.size, locale)].filter(Boolean).join(' · ')}
         </span>
       </span>
-      <span className="shrink-0 opacity-80" aria-label={s.download}>
+      <span className="shrink-0" aria-label={s.download}>
         {busy ? <Loader2 className="size-5 animate-spin" /> : failed ? <RotateCw className="size-5" /> : url ? <Check className="size-5" /> : <Download className="size-5" />}
       </span>
     </button>
@@ -301,7 +301,7 @@ export function VoiceAttachment({ attachment, uploading, mine, senderId }: { att
             />
           ))}
         </div>
-        <div className="flex items-center justify-between text-[0.7rem] opacity-80">
+        <div className="flex items-center justify-between text-[0.7rem]">
           <span className="tabular-nums">{formatDuration(playing || position ? position : duration)}</span>
           {url && (
             <button onClick={() => setSpeed((speed + 1) % SPEEDS.length)} aria-label={s.speed} className={clsx('rounded-full px-1.5 font-bold', mine ? 'bg-[var(--bubble-ink-20)]' : 'bg-surface-3')}>
@@ -344,7 +344,7 @@ export function PollView({ poll, conversationId, messageId, votes, mine }: { pol
                   {selected && <Check className="size-3" strokeWidth={3.5} />}
                 </span>
                 <span className="flex-1 text-sm font-medium">{option}</span>
-                <span className="text-sm font-semibold tabular-nums opacity-80">{count}</span>
+                <span className="text-sm font-semibold tabular-nums">{count}</span>
               </span>
               <span className={clsx('mt-1.5 ml-7.5 block h-1.5 overflow-hidden rounded-full', mine ? 'bg-[var(--bubble-ink-25)]' : 'bg-surface-3')}>
                 <motion.span className={clsx('block h-full rounded-full', mine ? 'bg-[var(--bubble-out-text)]' : 'bg-brand')} initial={false} animate={{ width: `${(count / max) * 100}%` }} />

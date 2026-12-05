@@ -325,11 +325,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   valueListenable: realtime.state,
                   builder: (_, state, _) => switch (state) {
                     Connection.connected => const SizedBox.shrink(),
-                    Connection.connecting => SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: p.subtle)),
-                    Connection.offline => Tooltip(
-                      message: t('লাইভ সংযোগ বিচ্ছিন্ন। আবার সংযোগের চেষ্টা চলছে।', 'Live connection interrupted'),
-                      child: Icon(Icons.cloud_off_outlined, size: 17, color: p.subtle),
-                    ),
+                    _ => Flexible(child: TextButton(
+                      onPressed: () {
+                        final socket = realtime.socket;
+                        if (socket == null) { realtime.connect(); } else { socket.connect(); }
+                        chat.loadConversations();
+                      },
+                      style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
+                      child: Text(state == Connection.connecting ? t('সংযোগ হচ্ছে…', 'Reconnecting…') : t('আবার চেষ্টা', 'Retry'),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 12)),
+                    )),
                   },
                 ),
               ]),
@@ -560,12 +565,13 @@ class _ChatRow extends StatelessWidget {
 
 /// Sent / delivered / read ticks for my messages.
 class Ticks extends StatelessWidget {
-  const Ticks({super.key, required this.message, required this.receipts, this.size = 15, this.onBubble = false, this.color});
+  const Ticks({super.key, required this.message, required this.receipts, this.size = 15, this.onBubble = false, this.color, this.readColor});
   final ChatMessage message;
   final Receipts? receipts;
   final double size;
   final bool onBubble;
   final Color? color;
+  final Color? readColor;
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -575,7 +581,7 @@ class Ticks extends StatelessWidget {
     final r = receipts;
     final read = r != null && !newer(message.id, r.read);
     final delivered = r != null && !newer(message.id, r.delivered);
-    if (read) return Icon(LucideIcons.checkCheck, size: size, color: onBubble ? const Color(0xFF9EF0FF) : p.brand);
+    if (read) return Icon(LucideIcons.checkCheck, size: size, color: readColor ?? (onBubble ? const Color(0xFF9EF0FF) : p.brand));
     if (delivered) return Icon(LucideIcons.checkCheck, size: size, color: base);
     return Icon(LucideIcons.check, size: size, color: base);
   }

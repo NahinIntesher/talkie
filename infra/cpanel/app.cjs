@@ -20,15 +20,17 @@ const { pathToFileURL } = require('node:url');
 const ROOT = __dirname;
 const revisionFile = path.join(ROOT, 'revision.txt');
 const revision = fs.existsSync(revisionFile) ? fs.readFileSync(revisionFile, 'utf8').trim() : null;
-const androidVersion = (() => {
+const androidRelease = (() => {
   const publicDir = path.join(ROOT, 'web', 'apps', 'web', 'public');
   try {
-    if (!fs.statSync(path.join(publicDir, 'Talkie.apk')).isFile()) return null;
-    const { version } = JSON.parse(fs.readFileSync(path.join(publicDir, 'android-release.json'), 'utf8'));
-    return Number.isSafeInteger(version) && version > 0 ? version : null;
-  } catch {
-    return null;
-  }
+    if (fs.statSync(path.join(publicDir, 'Talkie.apk')).isFile()) {
+      const { version, minimumSupportedBuild = version } = JSON.parse(fs.readFileSync(path.join(publicDir, 'android-release.json'), 'utf8'));
+      if (Number.isSafeInteger(version) && Number.isSafeInteger(minimumSupportedBuild) && minimumSupportedBuild > 0 && minimumSupportedBuild <= version) {
+        return { version, minimumSupportedBuild };
+      }
+    }
+  } catch {}
+  return { version: null, minimumSupportedBuild: null };
 })();
 const started = Date.now();
 // Everything is also written to talkie.log in the app folder: LiteSpeed keeps only errors (stderr.log).
@@ -172,7 +174,7 @@ async function health(res) {
   ]);
   const body = {
     gateway: 'up',
-    version: androidVersion,
+    ...androidRelease,
     revision,
     host: typeof PhusionPassenger !== 'undefined' ? 'passenger' : 'litespeed-or-node',
     uptimeSeconds: Math.round(process.uptime()),
@@ -191,7 +193,7 @@ const gateway = http.createServer((req, res) => {
   if (pathname === '/api/health') {
     if (new URLSearchParams(query).get('version') === '1') {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      return res.end(JSON.stringify({ version: androidVersion }));
+      return res.end(JSON.stringify(androidRelease));
     }
     return void health(res);
   }

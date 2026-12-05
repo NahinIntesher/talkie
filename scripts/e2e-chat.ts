@@ -205,6 +205,13 @@ async function main() {
   check('read tick moves forward', after.receipts.read === duplicate.body.message.id, after);
   const { body: rafiList } = await call('chat', '/chat/conversations', { token: rafi.token });
   check('Rafi’s unread count is 0 after reading', rafiList.conversations[0].unreadCount === 0, rafiList.conversations[0]);
+  const { body: ayeshaList } = await call('chat', '/chat/conversations', { token: ayesha.token });
+  check('chat list includes the same batched receipts as the thread', ayeshaList.conversations.find((item: { id: string }) => item.id === conversationId)?.receipts.read === after.receipts.read);
+  const extraChat = await call('chat', '/chat/conversations/direct', { token: ayesha.token, body: { userId: mim.userId } });
+  const firstChatPage = await call('chat', '/chat/conversations?limit=1', { token: ayesha.token });
+  const nextChatPage = await call('chat', `/chat/conversations?limit=1&cursor=${encodeURIComponent(firstChatPage.body.nextCursor ?? '')}`, { token: ayesha.token });
+  check('conversation cursors return the next chat without duplicates',
+    firstChatPage.body.conversations?.[0]?.id === conversationId && nextChatPage.body.conversations?.[0]?.id === extraChat.body.conversation?.id);
 
   // Typing and presence
   const presence = await new Promise<any[]>((r) => ayesha.socket!.emit('presence:watch', [rafi.userId], r));

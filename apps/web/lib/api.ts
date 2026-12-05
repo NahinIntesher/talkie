@@ -14,15 +14,19 @@ export class ApiError extends Error {
 }
 
 let accessToken: string | null = null;
-let refreshing: Promise<boolean> | null = null;
+type RefreshResult = 'refreshed' | 'expired' | 'retry';
+let refreshing: Promise<RefreshResult> | null = null;
+let sessionGeneration = 0;
 let onSignedOut: (() => void) | null = null;
 
 export const tokenStore = {
   set(tokens: SessionTokens | null) {
+    sessionGeneration++;
+    refreshing = null;
     accessToken = tokens?.accessToken ?? null;
   },
   get: () => accessToken,
-  onSignedOut(handler: () => void) {
+  onSignedOut(handler: (() => void) | null) {
     onSignedOut = handler;
   },
 };
@@ -30,24 +34,38 @@ export const tokenStore = {
 const BASE_HEADERS = { 'x-talkie-client': 'web', accept: 'application/json' } as const;
 
 /** Exchanges the HttpOnly refresh cookie for a new access token. Concurrent callers share one request. */
-export function refreshSession(): Promise<boolean> {
-  refreshing ??= (async () => {
+export function refreshSessionResult(): Promise<RefreshResult> {
+  if (refreshing) return refreshing;
+  const generation = sessionGeneration;
+  const task = (async (): Promise<RefreshResult> => {
     try {
-      const response = await fetch('/api/auth/refresh', { method: 'POST', headers: BASE_HEADERS, credentials: 'include' });
+      const response = await fetch('/api/auth/refresh', { method: 'POST', headers: BASE_HEADERS, credentials: 'include', signal: AbortSignal.timeout(10_000) });
+      const body = await response.json();
+      if (generation !== sessionGeneration) return 'retry';
       if (!response.ok) {
-        accessToken = null;
-        return false;
+        const code = (body as ErrorBody | null)?.error?.code;
+        if ((response.status === 401 && (code === 'unauthorized' || code === 'session_revoked')) ||
+            (response.status === 403 && code === 'forbidden')) {
+          accessToken = null;
+          return 'expired';
+        }
+        return 'retry';
       }
-      const body = (await response.json()) as { tokens: SessionTokens };
-      accessToken = body.tokens.accessToken;
-      return true;
+      const token = (body as { tokens?: SessionTokens } | null)?.tokens?.accessToken;
+      if (typeof token !== 'string' || !token) return 'retry';
+      accessToken = token;
+      return 'refreshed';
     } catch {
-      return false;
-    } finally {
-      setTimeout(() => (refreshing = null), 0);
+      return 'retry';
     }
   })();
-  return refreshing;
+  refreshing = task;
+  void task.then(() => { if (refreshing === task) refreshing = null; });
+  return task;
+}
+
+export async function refreshSession(): Promise<boolean> {
+  return await refreshSessionResult() === 'refreshed';
 }
 
 interface RequestOptions {
@@ -89,7 +107,9 @@ export async function api<T>(path: string, options: RequestOptions = {}, retried
     throw new ApiError(response.status, 'invalid_response', 'Talkie could not read the server response. Try again.');
   }
   if (response.status === 401 && !retried && !path.startsWith('/auth/otp') && !path.startsWith('/auth/refresh')) {
-    if (await refreshSession()) return api<T>(path, options, true);
+    const result = await refreshSessionResult();
+    if (result === 'refreshed') return api<T>(path, options, true);
+    if (result === 'retry') throw new ApiError(503, 'session_refresh_unavailable', 'Could not reconnect. Try again.');
     onSignedOut?.();
   }
   if (!response.ok) {

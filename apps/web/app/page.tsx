@@ -32,7 +32,7 @@ const rise = { initial: { opacity: 0, y: 24 }, whileInView: { opacity: 1, y: 0 }
 
 export default function Landing() {
   const { t, locale } = useI18n();
-  const { status } = useSession();
+  const { status, reconnect } = useSession();
   const router = useRouter();
   useEffect(() => {
     if (status === 'signed_in') router.replace('/app');
@@ -42,7 +42,7 @@ export default function Landing() {
     return (
       <main role="status" className="ambient grid min-h-dvh place-items-center">
         <span className="sr-only">{locale === 'bn' ? 'টকি খুলছে' : 'Opening Talkie'}</span>
-        <span aria-hidden="true" className="size-8 rounded-full border-[3px] border-brand/25 border-t-brand motion-safe:animate-spin" />
+        {status === 'reconnecting' ? <button type="button" onClick={reconnect} className="rounded-xl bg-surface px-4 py-3 text-sm font-bold text-brand">{locale === 'bn' ? 'আবার সংযোগ করুন' : 'Reconnect'}</button> : <span aria-hidden="true" className="size-8 rounded-full border-[3px] border-brand/25 border-t-brand motion-safe:animate-spin" />}
       </main>
     );
   }

@@ -35,9 +35,9 @@ Future<void> main() async {
       if (!floating) ChangeNotifierProvider(create: (_) => Session()..restore()),
       ChangeNotifierProvider(lazy: false, create: (_) => AppUpdates()..start()),
     ],
-    child: MandatoryUpdateGate(
-      child: floating ? FloatingChatApp(prefs: prefs, route: initialRoute) : const TalkieApp(),
-    ),
+    child: floating
+        ? MandatoryUpdateGate(child: FloatingChatApp(prefs: prefs, route: initialRoute))
+        : const TalkieApp(),
   ));
 }
 
@@ -48,6 +48,9 @@ class TalkieApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final prefs = context.watch<Prefs>();
+    if (context.select<AppUpdates, bool>((updates) => updates.initialCheckPending)) {
+      return const MandatoryUpdateGate(child: SizedBox.shrink());
+    }
     final session = context.watch<Session>();
     final signedIn = session.status == SessionStatus.signedIn;
     final app = MaterialApp(
@@ -79,7 +82,7 @@ class TalkieApp extends StatelessWidget {
         SessionStatus.signedIn => const HomeScreen(),
       },
     );
-    if (!signedIn) return app;
+    if (!signedIn) return MandatoryUpdateGate(child: app);
     // One chat engine (and call engine) per signed-in account, above the navigator so every screen can reach them.
     return ChangeNotifierProvider<Chat>(
       key: ValueKey(session.userId),
@@ -90,7 +93,7 @@ class TalkieApp extends StatelessWidget {
           ChangeNotifierProvider<Calls>(create: (context) => Calls(context.read<Chat>(), inMeeting: () => context.read<MeetingHub>().current?.room != null, t: (bn, en) => context.read<Prefs>().t(bn, en))),
           ChangeNotifierProvider<Statuses>(create: (context) => Statuses(context.read<Chat>())),
         ],
-        child: app,
+        child: MandatoryUpdateGate(child: app),
       ),
     );
   }

@@ -109,9 +109,9 @@ class Media {
       final file = await job;
       _checkDevice(device);
       return file;
-    } catch (_) {
+    } finally {
+      // Retain only in-flight work. The OS may evict a cached file at any time.
       if (identical(_jobs[jobId], job)) _jobs.remove(jobId);
-      rethrow;
     }
   }
 
