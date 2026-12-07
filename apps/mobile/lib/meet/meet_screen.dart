@@ -1018,16 +1018,18 @@ class _LobbyState extends State<_Lobby> {
                   VideoTrackRenderer(preview!, fit: VideoViewFit.contain, mirrorMode: VideoViewMirrorMode.mirror)
                 else
                   Center(child: Avatar(name: me, url: chat.session.user?['avatarUrl'] as String?, size: 96)),
+                if (m.camOn && preview == null)
+                  const Positioned(top: 16, right: 16, child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white70))),
                 Positioned(
                   left: 0,
                   right: 0,
                   bottom: 16,
                   child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    _Toggle(on: m.micOn, onIcon: LucideIcons.mic, offIcon: LucideIcons.micOff, onTap: () => m.micOn = !m.micOn),
+                    _Toggle(on: m.micOn, onIcon: LucideIcons.mic, offIcon: LucideIcons.micOff, onTap: () => unawaited(m.toggleMic())),
                     const SizedBox(width: 18),
-                    _Toggle(on: m.camOn, onIcon: LucideIcons.video, offIcon: LucideIcons.videoOff, onTap: () {
-                      m.camOn = !m.camOn;
-                      unawaited(_sync());
+                    _Toggle(on: m.camOn, onIcon: LucideIcons.video, offIcon: LucideIcons.videoOff, onTap: () async {
+                      await m.toggleCam();
+                      await _sync();
                     }),
                   ]),
                 ),
@@ -1075,26 +1077,40 @@ class _LobbyState extends State<_Lobby> {
   }
 }
 
-class _Toggle extends StatefulWidget {
+class _Toggle extends StatelessWidget {
   const _Toggle({required this.on, required this.onIcon, required this.offIcon, required this.onTap});
   final bool on;
   final IconData onIcon;
   final IconData offIcon;
   final VoidCallback onTap;
-  @override
-  State<_Toggle> createState() => _ToggleState();
-}
 
-class _ToggleState extends State<_Toggle> {
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: widget.on ? Colors.black45 : context.palette.danger,
-      shape: CircleBorder(side: BorderSide(color: widget.on ? Colors.white38 : Colors.transparent)),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: () => setState(widget.onTap),
-        child: SizedBox(width: 56, height: 56, child: Icon(widget.on ? widget.onIcon : widget.offIcon, color: Colors.white)),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: on ? Colors.black45 : context.palette.danger,
+        border: Border.all(color: on ? Colors.white38 : Colors.transparent),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: SizedBox(
+            width: 56,
+            height: 56,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 140),
+              transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
+              child: Icon(on ? onIcon : offIcon, key: ValueKey(on), color: Colors.white),
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -328,23 +328,54 @@ export async function joinGroupCall(callId: string) {
 
 // ───────── During the call ─────────
 
+const applying = { mic: false, cam: false };
+
+/** The button flips at once; the device catches up behind it, and only the last click counts. */
 export async function toggleMic() {
   const session = get().session;
   if (!session?.room) return;
-  const next = !session.micOn;
-  await session.room.localParticipant.setMicrophoneEnabled(next);
-  patch({ micOn: next });
+  const room = session.room;
+  patch({ micOn: !session.micOn });
+  if (applying.mic) return;
+  applying.mic = true;
+  try {
+    for (;;) {
+      const want = get().session?.micOn;
+      if (want === undefined || get().session?.room !== room) break;
+      try {
+        await room.localParticipant.setMicrophoneEnabled(want);
+      } catch {
+        if (get().session?.micOn === want) patch({ micOn: room.localParticipant.isMicrophoneEnabled });
+        break;
+      }
+      if (get().session?.micOn === want) break;
+    }
+  } finally {
+    applying.mic = false;
+  }
 }
 
 export async function toggleCamera() {
   const session = get().session;
   if (!session?.room) return;
-  const next = !session.camOn;
+  const room = session.room;
+  patch({ camOn: !session.camOn });
+  if (applying.cam) return;
+  applying.cam = true;
   try {
-    await session.room.localParticipant.setCameraEnabled(next);
-    patch({ camOn: next });
-  } catch {
-    patch({ camOn: false });
+    for (;;) {
+      const want = get().session?.camOn;
+      if (want === undefined || get().session?.room !== room) break;
+      try {
+        await room.localParticipant.setCameraEnabled(want);
+      } catch {
+        if (get().session?.camOn === want) patch({ camOn: room.localParticipant.isCameraEnabled });
+        break;
+      }
+      if (get().session?.camOn === want) break;
+    }
+  } finally {
+    applying.cam = false;
   }
 }
 

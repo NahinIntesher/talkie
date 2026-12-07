@@ -146,6 +146,7 @@ export async function join(options: { mic: boolean; cam: boolean; blur: boolean;
   if (get().phase !== 'lobby') return;
   if (useCall.getState().session) { set({ error: 'Leave your call before joining a meeting.' }); return; }
   const code = get().code;
+  knownHands = null;
   set({ phase: 'joining', micOn: options.mic, camOn: options.cam, blur: options.blur, error: null });
   try {
     const result = await api<JoinResult>(path('/join'), { method: 'POST', body: {} });
@@ -183,7 +184,7 @@ async function enter(grant: MediaGrant, options?: { videoDevice?: string; audioD
   ])
     room.on(event, bump);
   room.on(RoomEvent.TrackMuted, (publication, participant) => {
-    if (participant.isLocal) set({ micOn: room.localParticipant.isMicrophoneEnabled, camOn: room.localParticipant.isCameraEnabled });
+    if (participant.isLocal && !applying.mic && !applying.cam) set({ micOn: room.localParticipant.isMicrophoneEnabled, camOn: room.localParticipant.isCameraEnabled });
   });
   room.on(RoomEvent.LocalTrackUnpublished, (publication) => {
     if (publication.source === Track.Source.ScreenShare) set({ screenOn: false });
@@ -238,7 +239,22 @@ export async function refreshMeeting() {
 export async function refreshParticipants() {
   const { participants } = await api<{ participants: MeetingParticipantInfo[] }>(path('/participants'));
   void loadProfiles(participants.map((p) => p.userId));
-  set({ participants });
+  const me = get().room?.localParticipant.identity;
+  // Like Google Meet: a soft chime when someone else raises a hand (not when it's lowered).
+  const hands = new Set(participants.filter((p) => p.admission === 'admitted' && p.handRaisedAt).map((p) => p.userId));
+  if (knownHands && [...hands].some((id) => id !== me && !knownHands!.has(id))) chime();
+  knownHands = hands;
+  set(me ? { participants, handRaised: hands.has(me) } : { participants });
+}
+
+let knownHands: Set<string> | null = null;
+let chimeAudio: HTMLAudioElement | null = null;
+function chime() {
+  try {
+    chimeAudio ??= new Audio('/sounds/hand-raise.wav');
+    chimeAudio.currentTime = 0;
+    void chimeAudio.play().catch(() => {});
+  } catch {}
 }
 export async function refreshChat() {
   const { messages } = await api<{ messages: ChatLine[] }>(path('/chat'));
@@ -259,28 +275,51 @@ export async function refreshBreakouts() {
 
 // ───────── Media ─────────
 
+const applying = { mic: false, cam: false };
+
+/** The button flips at once; the device catches up behind it, and only the last click counts. */
 export async function toggleMic() {
   const room = get().room;
-  if (!room) return set({ micOn: !get().micOn });
-  const next = !get().micOn;
+  set({ micOn: !get().micOn });
+  if (!room || applying.mic) return;
+  applying.mic = true;
   try {
-    await room.localParticipant.setMicrophoneEnabled(next);
-    set({ micOn: next });
-  } catch {
-    notice('The host has turned off microphones');
+    for (;;) {
+      const want = get().micOn;
+      try {
+        await room.localParticipant.setMicrophoneEnabled(want);
+      } catch {
+        if (get().micOn === want) set({ micOn: room.localParticipant.isMicrophoneEnabled });
+        notice('The host has turned off microphones');
+        break;
+      }
+      if (get().micOn === want) break;
+    }
+  } finally {
+    applying.mic = false;
   }
 }
 
 export async function toggleCam() {
   const room = get().room;
-  if (!room) return set({ camOn: !get().camOn });
-  const next = !get().camOn;
+  set({ camOn: !get().camOn });
+  if (!room || applying.cam) return;
+  applying.cam = true;
   try {
-    await room.localParticipant.setCameraEnabled(next);
-    set({ camOn: next });
-    if (next && get().blur) await applyBlur(true);
-  } catch {
-    notice('The host has turned off cameras');
+    for (;;) {
+      const want = get().camOn;
+      try {
+        await room.localParticipant.setCameraEnabled(want);
+        if (want && get().blur) await applyBlur(true);
+      } catch {
+        if (get().camOn === want) set({ camOn: room.localParticipant.isCameraEnabled });
+        notice('The host has turned off cameras');
+        break;
+      }
+      if (get().camOn === want) break;
+    }
+  } finally {
+    applying.cam = false;
   }
 }
 
@@ -361,6 +400,7 @@ function float(emoji: string, name: string) {
 export async function raiseHand() {
   const next = !get().handRaised;
   set({ handRaised: next });
+  if (next) chime();
   await api(path('/hand'), { method: 'POST', body: { raised: next } });
 }
 

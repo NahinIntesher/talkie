@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show Helper;
+import 'package:just_audio/just_audio.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -89,6 +90,7 @@ class Meeting extends ChangeNotifier {
     }
     _listener?.dispose();
     room?.disconnect();
+    unawaited(_chimePlayer?.dispose());
     super.dispose();
   }
 
@@ -245,7 +247,23 @@ class Meeting extends ChangeNotifier {
     chat.loadProfiles(participants.map((p) => p['userId'] as String));
     final me = participants.where((p) => p['userId'] == chat.me && p['admission'] == 'admitted').firstOrNull;
     handRaised = me?['handRaisedAt'] != null;
+    // Like Google Meet: a soft chime when someone else raises a hand (not when it's lowered).
+    final hands = {for (final p in participants) if (p['admission'] == 'admitted' && p['handRaisedAt'] != null) p['userId'] as String};
+    if (_hands != null && hands.any((id) => id != chat.me && !_hands!.contains(id))) _chime();
+    _hands = hands;
     _changed();
+  }
+
+  Set<String>? _hands;
+  AudioPlayer? _chimePlayer;
+
+  Future<void> _chime() async {
+    try {
+      final player = _chimePlayer ??= AudioPlayer(handleAudioSessionActivation: false);
+      if (player.audioSource == null) await player.setAsset('assets/sounds/hand_raise.wav');
+      await player.seek(Duration.zero);
+      unawaited(player.play());
+    } catch (_) {}
   }
 
   Future<void> refreshChat() async {
@@ -307,15 +325,35 @@ class Meeting extends ChangeNotifier {
 
   // ───────── Controls ─────────
 
+  /// The button flips at once; the mic catches up behind it, and only the last tap counts.
   Future<void> toggleMic() async {
     final next = !micOn;
     if (next && !(await Permission.microphone.request()).isGranted) return;
-    try {
-      await room?.localParticipant?.setMicrophoneEnabled(next);
-      micOn = next;
-    } catch (_) {}
+    micOn = next;
     _changed();
+    if (_micApplying) return;
+    _micApplying = true;
+    try {
+      while (true) {
+        final me = room?.localParticipant;
+        final want = micOn;
+        if (me == null) break;
+        try {
+          await me.setMicrophoneEnabled(want);
+        } catch (_) {
+          if (micOn == want) micOn = me.isMicrophoneEnabled();
+          break;
+        }
+        if (micOn == want) break;
+      }
+    } finally {
+      _micApplying = false;
+      _changed();
+    }
   }
+
+  bool _micApplying = false;
+  bool _camApplying = false;
 
   Future<void> loadView() async {
     try {
@@ -372,11 +410,27 @@ class Meeting extends ChangeNotifier {
   Future<void> toggleCam() async {
     final next = !camOn;
     if (next && !(await Permission.camera.request()).isGranted) return;
-    try {
-      await room?.localParticipant?.setCameraEnabled(next);
-      camOn = next;
-    } catch (_) {}
+    camOn = next;
     _changed();
+    if (_camApplying) return;
+    _camApplying = true;
+    try {
+      while (true) {
+        final me = room?.localParticipant;
+        final want = camOn;
+        if (me == null) break;
+        try {
+          await me.setCameraEnabled(want);
+        } catch (_) {
+          if (camOn == want) camOn = me.isCameraEnabled();
+          break;
+        }
+        if (camOn == want) break;
+      }
+    } finally {
+      _camApplying = false;
+      _changed();
+    }
   }
 
   Future<void> flipCamera() async {
@@ -391,6 +445,7 @@ class Meeting extends ChangeNotifier {
 
   Future<void> raiseHand() async {
     handRaised = !handRaised;
+    if (handRaised) unawaited(_chime());
     _changed();
     await api.post(_path('/hand'), {'raised': handRaised}).catchError((_) => null);
   }

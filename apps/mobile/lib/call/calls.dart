@@ -463,26 +463,59 @@ class Calls extends ChangeNotifier {
 
   // ───────── During the call ─────────
 
+  /// The button flips at once; the mic catches up behind it, and only the last tap counts.
   Future<void> toggleMic() async {
     if (room?.localParticipant == null) return;
-    final next = !micOn;
-    try {
-      await room?.localParticipant?.setMicrophoneEnabled(next);
-      micOn = next;
-    } catch (_) {}
+    micOn = !micOn;
     _changed();
+    if (_micApplying) return;
+    _micApplying = true;
+    try {
+      while (true) {
+        final me = room?.localParticipant;
+        final want = micOn;
+        if (me == null) break;
+        try {
+          await me.setMicrophoneEnabled(want);
+        } catch (_) {
+          if (micOn == want) micOn = me.isMicrophoneEnabled();
+          break;
+        }
+        if (micOn == want) break;
+      }
+    } finally {
+      _micApplying = false;
+      _changed();
+    }
   }
+
+  bool _micApplying = false;
+  bool _camApplying = false;
 
   Future<void> toggleCamera() async {
     final next = !camOn;
     if (next && !(await Permission.camera.request()).isGranted) return;
-    try {
-      await room?.localParticipant?.setCameraEnabled(next);
-      camOn = next;
-    } catch (_) {
-      camOn = false;
-    }
+    camOn = next;
     _changed();
+    if (_camApplying) return;
+    _camApplying = true;
+    try {
+      while (true) {
+        final me = room?.localParticipant;
+        final want = camOn;
+        if (me == null) break;
+        try {
+          await me.setCameraEnabled(want);
+        } catch (_) {
+          if (camOn == want) camOn = me.isCameraEnabled();
+          break;
+        }
+        if (camOn == want) break;
+      }
+    } finally {
+      _camApplying = false;
+      _changed();
+    }
   }
 
   /// When this phone placed the current outgoing call (its own clock, so the ringback never depends on the server's).

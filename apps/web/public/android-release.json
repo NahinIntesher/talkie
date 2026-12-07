@@ -1,20 +1,16 @@
 {
-  "version": 4046,
-  "minimumSupportedBuild": 4046,
-  "sizeBytes": 49019521,
-  "sha256": "4d878be752e92d4dab6bb0a1447efa1d5106f9a4a57ee67820c0fafd8ec80827",
+  "version": 4047,
+  "minimumSupportedBuild": 4047,
+  "sizeBytes": 49116785,
+  "sha256": "03d6e0576557b9a3d77ed29b9d82fe9d3e37076eebe0383d06fe019ce1b9e779",
   "notes": {
     "bn": [
-      "কল আর Meet এ নিজের ক্যামেরা এখন সহজে সরানো যায়, ছাড়লে কাছের পাশে বসে যায়",
-      "App update এর স্ক্রিন নতুন করে সাজানো, Android আইকনসহ",
-      "নিজের chat এখন \"নাম (আপনি)\" হিসেবে দেখায়",
-      "Chat list এ ছবিতে tap করলে পুরো সাইজে দেখা যায়"
+      "মিটিংয়ে ঢোকার আগে আর কল ও মিটিংয়ের ভেতরে মাইক আর ক্যামেরার বাটন চাপার সাথে সাথে বদলায়",
+      "মিটিংয়ে কেউ হাত তুললে নরম একটা শব্দ বাজে"
     ],
     "en": [
-      "Your own camera now drags smoothly in calls and Meet and settles at the nearest side",
-      "A cleaner app update screen with the Android icon",
-      "Your own chat shows as \"Name (You)\"",
-      "Tap a photo in the chat list to see it full size"
+      "Mic and camera buttons respond instantly before joining and during calls and meetings",
+      "A soft chime when someone raises a hand in a meeting"
     ]
   }
 }
