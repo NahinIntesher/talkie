@@ -226,7 +226,7 @@ class _ConversationInfoScreenState extends State<ConversationInfoScreen> {
     final myRole = members.where((m) => m.userId == chat.me).firstOrNull?.role ?? c.role;
     final isAdmin = myRole == 'admin' || myRole == 'owner';
     final canEdit = group != null && c.active && (group['editInfoPolicy'] != 'admins' || isAdmin);
-    final title = chat.titleOf(c, fallback: t('চ্যাট', 'Chat'), selfTitle: t('নিজেকে মেসেজ', 'Message yourself'));
+    final title = chat.titleOf(c, fallback: t('চ্যাট', 'Chat'), you: t('আপনি', 'You'));
     final about = (group?['description'] as String?)?.trim().isNotEmpty == true ? group!['description'] as String : peer?.about;
     final disappearing = c.disappearingSeconds ?? 0;
 

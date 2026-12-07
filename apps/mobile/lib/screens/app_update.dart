@@ -140,14 +140,8 @@ class _RequiredUpdateScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Center(child: LogoMark(size: 80)),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Talkie',
-                          textAlign: TextAlign.center,
-                          style: type.titleMedium,
-                        ),
-                        const SizedBox(height: 24),
+                        const Center(child: _AndroidBadge(size: 84)),
+                        const SizedBox(height: 22),
                         Container(
                           padding: const EdgeInsets.all(22),
                           decoration: BoxDecoration(
@@ -174,50 +168,12 @@ class _RequiredUpdateScreen extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 8),
-                              Text(
-                                t(
-                                  'Talkie ব্যবহার করতে নতুন সংস্করণ ইনস্টল করুন।',
-                                  'Install the latest version to continue using Talkie.',
-                                ),
-                                style: type.bodyMedium?.copyWith(
-                                  color: p.muted,
-                                ),
-                              ),
-                              const SizedBox(height: 20),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 12,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: p.surface2,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      t(
-                                        'নতুন বিল্ড $buildLabel',
-                                        'New build $buildLabel',
-                                      ),
-                                      style: type.titleSmall,
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      t(
-                                        'ইনস্টল করা বিল্ড $installedLabel',
-                                        'Installed build $installedLabel',
-                                      ),
-                                      style: type.bodySmall?.copyWith(
-                                        color: p.muted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                              const SizedBox(height: 18),
+                              Row(children: [
+                                Expanded(child: _BuildBox(label: t('ইনস্টল করা', 'Installed'), value: installedLabel)),
+                                const SizedBox(width: 10),
+                                Expanded(child: _BuildBox(label: t('সর্বশেষ', 'Latest'), value: buildLabel, highlight: true)),
+                              ]),
                               const SizedBox(height: 20),
                               GradientButton(
                                 label: t('আপডেট করুন', 'Update now'),
@@ -286,10 +242,10 @@ class AppUpdateSettingsRow extends StatelessWidget {
         width: 34,
         height: 34,
         decoration: BoxDecoration(
-          color: p.brandSoft,
+          color: const Color(0xFF3DDC84).withValues(alpha: 0.18),
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Icon(LucideIcons.download, size: 18, color: p.brand),
+        child: const Icon(Icons.android, size: 20, color: Color(0xFF1F9D58)),
       ),
       title: Text(
         latest == null
@@ -327,6 +283,49 @@ class AppUpdateSettingsRow extends StatelessWidget {
                 );
               }
             },
+    );
+  }
+}
+
+/// The Android robot on a soft green tile, for the update screen.
+class _AndroidBadge extends StatelessWidget {
+  const _AndroidBadge({required this.size});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: const Color(0xFF3DDC84).withValues(alpha: dark ? 0.16 : 0.18),
+        borderRadius: BorderRadius.circular(size * 0.3),
+        border: Border.all(color: const Color(0xFF3DDC84).withValues(alpha: 0.35)),
+      ),
+      child: Icon(Icons.android, size: size * 0.56, color: dark ? const Color(0xFF3DDC84) : const Color(0xFF1F9D58)),
+    );
+  }
+}
+
+/// One build number (installed or latest) in a small card.
+class _BuildBox extends StatelessWidget {
+  const _BuildBox({required this.label, required this.value, this.highlight = false});
+  final String label;
+  final String value;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(color: highlight ? p.brandSoft : p.surface2, borderRadius: BorderRadius.circular(16)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 2),
+        Text(value, style: TextStyle(color: highlight ? p.brand : p.text, fontSize: 20, fontWeight: FontWeight.w800)),
+      ]),
     );
   }
 }

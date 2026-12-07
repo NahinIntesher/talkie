@@ -49,9 +49,9 @@ export function ConversationList({
       if (filter === 'groups' && c.kind !== 'group') return false;
       if (!q) return true;
       const peer = c.peerId ? state.profiles[c.peerId] : undefined;
-      return conversationTitle(state, c, s.selfChat).toLowerCase().includes(q) || peer?.username.includes(q);
+      return conversationTitle(state, c, s.you).toLowerCase().includes(q) || peer?.username.includes(q);
     });
-  }, [state, filter, query, s.selfChat]);
+  }, [state, filter, query, s.you]);
 
   const archivedCount = Object.values(state.conversations).filter((c) => c.archived).length;
   const visibleIds = useMemo(() => list.map((c) => c.id), [list]);
@@ -238,7 +238,7 @@ const Row = memo(function Row({
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
   const conversation = state.conversations[id];
   if (!conversation) return null;
-  const title = conversationTitle(state, conversation, s.selfChat);
+  const title = conversationTitle(state, conversation, s.you);
   const peer = conversation.peerId ? state.profiles[conversation.peerId] : undefined;
   const last = conversation.lastMessage;
   const mine = last?.senderId === state.me?.userId;

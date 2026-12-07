@@ -208,8 +208,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
           ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
             leading: Avatar(name: own.name, url: own.avatarUrl, size: 48),
-            title: Text(selfTitle, style: const TextStyle(fontWeight: FontWeight.w800)),
-            subtitle: Text(t('নিজের জন্য মেসেজ এখানে রাখুন', 'Save messages here for yourself')),
+            title: Text('${own.name} (${t('আপনি', 'You')})', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text(selfTitle),
             enabled: !busy,
             onTap: busy ? null : () => pick(own),
           ),

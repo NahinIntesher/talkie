@@ -1110,6 +1110,7 @@ class _InRoomState extends State<_InRoom> {
   /// A tile the person pinned (long press), shown large like Meet's "Pin".
   String? pinned;
   String? pinnedShare;
+  bool selfDragging = false;
   Offset? selfOffset;
 
   String _name(Participant person, Chat chat, String Function(String, String) t) =>
@@ -1335,13 +1336,22 @@ class _InRoomState extends State<_InRoom> {
     final maxY = box.maxHeight - h - 14;
     final pos = selfOffset ?? Offset(maxX, maxY);
     final visible = Offset(pos.dx.clamp(14.0, maxX < 14 ? 14.0 : maxX), pos.dy.clamp(14.0, maxY < 14 ? 14.0 : maxY));
-    return Positioned(
+    return AnimatedPositioned(
+      duration: selfDragging ? Duration.zero : const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
       left: visible.dx,
       top: visible.dy,
       width: w,
       height: h,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onPanStart: (_) => setState(() => selfDragging = true),
         onPanUpdate: (event) => setState(() => selfOffset = visible + event.delta),
+        // Let go and it settles at the nearer side.
+        onPanEnd: (_) => setState(() {
+          selfDragging = false;
+          selfOffset = Offset(visible.dx + w / 2 < box.maxWidth / 2 ? 14 : maxX, visible.dy);
+        }),
         child: Material(elevation: 8, borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, child: _tile(m, chat, local, t, compact: true)),
       ),
     );
@@ -2184,8 +2194,9 @@ class _Tile extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(fit: StackFit.expand, children: [
+        // The renderer's own pinch-to-zoom (on your camera) would swallow drags and taps, so the tile handles touches.
         if (track != null)
-          VideoTrackRenderer(track, fit: VideoViewFit.contain, mirrorMode: mirror ? VideoViewMirrorMode.mirror : VideoViewMirrorMode.off)
+          IgnorePointer(child: VideoTrackRenderer(track, fit: VideoViewFit.contain, mirrorMode: mirror ? VideoViewMirrorMode.mirror : VideoViewMirrorMode.off))
         else
           Center(child: Avatar(name: avatarName, url: avatarUrl, size: compact ? 48 : 76)),
         if (handRaised || pinned)

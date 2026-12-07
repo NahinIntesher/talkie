@@ -607,6 +607,7 @@ class _CallScreen extends StatefulWidget {
 class _CallScreenState extends State<_CallScreen> {
   Timer? tick;
   Offset? previewOffset;
+  bool previewDragging = false;
 
   Future<void> _audioOutput(Calls calls) => chooseAudioOutput(
         context,
@@ -864,25 +865,41 @@ class _CallScreenState extends State<_CallScreen> {
                 final maxY = (bounds.maxHeight - safe.bottom - 162).clamp(minY, double.infinity);
                 final pos = previewOffset ?? Offset(maxX, minY);
                 final visible = Offset(pos.dx.clamp(12.0, maxX), pos.dy.clamp(minY, maxY));
-                return Stack(children: [Positioned(
+                // Drag it anywhere with a finger; let go and it settles at the nearer side, as in WhatsApp.
+                return Stack(children: [AnimatedPositioned(
+                  duration: previewDragging ? Duration.zero : const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
                   left: visible.dx,
                   top: visible.dy,
                   child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
                     onTap: calls.flipCamera,
+                    onPanStart: (_) => setState(() => previewDragging = true),
                     onPanUpdate: (event) => setState(() => previewOffset = visible + event.delta),
-                child: ClipRRect(
+                    onPanEnd: (_) => setState(() {
+                      previewDragging = false;
+                      previewOffset = Offset(visible.dx + 52 < bounds.maxWidth / 2 ? 12 : maxX, visible.dy);
+                    }),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 14, offset: Offset(0, 6))],
+                  ),
+                  child: ClipRRect(
                   borderRadius: BorderRadius.circular(18),
                   child: SizedBox(
                     width: 104,
                     height: 150,
-                    child: VideoTrackRenderer(
+                    // The renderer's own pinch-to-zoom would take the drag, so the picture ignores touches.
+                    child: IgnorePointer(child: VideoTrackRenderer(
                       localVideo,
                       fit: VideoViewFit.cover,
                       mirrorMode: calls.frontCamera
                           ? VideoViewMirrorMode.mirror
                           : VideoViewMirrorMode.off,
-                    ),
+                    )),
                   ),
+                ),
                 ),
                   ),
                 )]);

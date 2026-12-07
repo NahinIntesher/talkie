@@ -8,6 +8,7 @@ import { Track, type Participant } from 'livekit-client';
 import type { CallInfo } from '@talkie/contracts';
 import { Avatar } from '@/components/ui/primitives';
 import { useI18n } from '@/lib/i18n';
+import { chatThemeStyle, useChatTheme } from '@/components/chat/chat-theme';
 import { nameOf, useChat } from '@/lib/chat/store';
 import { AudioOutputButton } from './audio-output';
 import { accept, decline, hangUp, setMinimized, switchCamera, toggleCamera, toggleMic, toggleScreen, useCall } from '@/lib/call/engine';
@@ -186,6 +187,7 @@ function ActiveCall() {
   const stage = useRef<HTMLDivElement>(null);
   const elapsed = useElapsed(phase === 'active' ? info.answeredAt ?? info.createdAt : null);
   const me = chat.me?.userId;
+  const { preset } = useChatTheme(me, info.conversationId ?? undefined);
   const conversation = info.conversationId ? chat.conversations[info.conversationId] : undefined;
   const others = info.participants.filter((p) => p.userId !== me);
   const title = conversation?.group?.name ?? nameOf(chat, others[0]?.userId ?? info.initiatorId);
@@ -222,6 +224,13 @@ function ActiveCall() {
       role="dialog"
       aria-label={title}
     >
+      {/* The chat's own wallpaper (its dark version) behind the call, as in WhatsApp; video covers it when on. */}
+      <div
+        aria-hidden
+        className="chat-wallpaper pointer-events-none absolute inset-0 [color-scheme:dark]"
+        style={{ ...chatThemeStyle(preset), ...(preset === 'gold' ? { '--chat-doodle': "url('/chat-wallpapers/gold-dark.png')" } : {}) } as React.CSSProperties}
+      />
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/65 via-black/15 to-black/70" />
       {/* Header */}
       <div className="absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/70 to-transparent px-4 pt-4 pb-12">
         <div className="mx-auto flex max-w-5xl items-center gap-3">
@@ -262,7 +271,7 @@ function ActiveCall() {
         ) : !isGroup && remotes.length <= 1 ? (
           <>
             {remotes[0] ? (
-              <VideoTile participant={remotes[0]} name={nameFor(remotes[0])} avatarUrl={avatarFor(remotes[0])} className="absolute inset-0 !rounded-none" />
+              <VideoTile participant={remotes[0]} name={nameFor(remotes[0])} avatarUrl={avatarFor(remotes[0])} className={clsx('absolute inset-0 !rounded-none', !remotes[0].isCameraEnabled && '!bg-transparent')} />
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center">
                 <div className="pointer-events-none absolute size-[34rem] max-w-full rounded-full bg-amber-500/15 blur-3xl" />
@@ -274,7 +283,7 @@ function ActiveCall() {
                 </motion.div>
               </div>
             )}
-            {local && session.camOn && <SelfView participant={local} />}
+            {local && session.camOn && <SelfView participant={local} bounds={stage} />}
           </>
         ) : (
           <div className="flex h-full flex-col pt-24 pb-32">
@@ -334,10 +343,10 @@ function Control({ label, caption, onClick, active, highlight, danger, className
 }
 
 /** Draggable picture-in-picture of my own camera. */
-function SelfView({ participant }: { participant: Participant }) {
-  const box = useRef<HTMLDivElement>(null);
+/** Your camera in a corner: drag it anywhere inside the call (mouse or finger); it stays on screen. */
+function SelfView({ participant, bounds }: { participant: Participant; bounds: React.RefObject<HTMLDivElement | null> }) {
   return (
-    <motion.div ref={box} drag dragMomentum={false} className="absolute right-4 bottom-40 z-10 w-32 cursor-grab overflow-hidden rounded-2xl shadow-2xl ring-2 ring-white/20 active:cursor-grabbing sm:w-48">
+    <motion.div drag dragConstraints={bounds} dragElastic={0.08} dragMomentum={false} whileDrag={{ scale: 1.03 }} className="absolute right-4 bottom-40 z-10 w-32 cursor-grab touch-none overflow-hidden rounded-2xl shadow-2xl ring-2 ring-white/20 select-none active:cursor-grabbing sm:w-48 [&_video]:pointer-events-none">
       <VideoTile participant={participant} name="" mirror className="aspect-[3/4] sm:aspect-video" compact />
     </motion.div>
   );

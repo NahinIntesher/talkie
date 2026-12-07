@@ -203,7 +203,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
     </div>
   );
   const self = conversation.peerId != null && conversation.peerId === me;
-  const title = conversationTitle(state, conversation, s.selfChat);
+  const title = conversationTitle(state, conversation, s.you);
   const peer = conversation.peerId ? state.profiles[conversation.peerId] : undefined;
   const typers = Object.keys(state.typing[conversationId] ?? {}).filter((id) => id !== me);
   const myRole = members?.find((m) => m.userId === me)?.role ?? conversation.role;
@@ -579,7 +579,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
               setForwarding(null);
               void runOnMessages(forwarding, (message) => engine.forwardMessage(item.id, message))
                 .then((ok) => { if (ok) toast(locale === 'bn' ? 'বার্তা ফরওয়ার্ড হয়েছে' : forwarding.length === 1 ? 'Message forwarded' : 'Messages forwarded', 'success'); });
-            }}>{conversationTitle(state, item, s.selfChat)}</Button>
+            }}>{conversationTitle(state, item, s.you)}</Button>
           ))}
         </div>
       </Dialog>

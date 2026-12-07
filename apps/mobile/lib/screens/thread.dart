@@ -83,7 +83,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final t = prefs.t;
     final c = chat.conversations[widget.conversationId];
     final self = c != null && chat.isSelfChat(c);
-    final title = c == null ? '' : chat.titleOf(c, fallback: t('চ্যাট', 'Chat'), selfTitle: t('নিজেকে মেসেজ', 'Message yourself'));
+    final title = c == null ? '' : chat.titleOf(c, fallback: t('চ্যাট', 'Chat'), you: t('আপনি', 'You'));
     final thread = chat.threads[widget.conversationId];
     final items = thread?.items ?? [];
     final selected = items.where((m) => selectedIds.contains(m.id) && _selectable(m)).toList();

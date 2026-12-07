@@ -50,7 +50,7 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
   const myRole = members.find((m) => m.userId === me)?.role ?? conversation.role;
   const isAdmin = myRole === 'admin' || myRole === 'owner';
   const canEditInfo = !!group && (group.editInfoPolicy === 'all' || isAdmin);
-  const title = conversationTitle(state, conversation, s.selfChat);
+  const title = conversationTitle(state, conversation, s.you);
   const photoUrl = group?.avatarUrl ?? profile?.avatarUrl ?? null;
 
   const patchGroup = async (body: object) => {

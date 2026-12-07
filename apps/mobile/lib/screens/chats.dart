@@ -323,7 +323,7 @@ class _ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
     if (!widget.archived && query.isNotEmpty) list = [...list, ...chat.ordered(archived: true)];
     if (filter == 'unread') list = list.where((c) => c.unreadCount > 0 || c.markedUnread).toList();
     if (filter == 'groups') list = list.where((c) => c.isGroup).toList();
-    if (query.isNotEmpty) list = list.where((c) => chat.titleOf(c, selfTitle: t('নিজেকে মেসেজ', 'Message yourself')).toLowerCase().contains(query) || (chat.profiles[c.peerId]?.username.contains(query) ?? false)).toList();
+    if (query.isNotEmpty) list = list.where((c) => chat.titleOf(c, you: t('আপনি', 'You')).toLowerCase().contains(query) || (chat.profiles[c.peerId]?.username.contains(query) ?? false)).toList();
     final archivedCount = widget.archived ? 0 : chat.ordered(archived: true).length;
     // Chats that disappeared (deleted, left) leave the selection.
     selected.removeWhere((id) => !chat.conversations.containsKey(id));
@@ -475,6 +475,7 @@ class _ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
                 return _ChatRow(
                   conversation: c,
                   selected: selected.contains(c.id),
+                  selecting: selecting,
                   onTap: () => selecting ? toggle(c.id) : openThread(context, c.id),
                   onLongPress: () => toggle(c.id),
                 );
@@ -489,9 +490,10 @@ class _ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
 }
 
 class _ChatRow extends StatelessWidget {
-  const _ChatRow({required this.conversation, required this.selected, required this.onTap, required this.onLongPress});
+  const _ChatRow({required this.conversation, required this.selected, required this.selecting, required this.onTap, required this.onLongPress});
   final Conversation conversation;
   final bool selected;
+  final bool selecting;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
@@ -502,7 +504,7 @@ class _ChatRow extends StatelessWidget {
     final p = context.palette;
     final c = conversation;
     final self = chat.isSelfChat(c);
-    final title = chat.titleOf(c, fallback: prefs.t('চ্যাট', 'Chat'), selfTitle: prefs.t('নিজেকে মেসেজ', 'Message yourself'));
+    final title = chat.titleOf(c, fallback: prefs.t('চ্যাট', 'Chat'), you: prefs.t('আপনি', 'You'));
     final last = c.last;
     final typing = chat.typingIn(c.id).where((u) => u != chat.me).toList();
     final unread = c.unreadCount > 0 || c.markedUnread;
@@ -529,7 +531,11 @@ class _ChatRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(children: [
           Stack(clipBehavior: Clip.none, children: [
-            StatusRing(userId: c.isGroup || self ? null : c.peerId, child: Avatar(name: title, url: chat.avatarOf(c), size: 54, group: c.isGroup && chat.avatarOf(c) == null)),
+            StatusRing(
+              userId: selecting || c.isGroup || self ? null : c.peerId,
+              onTap: selecting || chat.avatarOf(c) == null ? null : () => showProfilePhoto(context, name: title, url: chat.avatarOf(c)!),
+              child: Avatar(name: title, url: chat.avatarOf(c), size: 54, group: c.isGroup && chat.avatarOf(c) == null),
+            ),
             if (online && !selected)
               Positioned(
                 right: 1,
@@ -658,15 +664,18 @@ class _HomeMenu extends StatelessWidget {
 /// Like Messenger and WhatsApp: a coloured ring around someone who posted a status you haven't seen,
 /// grey once you've seen it all. Tapping the photo opens their status.
 class StatusRing extends StatelessWidget {
-  const StatusRing({super.key, required this.userId, required this.child});
+  const StatusRing({super.key, required this.userId, required this.child, this.onTap});
   final String? userId;
   final Widget child;
+
+  /// What a tap does when there is no status to open, such as showing the photo full size.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final id = userId;
     final group = context.select<Statuses, StatusGroup?>((s) => id == null || s.muted.contains(id) ? null : s.groups.where((g) => g.ownerId == id).firstOrNull);
-    if (group == null) return child;
+    if (group == null) return onTap == null ? child : GestureDetector(onTap: onTap, child: child);
     final fresh = !group.allViewed;
     final p = context.palette;
     return GestureDetector(

@@ -289,8 +289,12 @@ class Chat extends ChangeNotifier {
 
   bool isSelfChat(Conversation c) => !c.isGroup && c.peerId != null && c.peerId == me;
 
-  String titleOf(Conversation c, {String fallback = '…', String selfTitle = 'Message yourself'}) {
-    if (isSelfChat(c)) return selfTitle;
+  /// A chat's name. Your chat with yourself shows your own name with "(You)", as WhatsApp does.
+  String titleOf(Conversation c, {String fallback = '…', String you = 'You'}) {
+    if (isSelfChat(c)) {
+      final own = (profiles[me]?.name ?? session.user?['displayName'] as String? ?? '').trim();
+      return own.isEmpty || own == '…' ? you : '$own ($you)';
+    }
     return c.isGroup ? (c.group?['name'] as String? ?? fallback) : (profiles[c.peerId]?.name ?? fallback);
   }
 

@@ -1,18 +1,20 @@
 {
-  "version": 4045,
-  "minimumSupportedBuild": 4045,
-  "sizeBytes": 49019397,
-  "sha256": "e0f434996e62aa4ff161f8b93813f08f5ba097c9ffc4a817c90b0f61a5f43edb",
+  "version": 4046,
+  "minimumSupportedBuild": 4046,
+  "sizeBytes": 49019521,
+  "sha256": "4d878be752e92d4dab6bb0a1447efa1d5106f9a4a57ee67820c0fafd8ec80827",
   "notes": {
-    "en": [
-      "Calls show your chat wallpaper and you hear ringing while the other phone rings",
-      "Photos and videos without a frame, time on the picture; video preview, played time and orange progress",
-      "Open as bubble takes you to the bubble setting when it is off; tap a profile photo to see it full size"
-    ],
     "bn": [
-      "কলে চ্যাটের ওয়ালপেপার দেখায়, অন্য ফোনে রিং হওয়ার সময় রিং শোনা যায়",
-      "ছবি ও ভিডিও ফ্রেম ছাড়া, সময় ছবির ওপরে; ভিডিওর প্রিভিউ, কতটুকু চলেছে আর কমলা প্রগ্রেস",
-      "বাবল বন্ধ থাকলে \"বাবলে খুলুন\" সেটিংসে নিয়ে যায়; প্রোফাইল ছবি ট্যাপ করে বড় করে দেখা যায়"
+      "কল আর Meet এ নিজের ক্যামেরা এখন সহজে সরানো যায়, ছাড়লে কাছের পাশে বসে যায়",
+      "App update এর স্ক্রিন নতুন করে সাজানো, Android আইকনসহ",
+      "নিজের chat এখন \"নাম (আপনি)\" হিসেবে দেখায়",
+      "Chat list এ ছবিতে tap করলে পুরো সাইজে দেখা যায়"
+    ],
+    "en": [
+      "Your own camera now drags smoothly in calls and Meet and settles at the nearest side",
+      "A cleaner app update screen with the Android icon",
+      "Your own chat shows as \"Name (You)\"",
+      "Tap a photo in the chat list to see it full size"
     ]
   }
 }

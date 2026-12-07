@@ -81,9 +81,13 @@ export function orderedConversations(state: ChatState) {
 }
 
 /** Display name for a conversation from the viewer's point of view. */
-export function conversationTitle(state: ChatState, conversation: ConversationSummary, selfLabel = 'Message yourself'): string {
+/** Your chat with yourself shows your own name with "(You)", as WhatsApp does. */
+export function conversationTitle(state: ChatState, conversation: ConversationSummary, you = 'You'): string {
   if (conversation.group) return conversation.group.name;
-  if (conversation.peerId && conversation.peerId === state.me?.userId) return selfLabel;
+  if (conversation.peerId && conversation.peerId === state.me?.userId) {
+    const own = state.profiles[conversation.peerId]?.displayName?.trim();
+    return own ? `${own} (${you})` : you;
+  }
   const peer = conversation.peerId ? state.profiles[conversation.peerId] : undefined;
   return peer?.nickname || peer?.displayName || (peer?.username ? `@${peer.username}` : '…');
 }

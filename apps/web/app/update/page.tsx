@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
-import { ArrowLeft, ArrowUpRight, Download, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowLeft, Check, Download, ShieldCheck } from 'lucide-react';
 import { Logo } from '@/components/ui/primitives';
 import release from '@/public/android-release.json';
 
@@ -9,26 +9,28 @@ export const metadata: Metadata = { title: 'Android update', description: 'Downl
 
 const copy = {
   en: {
-    home: 'Talkie home', title: 'Update Talkie', latest: 'Talkie for Android',
-    lead: 'Download the latest Talkie app for your Android phone.',
-    current: 'Your app is up to date.', installedNewer: 'Your installed build is newer than the public download.',
-    installed: 'Installed build', available: 'Latest build', download: 'Download APK',
-    verified: 'Signed Talkie APK', instructions: 'After downloading',
-    install: 'Open Talkie.apk from your Downloads and follow the Android installer.',
-    keep: 'Install over your current Talkie app to keep your sign-in and chat data.',
-    compatibility: 'For Android devices that support ARM64 (arm64-v8a).', changes: 'What’s new',
+    home: 'Talkie home', back: 'Home', update: 'Update Talkie', app: 'Talkie for Android', upToDate: 'You’re up to date',
+    newer: 'Newer than the public build', installed: 'Installed', latest: 'Latest', download: 'Download APK',
+    again: 'Download again', signed: 'Signed APK', changes: 'What’s new',
   },
   bn: {
-    home: 'Talkie হোম', title: 'Talkie আপডেট করুন', latest: 'Android-এর জন্য Talkie',
-    lead: 'আপনার Android ফোনের জন্য Talkie-এর সর্বশেষ সংস্করণ ডাউনলোড করুন।',
-    current: 'সর্বশেষ বিল্ডটি আপনার ফোনে আছে।', installedNewer: 'আপনার ফোনে ডাউনলোডের জন্য প্রকাশিত বিল্ডের চেয়ে নতুন বিল্ড আছে।',
-    installed: 'ইনস্টল করা বিল্ড', available: 'সর্বশেষ বিল্ড', download: 'APK ডাউনলোড করুন',
-    verified: 'সাইন করা Talkie APK', instructions: 'ডাউনলোডের পরে',
-    install: 'Downloads থেকে Talkie.apk খুলে Android-এর ইনস্টল করার ধাপগুলো অনুসরণ করুন।',
-    keep: 'লগইন ও চ্যাটের ডেটা রাখতে বর্তমান Talkie অ্যাপের ওপরেই আপডেট ইনস্টল করুন।',
-    compatibility: 'ARM64 (arm64-v8a) সমর্থিত Android ডিভাইসের জন্য।', changes: 'এই বিল্ডে যা নতুন',
+    home: 'Talkie হোম', back: 'হোম', update: 'Talkie আপডেট করুন', app: 'Android-এর জন্য Talkie', upToDate: 'সর্বশেষ সংস্করণ আছে',
+    newer: 'প্রকাশিত বিল্ডের চেয়ে নতুন', installed: 'ইনস্টল করা', latest: 'সর্বশেষ', download: 'APK ডাউনলোড করুন',
+    again: 'আবার ডাউনলোড করুন', signed: 'সাইন করা APK', changes: 'এই বিল্ডে যা নতুন',
   },
 };
+
+/** The Android robot's head, in Android green. */
+function AndroidMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden className={className}>
+      <path
+        fill="currentColor"
+        d="M17.6 9.48l1.84-3.18a.38.38 0 0 0-.66-.38l-1.87 3.23A11.4 11.4 0 0 0 12 8.1c-1.75 0-3.4.38-4.91 1.05L5.22 5.92a.38.38 0 1 0-.66.38L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"
+      />
+    </svg>
+  );
+}
 
 export default async function UpdatePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { from, lang } = await searchParams;
@@ -39,61 +41,80 @@ export default async function UpdatePage({ searchParams }: { searchParams: Promi
   const latest = release.version;
   const notes = (release as { notes?: Partial<Record<'bn' | 'en', string[]>> }).notes?.[locale];
   const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 1, useGrouping: false });
-  const downloadSize = `${format.format(release.sizeBytes / 1024 / 1024)} MiB`;
-  const newerInstalled = installed != null && installed > latest;
+  const size = `${format.format(release.sizeBytes / 1024 / 1024)} MB`;
+  const behind = installed != null && installed < latest;
+  const current = installed != null && installed === latest;
+  const newer = installed != null && installed > latest;
 
   return (
-    <main lang={locale} className="min-h-dvh bg-bg px-4 py-5 text-text sm:px-8 sm:py-8">
-      <div className="mx-auto max-w-4xl">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <Link href="/" aria-label={t.home}><Logo /></Link>
-          <Link href="/" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-surface px-4 text-sm font-bold text-muted hover:text-text">
-            <ArrowLeft className="size-4" aria-hidden />{t.home}
-          </Link>
-        </header>
+    <div lang={locale} className="ambient relative flex min-h-dvh flex-col text-text">
+      <div className="grid-fade pointer-events-none absolute inset-0 opacity-50" aria-hidden />
+      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+        <Link href="/" aria-label={t.home}><Logo /></Link>
+        <Link href="/" className="inline-flex h-10 items-center gap-2 rounded-full border border-border bg-surface px-4 text-sm font-bold text-muted transition-colors hover:text-text">
+          <ArrowLeft className="size-4" aria-hidden />{t.back}
+        </Link>
+      </header>
 
-        <section className="relative mt-8 overflow-hidden rounded-[2rem] border border-[#2f3446] bg-[#151824] p-5 text-white shadow-float sm:mt-12 sm:p-9 lg:p-12">
-          <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,#55401e,transparent_56%)]" />
-          <div className="relative grid items-center gap-7 lg:grid-cols-[1fr_18rem] lg:gap-10">
-            <div className="min-w-0">
-              <div className="mb-6 grid size-14 place-items-center rounded-2xl bg-[#fbbf24] text-[#2a1700] sm:size-16">
-                <Smartphone className="size-7" aria-hidden />
+      <main className="relative z-10 flex flex-1 items-start justify-center px-4 pt-6 pb-16 sm:items-center sm:pt-0">
+        <div className="w-full max-w-[28rem]">
+          <div className="glass overflow-hidden rounded-[2rem] border border-border p-6 shadow-float sm:p-9">
+            <div className="flex items-center gap-4">
+              <span className="grid size-16 shrink-0 place-items-center rounded-[1.25rem] bg-[#3ddc84]/15 text-[#1f9d58] ring-1 ring-[#3ddc84]/30 dark:text-[#3ddc84]">
+                <AndroidMark className="size-9" />
+              </span>
+              <div className="min-w-0">
+                <h1 className="text-2xl font-extrabold tracking-tight">{behind ? t.update : t.app}</h1>
+                {(current || newer) && (
+                  <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-success">
+                    <Check className="size-4" aria-hidden />{current ? t.upToDate : t.newer}
+                  </p>
+                )}
               </div>
-              <h1 className="text-[clamp(2rem,6vw,3.7rem)] leading-[1.15] font-extrabold tracking-tight">{installed != null && installed < latest ? t.title : t.latest}</h1>
-              <p className="mt-3 max-w-lg text-base leading-relaxed text-[#c9cdd9] sm:text-lg">{newerInstalled ? t.installedNewer : installed === latest ? t.current : t.lead}</p>
             </div>
 
-            <div className="rounded-3xl border border-white/12 bg-[#242736] p-4 sm:p-5">
-              <dl className="space-y-3">
-                {installed != null && <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><dt className="text-[#c9cdd9]">{t.installed}</dt><dd className="font-bold tabular-nums">{format.format(installed)}</dd></div>}
-                <div className="flex flex-wrap items-center justify-between gap-2"><dt className="text-sm font-bold">{t.available}</dt><dd className="text-2xl font-extrabold text-[#fcd34d] tabular-nums">{format.format(latest)}</dd></div>
-              </dl>
-              {!newerInstalled && <a
+            <div className="mt-6 grid grid-cols-2 gap-2.5">
+              {installed != null && (
+                <div className="rounded-2xl bg-surface-2 px-4 py-3">
+                  <p className="text-xs font-semibold text-muted">{t.installed}</p>
+                  <p className="mt-0.5 text-xl font-extrabold tabular-nums">{format.format(installed)}</p>
+                </div>
+              )}
+              <div className={installed != null ? 'rounded-2xl bg-brand-soft px-4 py-3' : 'col-span-2 rounded-2xl bg-brand-soft px-4 py-3'}>
+                <p className="text-xs font-semibold text-muted">{t.latest}</p>
+                <p className="mt-0.5 text-xl font-extrabold text-brand tabular-nums">{format.format(latest)}</p>
+              </div>
+            </div>
+
+            {!newer && (
+              <a
                 href={`/Talkie.apk?v=${latest}`}
                 download="Talkie.apk"
-                className="mt-5 flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-[#fbbf24] px-3 py-3 text-center text-base font-extrabold text-[#2a1700] transition-colors hover:bg-[#fcd34d] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#fcd34d]"
+                className="bg-brand-gradient mt-6 flex h-13 w-full items-center justify-center gap-2.5 rounded-2xl px-7 text-base font-bold text-on-brand shadow-[0_10px_30px_-10px_var(--brand)] transition hover:brightness-110 hover:shadow-[0_14px_34px_-10px_var(--brand)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--ring)] active:brightness-95"
               >
-                <Download className="size-5 shrink-0" aria-hidden />{t.download}
-              </a>}
-              <p className="mt-4 flex flex-wrap items-center justify-center gap-1.5 text-xs text-[#c9cdd9]"><ShieldCheck className="size-4" aria-hidden />{t.verified} <span aria-hidden>·</span> {downloadSize}</p>
-              <p className="mt-2 text-center text-xs text-[#c9cdd9]">{t.compatibility}</p>
-            </div>
-          </div>
-        </section>
+                <Download className="size-5 shrink-0" aria-hidden />{current ? t.again : t.download}
+              </a>
+            )}
+            <p className="mt-3 flex items-center justify-center gap-1.5 text-xs font-medium text-muted">
+              <ShieldCheck className="size-3.5" aria-hidden />{t.signed}<span aria-hidden>·</span>{size}<span aria-hidden>·</span>ARM64
+            </p>
 
-        {!!notes?.length && <section className="mt-5 rounded-3xl border border-border bg-surface p-5 sm:p-6">
-          <h2 className="text-lg font-bold">{t.changes}</h2>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">{notes.map((note) => <li key={note}>{note}</li>)}</ul>
-        </section>}
-
-        {!newerInstalled && <section className="mt-5 flex gap-3 rounded-3xl border border-border bg-surface p-5 sm:gap-4 sm:p-6">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand"><ArrowUpRight className="size-5" aria-hidden /></span>
-          <div className="min-w-0">
-            <h2 className="text-lg font-bold">{t.instructions}</h2>
-            <p className="mt-1 text-sm leading-relaxed text-muted sm:text-base">{t.install} {t.keep}</p>
+            {!!notes?.length && (
+              <section className="mt-7 border-t border-border pt-5">
+                <h2 className="text-sm font-bold">{t.changes}</h2>
+                <ul className="mt-3 space-y-2.5">
+                  {notes.map((note) => (
+                    <li key={note} className="flex gap-2.5 text-sm leading-relaxed text-muted">
+                      <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-brand-soft text-brand"><Check className="size-3" aria-hidden /></span>
+                      <span>{note}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
           </div>
-        </section>}
-      </div>
-    </main>
+        </div>
+      </main>
+    </div>
   );
 }
