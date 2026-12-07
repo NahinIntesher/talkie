@@ -235,15 +235,27 @@ class _ConversationInfoScreenState extends State<ConversationInfoScreen> {
       body: ListView(padding: EdgeInsets.only(top: 8, bottom: 32 + MediaQuery.paddingOf(context).bottom), children: [
         const SizedBox(height: 16),
         Center(
-          child: GestureDetector(
-            onTap: canEdit && !uploading ? _changeGroupPhoto : null,
-            child: Stack(alignment: Alignment.center, children: [
-              Avatar(name: title, url: chat.avatarOf(c), size: 108, group: group != null && chat.avatarOf(c) == null),
-              if (uploading) const CircularProgressIndicator(),
-              if (canEdit && !uploading)
-                Positioned(right: 0, bottom: 0, child: CircleAvatar(radius: 17, backgroundColor: p.brand, child: const Icon(LucideIcons.camera, size: 17, color: Palette.onBrand))),
-            ]),
-          ),
+          // Tap the photo to see it full size; the camera badge changes a group's photo.
+          child: Stack(alignment: Alignment.center, children: [
+            GestureDetector(
+              onTap: chat.avatarOf(c) != null
+                  ? () => showProfilePhoto(context, name: title, url: chat.avatarOf(c)!)
+                  : canEdit && !uploading
+                      ? _changeGroupPhoto
+                      : null,
+              child: Avatar(name: title, url: chat.avatarOf(c), size: 108, group: group != null && chat.avatarOf(c) == null),
+            ),
+            if (uploading) const CircularProgressIndicator(),
+            if (canEdit && !uploading)
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: GestureDetector(
+                  onTap: _changeGroupPhoto,
+                  child: CircleAvatar(radius: 17, backgroundColor: p.brand, child: const Icon(LucideIcons.camera, size: 17, color: Palette.onBrand)),
+                ),
+              ),
+          ]),
         ),
         const SizedBox(height: 14),
         Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),

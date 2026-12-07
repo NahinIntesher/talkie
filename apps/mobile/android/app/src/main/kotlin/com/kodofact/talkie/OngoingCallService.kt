@@ -292,8 +292,24 @@ class OngoingCallService : Service() {
         stopSound()
         sound = next
         if (next == "outgoing") {
-            runCatching { ringback = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 65) }
-            ringbackLoop.run()
+            // The caller hears a ringback (like a SIM or WhatsApp call) through the call's own route: earpiece,
+            // speaker or headset. A looping file keeps playing when the call switches the audio mode, unlike ToneGenerator.
+            runCatching {
+                player = MediaPlayer().apply {
+                    setAudioAttributes(AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    resources.openRawResourceFd(R.raw.ringback).use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+                    isLooping = true
+                    prepare()
+                    start()
+                }
+            }.onFailure {
+                player?.release()
+                player = null
+                runCatching { ringback = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80) }
+                ringbackLoop.run()
+            }
             return
         }
         val audio = getSystemService(AudioManager::class.java)

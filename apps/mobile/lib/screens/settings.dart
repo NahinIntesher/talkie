@@ -25,7 +25,10 @@ import 'bubble_settings.dart';
 import 'app_update.dart';
 
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.highlightBubbles = false});
+
+  /// Opened from "Open as bubble" while bubbles are off: the bubble row is shown and marked.
+  final bool highlightBubbles;
 
   @override
   Widget build(BuildContext context) {
@@ -115,7 +118,7 @@ class SettingsScreen extends StatelessWidget {
               showMessage(context, on ? t('পুরো স্ক্রিনে কল চালু আছে', 'Full-screen calls are on') : t('অনুমতি দেওয়া হয়নি', 'Permission not given'), error: !on);
             }
           }),
-          const BubbleSettingsRow(),
+          BubbleSettingsRow(highlight: highlightBubbles),
           const AppUpdateSettingsRow(),
         ]),
         _Section(children: [

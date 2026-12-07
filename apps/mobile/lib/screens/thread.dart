@@ -415,7 +415,14 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   showMessage(context, t('চ্যাট বাবলের জন্য Android 11 বা পরের ভার্সন লাগবে।', 'Chat bubbles need Android 11 or later.'));
                   return;
                 }
-                if (!await enableBubbles(context, device) || !mounted) return;
+                // Bubbles off in Talkie: go to Settings, where the bubble switch is marked; open the bubble on return if it was turned on.
+                if (!status.enabled) {
+                  await navigator.push(MaterialPageRoute(builder: (_) => const SettingsScreen(highlightBubbles: true)));
+                  final after = await bubbleStatus(device);
+                  if (!mounted || !after.enabled || !after.allowed || !after.notifications) return;
+                } else if (!status.allowed || !status.notifications) {
+                  if (!await enableBubbles(context, device) || !mounted) return;
+                }
                 final shown = await push.openBubble(conversation: c.id, device: device, user: chat.me,
                   title: chat.titleOf(c, fallback: t('চ্যাট', 'Chat')), locale: context.read<Prefs>().locale, avatarUrl: chat.avatarOf(c));
                 if (mounted && !shown) {

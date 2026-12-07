@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -245,6 +246,13 @@ class _ComposerState extends State<Composer> {
       } catch (_) {
       } finally {
         c.dispose();
+      }
+      // A small still of the first frame goes with the message, so the other side sees the video before it loads.
+      final still = await Media.videoFrame(picked.path, size: 120, quality: 60);
+      if (still != null) {
+        extra['thumb'] = 'data:image/jpeg;base64,${base64Encode(still.bytes)}';
+        extra['width'] = still.width;
+        extra['height'] = still.height;
       }
       await sendFile(bytes, kind: 'video', name: name, mime: mime, extra: extra);
     } else {

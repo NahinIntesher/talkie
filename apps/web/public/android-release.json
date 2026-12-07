@@ -1,18 +1,18 @@
 {
-  "version": 4044,
-  "minimumSupportedBuild": 4044,
-  "sizeBytes": 48761317,
-  "sha256": "77085584ccc72040f36439028629a473d4c96f45ae8192b3873555d9d1c2d1e3",
+  "version": 4045,
+  "minimumSupportedBuild": 4045,
+  "sizeBytes": 49019397,
+  "sha256": "e0f434996e62aa4ff161f8b93813f08f5ba097c9ffc4a817c90b0f61a5f43edb",
   "notes": {
-    "bn": [
-      "ছবি ও ভিডিও Android নেভিগেশন বারের ওপরে থাকে",
-      "মেসেজ সিলেক্ট করলেও কম্পোজার ও মেসেজের জায়গা বদলায় না",
-      "Meet-এর বাটনের কোণ মিলেছে এবং সাইন-ইন ইমেইলে কোড কপি যোগ হয়েছে"
-    ],
     "en": [
-      "Photos and video stay clear of Android navigation buttons",
-      "Chat composer and messages hold position during selection",
-      "Matching Meet action buttons and a clearer sign-in email with code copy"
+      "Calls show your chat wallpaper and you hear ringing while the other phone rings",
+      "Photos and videos without a frame, time on the picture; video preview, played time and orange progress",
+      "Open as bubble takes you to the bubble setting when it is off; tap a profile photo to see it full size"
+    ],
+    "bn": [
+      "কলে চ্যাটের ওয়ালপেপার দেখায়, অন্য ফোনে রিং হওয়ার সময় রিং শোনা যায়",
+      "ছবি ও ভিডিও ফ্রেম ছাড়া, সময় ছবির ওপরে; ভিডিওর প্রিভিউ, কতটুকু চলেছে আর কমলা প্রগ্রেস",
+      "বাবল বন্ধ থাকলে \"বাবলে খুলুন\" সেটিংসে নিয়ে যায়; প্রোফাইল ছবি ট্যাপ করে বড় করে দেখা যায়"
     ]
   }
 }

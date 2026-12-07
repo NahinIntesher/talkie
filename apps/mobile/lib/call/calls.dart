@@ -283,6 +283,7 @@ class Calls extends ChangeNotifier {
       speakerOn = video;
       outputId = null;
       phase = call['state'] == 'active' ? CallPhase.connecting : CallPhase.outgoing;
+      dialedAt = DateTime.now();
       endReason = null;
       startedAt = null;
       _changed();
@@ -482,6 +483,17 @@ class Calls extends ChangeNotifier {
       camOn = false;
     }
     _changed();
+  }
+
+  /// When this phone placed the current outgoing call (its own clock, so the ringback never depends on the server's).
+  DateTime? dialedAt;
+
+  /// When the caller's ringback stops: the server's deadline, or this phone's own if that one looks wrong.
+  int get ringbackUntil {
+    final local = (dialedAt ?? DateTime.now()).add(callRingWindow).millisecondsSinceEpoch;
+    final server = info == null ? 0 : callRingDeadline(info!);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return server > now && server <= local + 5000 ? server : local;
   }
 
   /// The output picked in the audio sheet (null: the phone's own speaker or earpiece, per [speakerOn]).

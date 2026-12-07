@@ -109,7 +109,11 @@ export const MessageBubble = memo(function MessageBubble({
   const poll = message.body?.poll as PollBody | undefined;
   const uploading = state.uploads[message.id] ?? null;
   const emojiOnly = !deleted && !!text && !attachments && onlyEmoji(text);
-  const photo = !deleted && message.kind === 'image' && !!attachments?.length;
+  // Photos and videos: with no caption the time sits on the picture, and with nothing else around them
+  // (no reply, no forward, no sender name) they stand in the chat without a bubble, as in WhatsApp.
+  const media = !deleted && (message.kind === 'image' || message.kind === 'video') && !!attachments?.length;
+  const photo = media && !text;
+  const bare = photo && !message.replyToId && !message.forwardedCount && !poll && !(isGroup && !mine && firstOfRun);
   const gold = mine;
   const age = Date.now() - new Date(message.createdAt).getTime();
   const local = message.id.startsWith('local:');
@@ -132,7 +136,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   const time = (
     <span className={clsx('flex flex-wrap items-center justify-end gap-1 text-[0.68rem] select-none', photo
-      ? 'pointer-events-none absolute right-1.5 bottom-1.5 z-10 max-w-[calc(100%_-_12px)] rounded-lg bg-black/75 px-1.5 py-0.5 text-white'
+      ? 'pointer-events-none absolute right-2.5 bottom-1.5 z-10 max-w-[calc(100%_-_20px)] font-semibold text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.6)]'
       : 'ml-auto mt-1 w-fit', !photo && (gold ? 'text-[var(--bubble-out-meta)]' : 'text-muted'), emojiOnly && 'rounded-full bg-surface/90 px-2 py-0.5 text-subtle')}>
       {message.starred && <Star className="size-3 fill-current" aria-label={s.star} />}
       {message.expiresAt && <Clock className="size-3" aria-hidden />}
@@ -158,11 +162,11 @@ export const MessageBubble = memo(function MessageBubble({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           className={clsx(
             'relative min-w-[5rem] max-w-full text-[0.95rem] leading-relaxed chat-bubble-surface',
-            photo ? 'p-1' : 'px-3 pt-1.5 pb-1',
+            bare ? 'overflow-hidden !bg-transparent p-0 !shadow-none' : media ? 'p-1' : 'px-3 pt-1.5 pb-1',
             emojiOnly && '!bg-transparent px-1 !shadow-none',
             gold ? 'chat-bubble-out text-[var(--bubble-out-text)]' : 'chat-bubble-in text-text',
-            !emojiOnly && firstOfRun && 'chat-bubble-first',
-            mine ? (lastOfRun ? 'rounded-2xl rounded-tr-md' : 'rounded-2xl rounded-r-md') : lastOfRun ? 'rounded-2xl rounded-tl-md' : 'rounded-2xl rounded-l-md',
+            !emojiOnly && !bare && firstOfRun && 'chat-bubble-first',
+            'rounded-[1.125rem]',
             highlighted && 'ring-2 ring-[var(--ring)]',
             message.local === 'failed' && 'ring-2 ring-danger/60',
           )}
@@ -190,9 +194,12 @@ export const MessageBubble = memo(function MessageBubble({
             </p>
           ) : message.body ? (
             <>
-              {photo && attachments ? <div className="relative">
-                {attachments.length > 1 ? <PhotoAlbum attachments={attachments} uploading={uploading} /> : <ImageAttachment attachment={attachments[0]!} uploading={uploading} />}
-                {time}
+              {media && attachments ? <div className={clsx('relative overflow-hidden', bare ? 'rounded-[1.125rem]' : 'rounded-[0.875rem]')}>
+                {message.kind === 'video'
+                  ? <VideoAttachment attachment={attachments[0]!} uploading={uploading} />
+                  : attachments.length > 1 ? <PhotoAlbum attachments={attachments} uploading={uploading} /> : <ImageAttachment attachment={attachments[0]!} uploading={uploading} />}
+                {photo && <span className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-b from-transparent to-black/45" aria-hidden />}
+                {photo && time}
               </div> : attachments?.map((attachment) =>
                 message.kind === 'video' ? (
                   <VideoAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} />
@@ -203,7 +210,7 @@ export const MessageBubble = memo(function MessageBubble({
                 ),
               )}
               {poll && <PollView poll={poll} conversationId={conversationId} messageId={message.id} votes={message.pollVotes ?? []} mine={mine} />}
-              {text && <p className={clsx('break-words whitespace-pre-wrap', photo && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text)}</p>}
+              {text && <p className={clsx('break-words whitespace-pre-wrap', media && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text)}</p>}
             </>
           ) : (
             <p className="flex items-center gap-1.5 text-[0.9rem] leading-snug">
@@ -211,7 +218,7 @@ export const MessageBubble = memo(function MessageBubble({
               {message.unreadable === 'not_for_this_device' ? s.notForDevice : s.decryptFailed}
             </p>
           )}
-          {!photo && time}
+          {!photo && <span className={clsx(media && 'block px-1.5')}>{time}</span>}
         </motion.div>
 
         {message.local === 'failed' && (

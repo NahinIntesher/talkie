@@ -14,6 +14,7 @@ import '../core/config.dart';
 import '../core/prefs.dart';
 import '../meet/meet_screen.dart';
 import '../meet/meeting.dart';
+import '../ui/chat_theme.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
@@ -262,7 +263,7 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
             'origin': Config.origin,
             // The caller hears a ringback tone until someone answers (also with the app in the background).
             if (active && calls.phase == CallPhase.outgoing) 'tone': 'outgoing',
-            if (active && calls.phase == CallPhase.outgoing) 'ringUntil': callRingDeadline(call!),
+            if (active && calls.phase == CallPhase.outgoing) 'ringUntil': calls.ringbackUntil,
           }
         : ringing != null && !meeting
         ? <String, dynamic>{
@@ -482,15 +483,9 @@ class _IncomingScreen extends StatelessWidget {
     void minimise() => Navigator.maybePop(context);
     return Material(
       color: const Color(0xFF0B141A),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: const Alignment(0, -0.45),
-            radius: 1.15,
-            colors: [p.brand.withValues(alpha: 0.42), const Color(0xFF0B141A)],
-          ),
-        ),
-        child: SafeArea(child: Column(children: [
+      child: Stack(fit: StackFit.expand, children: [
+        CallBackdrop(conversationId: call['conversationId'] as String?),
+        SafeArea(child: Column(children: [
           Align(
             alignment: Alignment.topLeft,
             child: IconButton(
@@ -528,7 +523,7 @@ class _IncomingScreen extends StatelessWidget {
             ]),
           ),
         ])),
-      ),
+      ]),
     );
   }
 }
@@ -746,25 +741,8 @@ class _CallScreenState extends State<_CallScreen> {
               ),
             )
           else if (noVideo)
-            // Soft light in the brand's colour behind the photo, like a lit room.
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0, -0.35),
-                  radius: 0.95,
-                  colors: [p.brand.withValues(alpha: 0.30), const Color(0xFF0B141A).withValues(alpha: 0.0)],
-                ),
-              ),
-              child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: Alignment(0.6, 0.9),
-                    radius: 0.9,
-                    colors: [Color(0x336366F1), Color(0x00070D11)],
-                  ),
-                ),
-              ),
-            )
+            // The chat's own wallpaper behind the photo, as in WhatsApp.
+            CallBackdrop(conversationId: call['conversationId'] as String?)
           else if (remoteVideo.length == 1)
             VideoTrackRenderer(remoteVideo.first, fit: VideoViewFit.cover)
           else
@@ -950,5 +928,31 @@ class _PersonCard extends StatelessWidget {
         ]),
       ),
     );
+  }
+}
+
+/// The chat's wallpaper (its dark version) behind a call, dimmed at the top and bottom so names and buttons stay clear.
+class CallBackdrop extends StatelessWidget {
+  const CallBackdrop({super.key, required this.conversationId});
+  final String? conversationId;
+
+  @override
+  Widget build(BuildContext context) {
+    final chat = context.watch<Chat>();
+    final prefs = context.watch<Prefs>();
+    final colors = ChatThemePreset.resolve(prefs.chatTheme(chat.me, conversationId) ?? prefs.chatTheme(chat.me)).colors(Brightness.dark);
+    return Stack(fit: StackFit.expand, children: [
+      DecoratedBox(decoration: chatWallpaper(colors)),
+      const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xA6000000), Color(0x26000000), Color(0x26000000), Color(0xB3000000)],
+            stops: [0, 0.32, 0.62, 1],
+          ),
+        ),
+      ),
+    ]);
   }
 }

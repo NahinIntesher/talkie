@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
@@ -102,19 +103,31 @@ class _Visual extends StatefulWidget {
 
 class _VisualState extends State<_Visual> {
   File? file;
+  Uint8List? still;
   bool failed = false;
+
+  /// Videos larger than this wait for a tap instead of loading in the chat (only their small preview shows).
+  static const _autoVideoBytes = 40 * 1024 * 1024;
+
+  bool get _autoLoad {
+    if (widget.pending) return false;
+    if (!widget.video) return true;
+    final size = (widget.attachment['size'] as num?)?.toInt() ?? 0;
+    return size <= _autoVideoBytes;
+  }
 
   @override
   void initState() {
     super.initState();
-    if (!widget.pending && !widget.video) _load();
+    if (_autoLoad) _load();
   }
 
   @override
   void didUpdateWidget(_Visual old) {
     super.didUpdateWidget(old);
-    if (!widget.pending && !widget.video && (old.pending || old.attachment['mediaId'] != widget.attachment['mediaId'])) {
+    if (_autoLoad && (old.pending || old.attachment['mediaId'] != widget.attachment['mediaId'])) {
       file = null;
+      still = null;
       failed = false;
       _load();
     }
@@ -122,11 +135,16 @@ class _VisualState extends State<_Visual> {
 
   Future<void> _load() async {
     final attachment = widget.attachment;
+    bool same() => mounted && widget.attachment['mediaId'] == attachment['mediaId'];
     try {
       final f = await Media.open(attachment);
-      if (mounted && widget.attachment['mediaId'] == attachment['mediaId']) setState(() => file = f);
+      if (!same()) return;
+      if (!widget.video) return setState(() => file = f);
+      // A video shows its first frame, sharp, once the file is here (the small preview shows until then).
+      final frame = await Media.videoFrame(f.path);
+      if (same() && frame != null) setState(() => still = frame.bytes);
     } catch (_) {
-      if (mounted && widget.attachment['mediaId'] == attachment['mediaId']) setState(() => failed = true);
+      if (same() && !widget.video) setState(() => failed = true);
     }
   }
 
@@ -146,26 +164,47 @@ class _VisualState extends State<_Visual> {
           width: maxW,
           height: maxW / ratio,
           child: Stack(fit: StackFit.expand, children: [
-            if (thumb != null) Image.memory(thumb, fit: BoxFit.cover, filterQuality: FilterQuality.low, gaplessPlayback: true) else Container(color: Colors.black26),
+            if (thumb != null) Image.memory(thumb, fit: BoxFit.cover, filterQuality: FilterQuality.medium, gaplessPlayback: true) else Container(color: Colors.black26),
             if (file != null) Image.file(file!, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: widget.tile ? 480 : null),
+            if (still != null) Image.memory(still!, fit: BoxFit.cover, gaplessPlayback: true),
+            // A soft shade at the bottom keeps the time (and a video's length) readable on any picture.
+            if (!widget.tile)
+              const Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 56,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x00000000), Color(0x73000000)],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (widget.video)
               Center(
                 child: Container(
-                  width: 54,
-                  height: 54,
-                  decoration: const BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
-                  child: const Icon(LucideIcons.play, color: Colors.white, size: 26),
+                  width: 58,
+                  height: 58,
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.42), shape: BoxShape.circle),
+                  child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 38),
                 ),
               ),
             if (widget.video && a['durationMs'] != null)
               Positioned(
-                left: 8,
-                bottom: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(9)),
-                  child: Text(duration((a['durationMs'] as num).toInt()), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                ),
+                left: 10,
+                bottom: 7,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(LucideIcons.video, size: 14, color: Colors.white, shadows: _shade),
+                  const SizedBox(width: 5),
+                  Text(duration((a['durationMs'] as num).toInt()),
+                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: _shade)),
+                ]),
               ),
             if (!widget.video && file == null && !failed && !widget.pending && (!widget.tile || thumb == null)) const Center(child: SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))),
             if (failed) const Center(child: Icon(LucideIcons.imageOff, color: Colors.white70)),
@@ -227,14 +266,7 @@ class _MediaViewerState extends State<MediaViewer> {
             : file != null
                 ? InteractiveViewer(maxScale: 5, child: Image.file(file!))
                 : c != null
-                    ? GestureDetector(
-                        onTap: () => setState(() => c.value.isPlaying ? c.pause() : c.play()),
-                        child: Stack(alignment: Alignment.center, children: [
-                          AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
-                          if (!c.value.isPlaying) const Icon(LucideIcons.play, color: Colors.white, size: 56),
-                          Positioned(left: 0, right: 0, bottom: 0, child: VideoProgressIndicator(c, allowScrubbing: true, padding: const EdgeInsets.all(16))),
-                        ]),
-                      )
+                    ? _VideoPlayerView(controller: c)
                     : const CircularProgressIndicator(color: Colors.white),
       )),
     );
@@ -479,6 +511,95 @@ class PollView extends StatelessWidget {
             ),
           ),
       ]),
+    );
+  }
+}
+
+const _shade = [Shadow(color: Color(0x99000000), blurRadius: 4)];
+
+/// Full-screen video: tap to pause or play; underneath, the time played, a seek bar in Talkie's colour and the length.
+class _VideoPlayerView extends StatelessWidget {
+  const _VideoPlayerView({required this.controller});
+  final VideoPlayerController controller;
+
+  String _clock(Duration d) {
+    final s = d.inSeconds;
+    return s >= 3600
+        ? '${s ~/ 3600}:${(s % 3600 ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}'
+        : '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final c = controller;
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: c,
+      builder: (context, v, _) {
+        final total = v.duration.inMilliseconds;
+        final at = v.position.inMilliseconds.clamp(0, total == 0 ? 0 : total);
+        return Stack(fit: StackFit.expand, children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () async {
+              if (v.isPlaying) return c.pause();
+              if (v.isCompleted || (total > 0 && at >= total - 150)) await c.seekTo(Duration.zero);
+              await c.play();
+            },
+            child: Center(child: AspectRatio(aspectRatio: v.aspectRatio, child: VideoPlayer(c))),
+          ),
+          if (!v.isPlaying)
+            IgnorePointer(
+              child: Center(
+                child: Container(
+                  width: 68,
+                  height: 68,
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), shape: BoxShape.circle),
+                  child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 44),
+                ),
+              ),
+            ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0x99000000)]),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(6, 18, 16, 14),
+                child: Row(children: [
+                  IconButton(
+                    onPressed: () => v.isPlaying ? c.pause() : c.play(),
+                    icon: Icon(v.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 30),
+                  ),
+                  Text(_clock(v.position), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
+                  Expanded(
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 3,
+                        activeTrackColor: p.brand,
+                        inactiveTrackColor: Colors.white.withValues(alpha: 0.28),
+                        secondaryActiveTrackColor: Colors.white.withValues(alpha: 0.45),
+                        thumbColor: p.brand,
+                        overlayColor: p.brand.withValues(alpha: 0.18),
+                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                      ),
+                      child: Slider(
+                        value: total == 0 ? 0 : at / total,
+                        secondaryTrackValue: total == 0 || v.buffered.isEmpty ? null : (v.buffered.last.end.inMilliseconds / total).clamp(0.0, 1.0),
+                        onChanged: total == 0 ? null : (x) => c.seekTo(Duration(milliseconds: (x * total).round())),
+                      ),
+                    ),
+                  ),
+                  Text(_clock(v.duration), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
+                ]),
+              ),
+            ),
+          ),
+        ]);
+      },
     );
   }
 }

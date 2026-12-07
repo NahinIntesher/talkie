@@ -178,3 +178,43 @@ void showMessage(BuildContext context, String text, {bool error = false}) {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text), backgroundColor: error ? context.palette.danger : null));
 }
+
+/// A profile photo full screen, zoomable, as WhatsApp opens it from a profile.
+Future<void> showProfilePhoto(BuildContext context, {required String name, required String url}) =>
+    Navigator.of(context).push(PageRouteBuilder<void>(
+      opaque: false,
+      barrierColor: Colors.black,
+      pageBuilder: (_, _, _) => _ProfilePhoto(name: name, url: url),
+      transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
+    ));
+
+class _ProfilePhoto extends StatelessWidget {
+  const _ProfilePhoto({required this.name, required this.url});
+  final String name;
+  final String url;
+
+  @override
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: systemBars(Brightness.dark, darkScreen: true),
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(
+            backgroundColor: Colors.black,
+            foregroundColor: Colors.white,
+            title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+          ),
+          body: Center(
+            child: InteractiveViewer(
+              maxScale: 5,
+              child: CachedNetworkImage(
+                imageUrl: Config.asset(url),
+                fit: BoxFit.contain,
+                width: double.infinity,
+                placeholder: (_, _) => const SizedBox(width: 32, height: 32, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5)),
+                errorWidget: (_, _, _) => const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 48),
+              ),
+            ),
+          ),
+        ),
+      );
+}

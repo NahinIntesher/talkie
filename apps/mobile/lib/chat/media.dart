@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../core/api.dart';
@@ -137,6 +138,24 @@ class Media {
     return (width: width, height: height, thumb: 'data:image/png;base64,${base64Encode(png!.buffer.asUint8List())}');
   }
 
+  static const _tools = MethodChannel('talkie/media');
+  static final _frames = <String, Future<VideoFrame?>>{};
+
+  /// The first picture of a video file (JPEG), for its preview in the chat. Null where the phone can't read it.
+  static Future<VideoFrame?> videoFrame(String path, {int size = 640, int quality = 80}) {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return Future.value(null);
+    return _frames['$path@$size'] ??= () async {
+      try {
+        final r = await _tools.invokeMapMethod<String, Object?>('videoFrame', {'path': path, 'size': size, 'quality': quality});
+        final bytes = r?['bytes'];
+        if (bytes is! Uint8List) return null;
+        return (bytes: bytes, width: (r!['width'] as num).toInt(), height: (r['height'] as num).toInt());
+      } catch (_) {
+        return null;
+      }
+    }();
+  }
+
   static Uint8List? thumbBytes(String? dataUrl) {
     if (dataUrl == null || !dataUrl.contains(',')) return null;
     try {
@@ -146,3 +165,6 @@ class Media {
     }
   }
 }
+
+/// A still from a video: JPEG bytes and the picture's real size (turned the right way up).
+typedef VideoFrame = ({Uint8List bytes, int width, int height});

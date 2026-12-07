@@ -82,7 +82,10 @@ Future<void> _settingsDialog(
 }
 
 class BubbleSettingsRow extends StatefulWidget {
-  const BubbleSettingsRow({super.key});
+  const BubbleSettingsRow({super.key, this.highlight = false});
+
+  /// Scrolls to this row and marks it until bubbles are turned on.
+  final bool highlight;
 
   @override
   State<BubbleSettingsRow> createState() => _BubbleSettingsRowState();
@@ -113,9 +116,19 @@ class _BubbleSettingsRowState extends State<BubbleSettingsRow>
     if (state == AppLifecycleState.resumed) _refresh();
   }
 
+  final _rowKey = GlobalKey();
+  bool _shown = false;
+
   Future<void> _refresh() async {
     final status = await bubbleStatus(context.read<Session>().deviceId);
     if (mounted) setState(() => _status = status);
+    if (widget.highlight && !_shown && status.supported) {
+      _shown = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final row = _rowKey.currentContext;
+        if (row != null) Scrollable.ensureVisible(row, duration: const Duration(milliseconds: 350), alignment: 0.4);
+      });
+    }
   }
 
   @override
@@ -123,9 +136,34 @@ class _BubbleSettingsRowState extends State<BubbleSettingsRow>
     final status = _status;
     if (status == null || !status.supported) return const SizedBox.shrink();
     final t = context.watch<Prefs>().t;
+    final p = context.palette;
     final ready = status.notifications && status.allowed;
-    return Column(
+    final marked = widget.highlight && !(status.enabled && ready);
+    return AnimatedContainer(
+      key: _rowKey,
+      duration: const Duration(milliseconds: 250),
+      margin: marked ? const EdgeInsets.symmetric(horizontal: 6, vertical: 4) : EdgeInsets.zero,
+      decoration: BoxDecoration(
+        color: marked ? p.brandSoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: marked ? p.brand.withValues(alpha: 0.55) : Colors.transparent, width: 1.5),
+      ),
+      child: Column(
       children: [
+        if (marked)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+            child: Row(children: [
+              Icon(LucideIcons.info, size: 16, color: p.brand),
+              const SizedBox(width: 8),
+              Expanded(child: Text(
+                status.enabled
+                    ? t('বাবলে চ্যাট খুলতে Android সেটিংসে অনুমতি দিন', 'Allow bubbles in Android settings to open chats as bubbles')
+                    : t('বাবলে চ্যাট খুলতে চ্যাট বাবল চালু করুন', 'Turn on chat bubbles to open chats as bubbles'),
+                style: TextStyle(color: p.brand, fontWeight: FontWeight.w700, fontSize: 13),
+              )),
+            ]),
+          ),
         SwitchListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 14),
           secondary: Container(
@@ -174,6 +212,7 @@ class _BubbleSettingsRowState extends State<BubbleSettingsRow>
                 enableBubbles(context, context.read<Session>().deviceId),
           ),
       ],
+    ),
     );
   }
 }

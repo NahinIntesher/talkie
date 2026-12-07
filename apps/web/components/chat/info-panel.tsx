@@ -16,6 +16,7 @@ import { chatStrings } from '@/lib/chat/strings';
 import { deviceKeys } from '@/lib/chat/keys';
 import * as engine from '@/lib/chat/engine';
 import { realtime } from '@/lib/realtime';
+import { Lightbox } from './attachments';
 import { NewChatDialog } from './new-chat-dialog';
 import { ReportDialog } from './report-dialog';
 
@@ -27,6 +28,7 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
   const conversation = state.conversations[conversationId];
   const members = state.members[conversationId] ?? [];
   const me = state.me?.userId;
+  const [photoOpen, setPhotoOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editingInfo, setEditingInfo] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -49,6 +51,7 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
   const isAdmin = myRole === 'admin' || myRole === 'owner';
   const canEditInfo = !!group && (group.editInfoPolicy === 'all' || isAdmin);
   const title = conversationTitle(state, conversation, s.selfChat);
+  const photoUrl = group?.avatarUrl ?? profile?.avatarUrl ?? null;
 
   const patchGroup = async (body: object) => {
     try {
@@ -89,13 +92,16 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
 
       <div className="scrollbar-thin flex-1 overflow-y-auto">
         <div className="flex flex-col items-center px-6 pt-8 pb-6 text-center">
-          <label className={clsx('group relative rounded-full', canEditInfo && 'cursor-pointer')}>
+          <label
+            className={clsx('group relative rounded-full', (canEditInfo || photoUrl) && 'cursor-pointer')}
+            onClick={!canEditInfo && photoUrl ? () => setPhotoOpen(true) : undefined}
+          >
             {group && !group.avatarUrl ? (
               <span className="bg-brand-gradient inline-flex size-28 items-center justify-center rounded-full text-on-brand shadow-float">
                 <Users className="size-12" aria-hidden />
               </span>
             ) : (
-              <Avatar name={title} src={group?.avatarUrl ?? profile?.avatarUrl} size={112} className="shadow-float" />
+              <Avatar name={title} src={photoUrl} size={112} className="shadow-float" />
             )}
             {canEditInfo && (
               <>
@@ -393,6 +399,7 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
           </p>
         </div>
       </Dialog>
+      {photoUrl && <Lightbox open={photoOpen} onClose={() => setPhotoOpen(false)} url={photoUrl} name={title} kind="image" />}
     </motion.aside>
   );
 }

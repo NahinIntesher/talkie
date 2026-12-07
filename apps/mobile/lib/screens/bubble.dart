@@ -45,21 +45,22 @@ class _MessageBubbleState extends State<MessageBubble> {
     final fill = mine ? colors.bubble : colors.incoming;
     final gold = mine;
     final fg = gold ? colors.ink : p.text;
-    final overlayTime = m.kind == 'image' && !m.deleted && m.unreadable == null && m.attachments.isNotEmpty;
+    // With no caption the time sits on the picture itself; with a caption it follows the text, as in WhatsApp.
+    final overlayTime = media && !m.deleted && m.unreadable == null && m.attachments.isNotEmpty && (m.text ?? '').isEmpty;
+    // A photo or video on its own sits in the chat without a bubble around it, as in WhatsApp.
+    final bare = overlayTime &&
+        (m.text ?? '').isEmpty &&
+        m.replyToId == null &&
+        m.forwardedCount == 0 &&
+        m.poll == null &&
+        !(widget.conversation.isGroup && !mine && widget.firstOfRun);
     final meta = overlayTime ? Colors.white : (gold ? colors.meta : p.muted);
-    const r = Radius.circular(16);
-    const tight = Radius.circular(7);
-    final radius = BorderRadius.only(
-      topLeft: !mine ? tight : r,
-      topRight: mine ? tight : r,
-      bottomLeft: !mine && !widget.lastOfRun ? tight : r,
-      bottomRight: mine && !widget.lastOfRun ? tight : r,
-    );
+    const radius = BorderRadius.all(Radius.circular(18));
 
     final time = Wrap(spacing: 3, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.end, children: [
       if (m.starred) Icon(LucideIcons.star, size: 11, color: meta),
       if (m.editedAt != null && !m.deleted) Text('${t('সম্পাদিত', 'edited')} · ', style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
-      Text(clock(m.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
+      Text(clock(m.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600, shadows: overlayTime ? const [Shadow(color: Color(0x99000000), blurRadius: 4)] : null)),
       if (mine) Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: overlayTime, color: meta, readColor: overlayTime ? const Color(0xffc7f0ff) : colors.receipt),
     ]);
 
@@ -85,10 +86,9 @@ class _MessageBubbleState extends State<MessageBubble> {
           Stack(children: [
             if (m.attachments.length > 1) PhotoAlbum(attachments: m.attachments)
             else AttachmentView(message: m, attachment: m.attachments.single, mine: mine),
-            Positioned(right: 6, bottom: 6, left: 6, child: IgnorePointer(child: Align(
+            Positioned(right: 10, bottom: 6, left: 10, child: IgnorePointer(child: Align(
               alignment: Alignment.centerRight,
-              child: DecoratedBox(decoration: BoxDecoration(color: Colors.black.withValues(alpha: .70), borderRadius: BorderRadius.circular(8)),
-                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), child: time)),
+              child: time,
             ))),
           ])
         else
@@ -103,8 +103,14 @@ class _MessageBubbleState extends State<MessageBubble> {
 
     final shape = widget.firstOfRun
         ? _LeadingMessageBorder(mine: mine, borderRadius: radius)
-        : RoundedRectangleBorder(borderRadius: radius);
-    final bubble = callEntry ? _CallHistoryCard(message: m, mine: mine, shape: shape) : Container(
+        : const RoundedRectangleBorder(borderRadius: radius);
+    final bubble = callEntry ? _CallHistoryCard(message: m, mine: mine, shape: shape) : bare ? ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+        ClipRRect(borderRadius: radius, child: content),
+        if (progress != null) Padding(padding: const EdgeInsets.only(top: 5), child: SizedBox(width: 120, child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: p.brand, backgroundColor: p.text.withValues(alpha: 0.16)))),
+      ]),
+    ) : Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
       padding: media && (m.text ?? '').isEmpty ? const EdgeInsets.all(4) : EdgeInsets.fromLTRB(media ? 4 : 13, media ? 4 : 8, media ? 4 : 13, 7),
       decoration: ShapeDecoration(

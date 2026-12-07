@@ -217,7 +217,7 @@ export async function prepareVideo(file: File): Promise<{ width: number; height:
     });
     video.currentTime = Math.min(0.5, video.duration / 2 || 0);
     await new Promise((resolve) => (video.onseeked = resolve));
-    const thumb = canvasJpeg(video, video.videoWidth, video.videoHeight, 48, 0.55).toDataURL('image/jpeg', 0.55);
+    const thumb = canvasJpeg(video, video.videoWidth, video.videoHeight, 120, 0.6).toDataURL('image/jpeg', 0.6);
     return { width: video.videoWidth, height: video.videoHeight, durationMs: Math.round(video.duration * 1000), thumb };
   } catch {
     return { width: 0, height: 0, durationMs: 0, thumb: '' };

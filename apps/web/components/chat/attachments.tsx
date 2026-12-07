@@ -72,7 +72,7 @@ export function ImageAttachment({ attachment, uploading, tile = false, more = 0,
     <>
       <button
         onClick={() => { if (onOpenAlbum) return onOpenAlbum(); setOpen(true); if (!url) load(); }}
-        className={clsx('relative block overflow-hidden bg-surface-3', tile ? 'aspect-square w-full' : 'max-w-full rounded-xl')}
+        className={clsx('relative block overflow-hidden bg-surface-3', tile ? 'aspect-square w-full' : 'max-w-full')}
         style={tile ? undefined : { width: `min(${width}px, 62vw)`, aspectRatio: String(Math.max(0.5, Math.min(2.2, ratio))) }}
         aria-label={onOpenAlbum ? (locale === 'bn' ? 'সব ছবি দেখুন' : 'View all photos') : s.photo}
       >
@@ -97,7 +97,7 @@ export function PhotoAlbum({ attachments, uploading }: { attachments: Attachment
   const title = locale === 'bn' ? 'সব ছবি দেখুন' : 'View all photos';
   return (
     <>
-      <div className="grid w-[min(65vw,340px)] max-w-full grid-cols-2 gap-[3px] overflow-hidden rounded-xl">
+      <div className="grid w-[min(65vw,340px)] max-w-full grid-cols-2 gap-[3px] overflow-hidden">
         {attachments.slice(0, 4).map((attachment, index) => {
           const overflow = index === 3 && attachments.length > 4;
           return <ImageAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} tile
@@ -130,11 +130,11 @@ export function VideoAttachment({ attachment, uploading }: { attachment: Attachm
     <>
       <button
         onClick={() => (url ? setOpen(true) : (load(), setOpen(true)))}
-        className="relative -mx-2 -mt-0.5 mb-1 block overflow-hidden rounded-xl bg-black"
+        className="relative block max-w-full overflow-hidden bg-black"
         style={{ width: `min(${width}px, 62vw)`, aspectRatio: String(Math.max(0.5, Math.min(2.2, ratio))) }}
         aria-label={s.video}
       >
-        {thumb && <img src={thumb} alt="" className="absolute inset-0 size-full object-cover blur-[2px]" />}
+        {thumb && <img src={thumb} alt="" className="absolute inset-0 size-full object-cover" />}
         <span className="absolute inset-0 flex items-center justify-center">
           {uploading !== null || progress !== null ? (
             <ProgressRing value={uploading ?? progress} label={uploading !== null ? s.uploading : s.download} />
@@ -146,8 +146,8 @@ export function VideoAttachment({ attachment, uploading }: { attachment: Attachm
             </span>
           )}
         </span>
-        <span className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-black/50 px-2 py-0.5 text-[0.7rem] font-semibold text-white">
-          <FileVideo className="size-3" aria-hidden />
+        <span className="absolute bottom-1.5 left-2.5 z-10 flex items-center gap-1 text-[0.72rem] font-semibold text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.6)]">
+          <FileVideo className="size-3.5" aria-hidden />
           {attachment.durationMs ? formatDuration(attachment.durationMs) : formatBytes(attachment.size, locale)}
         </span>
       </button>
@@ -385,7 +385,7 @@ export function PollView({ poll, conversationId, messageId, votes, mine }: { pol
 
 // ───────── Lightbox ─────────
 
-function Lightbox({ open, onClose, url, name, kind }: { open: boolean; onClose: () => void; url: string; name: string; kind: 'image' | 'video' }) {
+export function Lightbox({ open, onClose, url, name, kind }: { open: boolean; onClose: () => void; url: string; name: string; kind: 'image' | 'video' }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();

@@ -46,6 +46,7 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
     private MethodChannel channel;
     private MethodChannel appInfoChannel;
     private AudioRoutes audioRoutes;
+    private MediaTools mediaTools;
     private ActivityPluginBinding binding;
     private Map<String, String> pending;
 
@@ -72,6 +73,7 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
             }
         });
         audioRoutes = new AudioRoutes(context, engine.getBinaryMessenger());
+        mediaTools = new MediaTools(engine.getBinaryMessenger());
     }
 
     @SuppressWarnings("deprecation")
@@ -85,6 +87,7 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
         channel.setMethodCallHandler(null);
         appInfoChannel.setMethodCallHandler(null);
         if (audioRoutes != null) audioRoutes.dispose();
+        if (mediaTools != null) mediaTools.dispose();
     }
 
     @Override
