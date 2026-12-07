@@ -24,13 +24,13 @@ const androidRelease = (() => {
   const publicDir = path.join(ROOT, 'web', 'apps', 'web', 'public');
   try {
     if (fs.statSync(path.join(publicDir, 'Talkie.apk')).isFile()) {
-      const { version, minimumSupportedBuild = version } = JSON.parse(fs.readFileSync(path.join(publicDir, 'android-release.json'), 'utf8'));
+      const { version, versionName = null, minimumSupportedBuild = version } = JSON.parse(fs.readFileSync(path.join(publicDir, 'android-release.json'), 'utf8'));
       if (Number.isSafeInteger(version) && Number.isSafeInteger(minimumSupportedBuild) && minimumSupportedBuild > 0 && minimumSupportedBuild <= version) {
-        return { version, minimumSupportedBuild };
+        return { version, versionName: typeof versionName === 'string' ? versionName : null, minimumSupportedBuild };
       }
     }
   } catch {}
-  return { version: null, minimumSupportedBuild: null };
+  return { version: null, versionName: null, minimumSupportedBuild: null };
 })();
 const started = Date.now();
 // Everything is also written to talkie.log in the app folder: LiteSpeed keeps only errors (stderr.log).
