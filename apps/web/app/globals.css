@@ -226,6 +226,17 @@
   .chat-bubble-first.chat-bubble-in { border-top-left-radius: 0; }
   .chat-bubble-first.chat-bubble-out::before { right: -5px; }
   .chat-bubble-first.chat-bubble-in::before { left: -5px; transform: scaleX(-1); }
+  /* A photo or video with no bubble starts its run with a tail made of its own corner, mirrored. */
+  .chat-media-tail-out {
+    border-top-right-radius: 0 !important;
+    -webkit-box-reflect: right;
+    clip-path: polygon(0 0, calc(100% + 5px) 0, calc(100% + 6.5px) 1px, calc(100% + 5px) 2.5px, calc(100% + 2px) 6px, 100% 10px, 100% 100%, 0 100%);
+  }
+  .chat-media-tail-in {
+    border-top-left-radius: 0 !important;
+    -webkit-box-reflect: left;
+    clip-path: polygon(-5px 0, 100% 0, 100% 100%, 0 100%, 0 10px, -2px 6px, -5px 2.5px, -6.5px 1px);
+  }
   [data-custom-chat-theme] {
     --wallpaper-dot: color-mix(in srgb, var(--bubble-out-text) 8%, transparent);
     --bubble-out-meta: var(--bubble-out-text);

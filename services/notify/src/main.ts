@@ -113,8 +113,9 @@ else {
       return ((await response.json()) as { profiles: Array<{ id: string; displayName: string; locale: 'bn' | 'en' }> }).profiles;
     },
   });
-  bus.subscribe('notify-push', ['message.sent', 'call.ringing', 'call.updated', 'call.ended', 'device.revoked'], async (event) => {
+  bus.subscribe('notify-push', ['message.sent', 'receipt.updated', 'call.ringing', 'call.updated', 'call.ended', 'device.revoked'], async (event) => {
     if (event.type === 'message.sent') await push.messageSent(event);
+    else if (event.type === 'receipt.updated') await push.conversationRead(event);
     else if (event.type === 'call.ended') await push.callEnded(event);
     else if (event.type === 'call.updated') await push.callUpdated(event);
     else if (event.type === 'call.ringing') await push.callRinging(event);

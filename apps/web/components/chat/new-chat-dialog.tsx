@@ -22,6 +22,7 @@ export function NewChatDialog({
   open,
   initialQuery,
   addTo,
+  group,
   onClose,
   onOpened,
 }: {
@@ -29,6 +30,8 @@ export function NewChatDialog({
   initialQuery?: string;
   /** When set, the dialog adds people to this existing group instead. */
   addTo?: { conversationId: string; existing: string[] };
+  /** Start straight at picking group members, with these people already chosen. */
+  group?: Profile[];
   onClose: () => void;
   onOpened: (conversationId: string) => void;
 }) {
@@ -47,9 +50,9 @@ export function NewChatDialog({
 
   useEffect(() => {
     if (!open) return;
-    setMode(addTo ? 'group-members' : 'pick');
+    setMode(addTo || group ? 'group-members' : 'pick');
     setQuery(initialQuery ?? '');
-    setSelected([]);
+    setSelected(group ?? []);
     setName('');
     setFound(null);
     api<{ contacts: Profile[] }>('/users/me/contacts')
@@ -58,7 +61,9 @@ export function NewChatDialog({
         useChat.setState((state) => ({ profiles: { ...state.profiles, ...Object.fromEntries(list.map((p) => [p.id, p])) } }));
       })
       .catch(() => setContacts([]));
-  }, [open, initialQuery, addTo]);
+    // Only when the dialog opens: callers pass fresh addTo / group objects on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialQuery, addTo?.conversationId]);
 
   // Exact username lookup as you type (debounced).
   useEffect(() => {

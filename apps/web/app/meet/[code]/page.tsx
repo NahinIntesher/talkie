@@ -211,7 +211,9 @@ function Lobby() {
 
   const [copied, setCopied] = useState(false);
   if (!meeting) return null;
-  const direct = meeting.myRole !== 'participant' || (meeting.access === 'open' && !meeting.controls.locked);
+  // Hosts, invited people and anyone on an open link go straight in; everyone else asks first.
+  const invited = !!chat.me && meeting.inviteeIds.includes(chat.me.userId);
+  const direct = meeting.myRole !== 'participant' || (!meeting.controls.locked && (meeting.access === 'open' || invited));
   const cameras = devices.filter((d) => d.kind === 'videoinput');
   const microphones = devices.filter((d) => d.kind === 'audioinput');
   const hostName = nameOf(chat, meeting.hostId, t.you);

@@ -62,6 +62,14 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
         // Registered on both the main and floating-chat engines.
         appInfoChannel = new MethodChannel(engine.getBinaryMessenger(), "talkie/app-info");
         appInfoChannel.setMethodCallHandler((call, result) -> {
+            if (call.method.equals("versionName")) {
+                try {
+                    result.success(context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName);
+                } catch (PackageManager.NameNotFoundException error) {
+                    result.success(null);
+                }
+                return;
+            }
             if (!call.method.equals("version")) {
                 result.notImplemented();
                 return;
@@ -181,6 +189,7 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
                 }
                 case "decorate" -> result.success(decorate(call, device));
                 case "updateBubble" -> result.success(updateBubble(call, device));
+                case "quietBubble" -> result.success(quietBubble(call.argument("conversation")));
                 case "openApp" -> {
                     String conversation = call.argument("conversation");
                     if (binding != null && validId(device) && validId(conversation)) {
@@ -284,6 +293,23 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
      * stays where the person left it (posting a fresh notification first would take the bubble away, as Messenger's
      * chat heads never do). False when there is no such bubble; the caller then posts as usual.
      */
+    /** A read chat that lives in a bubble: keep the bubble, take its card out of the shade. */
+    private boolean quietBubble(String conversation) {
+        if (Build.VERSION.SDK_INT < 30 || !validId(conversation)) return false;
+        for (StatusBarNotification item : notifications().getActiveNotifications()) {
+            if (!conversation.equals(item.getTag())) continue;
+            Notification current = item.getNotification();
+            Notification.BubbleMetadata bubble = current.getBubbleMetadata();
+            if (bubble == null) continue;
+            Notification.Builder builder = Notification.Builder.recoverBuilder(context, current).setOnlyAlertOnce(true);
+            builder.setBubbleMetadata(new Notification.BubbleMetadata.Builder(bubble.getIntent(), bubble.getIcon())
+                    .setDesiredHeight(640).setAutoExpandBubble(false).setSuppressNotification(true).build());
+            notifications().notify(item.getTag(), item.getId(), builder.build());
+            return true;
+        }
+        return false;
+    }
+
     private boolean updateBubble(MethodCall call, String device) {
         if (Build.VERSION.SDK_INT < 30 || !validId(device) || !device.equals(preferences().getString(DEVICE, null))) return false;
         String conversation = call.argument("conversation");

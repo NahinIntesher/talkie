@@ -11,12 +11,12 @@ const copy = {
   en: {
     home: 'Talkie home', back: 'Home', update: 'Update Talkie', app: 'Talkie for Android', upToDate: 'You’re up to date',
     newer: 'Newer than the public build', installed: 'Installed', latest: 'Latest', download: 'Download APK',
-    again: 'Download again', signed: 'Signed APK', changes: 'What’s new',
+    again: 'Download again', signed: 'Signed APK',
   },
   bn: {
     home: 'Talkie হোম', back: 'হোম', update: 'Talkie আপডেট করুন', app: 'Android-এর জন্য Talkie', upToDate: 'সর্বশেষ সংস্করণ আছে',
     newer: 'প্রকাশিত বিল্ডের চেয়ে নতুন', installed: 'ইনস্টল করা', latest: 'সর্বশেষ', download: 'APK ডাউনলোড করুন',
-    again: 'আবার ডাউনলোড করুন', signed: 'সাইন করা APK', changes: 'এই বিল্ডে যা নতুন',
+    again: 'আবার ডাউনলোড করুন', signed: 'সাইন করা APK',
   },
 };
 
@@ -33,13 +33,17 @@ function AndroidMark({ className }: { className?: string }) {
 }
 
 export default async function UpdatePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { from, lang } = await searchParams;
+  const { from, name, lang } = await searchParams;
   const fallback = (await cookies()).get('talkie_locale')?.value;
   const locale = lang === 'en' || lang === 'bn' ? lang : fallback === 'en' ? 'en' : 'bn';
   const t = copy[locale];
   const installed = typeof from === 'string' && /^[1-9]\d{0,9}$/.test(from) ? Number(from) : null;
   const latest = release.version;
-  const notes = (release as { notes?: Partial<Record<'bn' | 'en', string[]>> }).notes?.[locale];
+  const digits = (text: string) => (locale === 'bn' ? text.replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]) : text);
+  // People see a version such as 0.1.0; build numbers stay internal.
+  const latestName = (release as { versionName?: string | null }).versionName;
+  const installedName = typeof name === 'string' && /^\d+(\.\d+){1,3}$/.test(name) ? name : null;
+  const label = (build: number, versionName: string | null | undefined) => digits(versionName ?? String(build));
   const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 1, useGrouping: false });
   const size = `${format.format(release.sizeBytes / 1024 / 1024)} MB`;
   const behind = installed != null && installed < latest;
@@ -77,12 +81,12 @@ export default async function UpdatePage({ searchParams }: { searchParams: Promi
               {installed != null && (
                 <div className="rounded-2xl bg-surface-2 px-4 py-3">
                   <p className="text-xs font-semibold text-muted">{t.installed}</p>
-                  <p className="mt-0.5 text-xl font-extrabold tabular-nums">{format.format(installed)}</p>
+                  <p className="mt-0.5 text-xl font-extrabold tabular-nums">{label(installed, installedName)}</p>
                 </div>
               )}
               <div className={installed != null ? 'rounded-2xl bg-brand-soft px-4 py-3' : 'col-span-2 rounded-2xl bg-brand-soft px-4 py-3'}>
                 <p className="text-xs font-semibold text-muted">{t.latest}</p>
-                <p className="mt-0.5 text-xl font-extrabold text-brand tabular-nums">{format.format(latest)}</p>
+                <p className="mt-0.5 text-xl font-extrabold text-brand tabular-nums">{label(latest, latestName)}</p>
               </div>
             </div>
 
@@ -99,19 +103,6 @@ export default async function UpdatePage({ searchParams }: { searchParams: Promi
               <ShieldCheck className="size-3.5" aria-hidden />{t.signed}<span aria-hidden>·</span>{size}<span aria-hidden>·</span>ARM64
             </p>
 
-            {!!notes?.length && (
-              <section className="mt-7 border-t border-border pt-5">
-                <h2 className="text-sm font-bold">{t.changes}</h2>
-                <ul className="mt-3 space-y-2.5">
-                  {notes.map((note) => (
-                    <li key={note} className="flex gap-2.5 text-sm leading-relaxed text-muted">
-                      <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-brand-soft text-brand"><Check className="size-3" aria-hidden /></span>
-                      <span>{note}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
           </div>
         </div>
       </main>

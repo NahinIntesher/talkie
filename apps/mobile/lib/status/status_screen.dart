@@ -20,6 +20,7 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'status.dart';
 import 'status_photo_editor.dart';
+import '../screens/empty_state.dart';
 
 class StatusScreen extends StatelessWidget {
   const StatusScreen({super.key});
@@ -812,14 +813,7 @@ class _ViewersSheetState extends State<_ViewersSheet> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 40),
               child: Column(children: [
-                Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(color: p.surface2, shape: BoxShape.circle),
-                  child: Icon(LucideIcons.eyeOff, color: p.subtle, size: 30),
-                ),
-                const SizedBox(height: 12),
-                Text(t('এখনো কেউ দেখেনি', 'No views yet'), style: TextStyle(color: p.muted, fontWeight: FontWeight.w700)),
+                EmptyState(kind: EmptyKind.people, compact: true, title: t('এখনো কেউ দেখেনি', 'No views yet')),
               ]),
             )
           else

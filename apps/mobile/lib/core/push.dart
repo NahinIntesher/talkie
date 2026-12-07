@@ -154,7 +154,10 @@ class Push {
       await fcm.register();
       if (session != _session) return;
       _foreground = FirebaseMessaging.onMessage.listen((message) {
-        if (message.data['type'] == 'call' && message.data['deviceId'] == device) {
+        if (message.data['type'] == 'read') {
+          final id = message.data['conversationId'];
+          if (id is String && validBubbleId(id)) unawaited(clearConversation(id, device: device));
+        } else if (message.data['type'] == 'call' && message.data['deviceId'] == device) {
           incoming();
         } else {
           final visible = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
@@ -215,6 +218,29 @@ class Push {
     } catch (error) {
       debugPrint('Talkie push: could not show a message notification ($error)');
     }
+  }
+
+  /// A chat was read (here or on another device): its notification leaves the shade, as in WhatsApp.
+  /// A chat open as a bubble keeps its notification, since that is what holds the bubble.
+  Future<void> clearConversation(String conversation, {String? device}) async {
+    if (!_localReady || !validBubbleId(conversation)) return;
+    try {
+      final state = await bubbleStatus(device);
+      if (state.supported) {
+        final kept = await bubbleChannel.invokeMethod<bool>('quietBubble', {'conversation': conversation}).catchError((Object _) => false);
+        if (kept == true) return;
+      }
+      await _notifications.cancel(id: noticeId(conversation), tag: conversation);
+      await _storage.delete(key: 'talkie.notice.$conversation');
+    } catch (_) {}
+  }
+
+  static int noticeId(String conversation) {
+    var id = 0;
+    for (final digit in conversation.codeUnits) {
+      id = (31 * id + digit) & 0x7fffffff;
+    }
+    return id;
   }
 
   Future<bool> openBubble({required String conversation, required String device, required String user, required String title, required String locale, String? avatarUrl}) async {
@@ -298,10 +324,7 @@ class Push {
     final state = await bubbleStatus(device);
     final bubble = state.enabled && state.supported;
     final avatar = await _avatarBytes(avatarUrl);
-    var id = 0;
-    for (final digit in conversation.codeUnits) {
-      id = (31 * id + digit) & 0x7fffffff;
-    }
+    final id = noticeId(conversation);
     final reply = locale == 'en' ? 'Reply' : 'উত্তর দিন';
     // A bubble for this chat is already on screen: add the message to it so it stays put (Messenger-style).
     if (bubble && !expand) {

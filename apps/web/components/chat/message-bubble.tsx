@@ -1,18 +1,20 @@
 'use client';
 
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { AlertCircle, Ban, ChevronDown, Clock, Copy, Forward, Info, Lock, Pencil, Pin, PinOff, Reply, SmilePlus, SquareCheck, Star, StarOff, Trash2 } from 'lucide-react';
+import { AlertCircle, Ban, ChevronDown, Clock, Copy, Forward, Info, Lock, MessageCircle, Pencil, Pin, PinOff, Reply, SmilePlus, SquareCheck, Star, StarOff, Trash2 } from 'lucide-react';
 import { DELETE_FOR_EVERYONE_WINDOW_MS, EDIT_WINDOW_MS, type AttachmentRef, type PollBody } from '@talkie/contracts';
 import { DocumentAttachment, ImageAttachment, PhotoAlbum, PollView, VideoAttachment, VoiceAttachment } from './attachments';
 import { CallLine } from './call-line';
+import { ReactorsDialog } from './reactors';
 import { useI18n } from '@/lib/i18n';
 import { nameOf, useChat, type ChatMessage } from '@/lib/chat/store';
 import { chatStrings, timeOf } from '@/lib/chat/strings';
 import { Ticks } from './conversation-list';
 import { previewText, systemText } from './text';
-import { canForward, canRetrySend } from '@/lib/chat/engine';
+import { canForward, canRetrySend, startDirect } from '@/lib/chat/engine';
+import { useRouter } from 'next/navigation';
 import { Avatar } from '@/components/ui/primitives';
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -32,16 +34,23 @@ export interface BubbleActions {
   select: (message: ChatMessage) => void;
 }
 
-const linkify = (text: string) =>
-  text.split(/(https?:\/\/[^\s]+)/g).map((part, index) =>
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Text with tappable links and group members' @names in bold. */
+const linkify = (text: string, names: string[] = []) => {
+  const mention = names.length ? new RegExp(`(@(?:${[...names].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')}))`, 'g') : null;
+  return text.split(/(https?:\/\/[^\s]+)/g).flatMap((part, index) =>
     /^https?:\/\//.test(part) ? (
       <a key={index} href={part} target="_blank" rel="noopener noreferrer nofollow" className="break-all underline underline-offset-2 hover:opacity-80">
         {part}
       </a>
+    ) : mention && part.includes('@') ? (
+      part.split(mention).map((piece, at) => (at % 2 ? <strong key={`${index}-${at}`} className="font-extrabold">{piece}</strong> : piece))
     ) : (
       part
     ),
   );
+};
 
 const onlyEmoji = (text: string) => /^(\p{Extended_Pictographic}|\p{Emoji_Component}|\s){1,12}$/u.test(text) && [...text.replace(/\s/g, '')].length <= 6;
 
@@ -69,10 +78,17 @@ export const MessageBubble = memo(function MessageBubble({
   const { locale } = useI18n();
   const s = chatStrings(locale);
   const state = useChat();
+  const router = useRouter();
+  const groupMembers = state.members[conversationId];
+  const mentionNames = useMemo(
+    () => (groupMembers && groupMembers.length > 2 ? groupMembers.map((member) => state.profiles[member.userId]?.displayName ?? '').filter(Boolean) : []),
+    [groupMembers, state.profiles],
+  );
   const me = state.me?.userId;
   const mine = message.senderId === me;
   const [menu, setMenu] = useState(false);
   const [picker, setPicker] = useState(false);
+  const [reactors, setReactors] = useState(false);
   const [upward, setUpward] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -120,6 +136,7 @@ export const MessageBubble = memo(function MessageBubble({
   const canEdit = mine && !deleted && !local && message.kind === 'text' && age < EDIT_WINDOW_MS;
   const canDeleteEveryone = !deleted && !local && ((mine && age < DELETE_FOR_EVERYONE_WINDOW_MS) || (isGroup && canModerate));
   const myReaction = message.reactions.find((r) => me && r.userIds.includes(me))?.emoji ?? null;
+  const reactionTotal = message.reactions.reduce((sum, r) => sum + r.userIds.length, 0);
   const reply = message.replyToId ? state.threads[conversationId]?.items.find((m) => m.id === message.replyToId) : undefined;
 
   const menuItems = [
@@ -130,6 +147,12 @@ export const MessageBubble = memo(function MessageBubble({
     { label: message.starred ? s.unstar : s.star, icon: message.starred ? <StarOff /> : <Star />, run: () => actions.star(message), show: !deleted && !local },
     { label: pinned ? s.unpin : s.pin, icon: pinned ? <PinOff /> : <Pin />, run: () => actions.pin(message, !pinned), show: !deleted && !local },
     { label: s.info, icon: <Info />, run: () => actions.info(message), show: mine && !local && !deleted },
+    {
+      label: locale === 'bn' ? `${nameOf(state, message.senderId, s.you)}-কে মেসেজ` : `Message ${nameOf(state, message.senderId, s.you)}`,
+      icon: <MessageCircle />,
+      run: () => void startDirect(message.senderId).then((id) => router.push(`/app?c=${id}`, { scroll: false }), () => undefined),
+      show: !mine && !deleted && message.kind !== 'system' && state.conversations[conversationId]?.kind === 'group',
+    },
     { label: locale === 'bn' ? 'নির্বাচন করুন' : 'Select message', icon: <SquareCheck />, run: () => actions.select(message), show: !deleted && !local },
     { label: s.delete, icon: <Trash2 />, run: () => actions.remove(message), show: !local || message.local === 'failed', danger: true },
   ].filter((item) => item.show);
@@ -162,7 +185,7 @@ export const MessageBubble = memo(function MessageBubble({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           className={clsx(
             'relative min-w-[5rem] max-w-full text-[0.95rem] leading-relaxed chat-bubble-surface',
-            bare ? 'overflow-hidden !bg-transparent p-0 !shadow-none' : media ? 'p-1' : 'px-3 pt-1.5 pb-1',
+            bare ? '!bg-transparent p-0 !shadow-none' : media ? 'p-1' : 'px-3 pt-1.5 pb-1',
             emojiOnly && '!bg-transparent px-1 !shadow-none',
             gold ? 'chat-bubble-out text-[var(--bubble-out-text)]' : 'chat-bubble-in text-text',
             !emojiOnly && !bare && firstOfRun && 'chat-bubble-first',
@@ -194,7 +217,7 @@ export const MessageBubble = memo(function MessageBubble({
             </p>
           ) : message.body ? (
             <>
-              {media && attachments ? <div className={clsx('relative overflow-hidden', bare ? 'rounded-[1.125rem]' : 'rounded-[0.875rem]')}>
+              {media && attachments ? <div className={clsx('relative overflow-hidden', bare ? 'rounded-[1.125rem]' : 'rounded-[0.875rem]', bare && firstOfRun && (gold ? 'chat-media-tail-out' : 'chat-media-tail-in'))}>
                 {message.kind === 'video'
                   ? <VideoAttachment attachment={attachments[0]!} uploading={uploading} />
                   : attachments.length > 1 ? <PhotoAlbum attachments={attachments} uploading={uploading} /> : <ImageAttachment attachment={attachments[0]!} uploading={uploading} />}
@@ -210,7 +233,7 @@ export const MessageBubble = memo(function MessageBubble({
                 ),
               )}
               {poll && <PollView poll={poll} conversationId={conversationId} messageId={message.id} votes={message.pollVotes ?? []} mine={mine} />}
-              {text && <p className={clsx('break-words whitespace-pre-wrap', media && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text)}</p>}
+              {text && <p className={clsx('break-words whitespace-pre-wrap', media && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text, mentionNames)}</p>}
             </>
           ) : (
             <p className="flex items-center gap-1.5 text-[0.9rem] leading-snug">
@@ -228,20 +251,18 @@ export const MessageBubble = memo(function MessageBubble({
         )}
 
         {message.reactions.length > 0 && (
-          <div className={clsx('absolute -bottom-3.5 z-10 flex gap-0.5 rounded-full border border-border bg-surface px-1.5 py-0.5 text-sm shadow-soft', mine ? 'right-16' : 'left-2')}>
-            {message.reactions.map((reaction) => (
-              <button
-                key={reaction.emoji}
-                onClick={() => actions.react(message, reaction.userIds.includes(me ?? '') ? null : reaction.emoji)}
-                title={reaction.userIds.map((id) => nameOf(state, id, s.you)).join(', ')}
-                className={clsx('flex items-center gap-0.5 rounded-full px-1', reaction.userIds.includes(me ?? '') && 'bg-brand-soft')}
-              >
-                {reaction.emoji}
-                {reaction.userIds.length > 1 && <span className="text-[0.7rem] font-semibold text-muted">{reaction.userIds.length}</span>}
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={() => setReactors(true)}
+            aria-label={locale === 'bn' ? 'রিঅ্যাকশন দেখুন' : 'See reactions'}
+            title={message.reactions.flatMap((r) => r.userIds.map((id) => nameOf(state, id, s.you))).join(', ')}
+            className={clsx('absolute -bottom-3.5 z-10 flex items-center gap-0.5 rounded-full border border-border bg-surface px-1.5 py-0.5 text-sm shadow-soft transition-transform hover:scale-105', mine ? 'right-16' : 'left-2', myReaction && 'ring-1 ring-brand/40')}
+          >
+            {message.reactions.slice(0, 3).map((reaction) => <span key={reaction.emoji}>{reaction.emoji}</span>)}
+            {reactionTotal > 1 && <span className="ml-0.5 text-[0.7rem] font-semibold text-muted">{reactionTotal.toLocaleString(locale === 'bn' ? 'bn-BD' : 'en')}</span>}
+          </button>
         )}
+        {reactors && <ReactorsDialog message={message} open onClose={() => setReactors(false)} />}
 
         {/* Hover actions */}
         {!deleted && !local && (

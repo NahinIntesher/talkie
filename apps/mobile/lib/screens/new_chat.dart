@@ -11,6 +11,7 @@ import '../core/prefs.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'thread.dart';
+import 'empty_state.dart';
 
 /// Start a chat by username or from contacts, or pick people for a new group.
 class NewChatScreen extends StatefulWidget {
@@ -226,7 +227,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
             padding: const EdgeInsets.all(12),
             child: lookupFailed
                 ? TextButton(onPressed: () => lookup(search.text), child: Text(t('খোঁজা যায়নি, আবার চেষ্টা করুন', 'Search failed. Try again')))
-                : Text(t('এই ইউজারনেমে কাউকে পাওয়া যায়নি', 'No one found with this username'), textAlign: TextAlign.center),
+                : EmptyState(kind: EmptyKind.people, compact: true, title: t('এই ইউজারনেমে কাউকে পাওয়া যায়নি', 'No one found with this username')),
           ),
         Expanded(
           child: ListView.builder(

@@ -4,11 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Bell, BellOff, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Heart, MoreVertical, Image as ImageIcon, Pause, Pencil, Play, Plus, SendHorizontal, Trash2, Type, X } from 'lucide-react';
+import { Bell, BellOff, ChevronLeft, ChevronRight, ChevronUp, Eye, Heart, MoreVertical, Image as ImageIcon, Pause, Pencil, Play, Plus, SendHorizontal, Trash2, Type, X } from 'lucide-react';
 import { Avatar, Button, IconButton } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
 import { StatusPhotoEditor } from '@/components/chat/status-photo-editor';
 import { useToast } from '@/components/ui/toast';
+import { EmptyState } from '@/components/ui/empty-state';
 import { useI18n } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
 import { nameOf, useChat } from '@/lib/chat/store';
@@ -676,12 +677,7 @@ function Viewer({ ownerId, items, start, mine, onClose, onNextOwner }: { ownerId
           </div>
         )}
         {viewers && !viewers.length ? (
-          <div className="flex flex-col items-center gap-3 px-5 py-10 text-muted">
-            <span className="inline-flex size-16 items-center justify-center rounded-full bg-surface-2">
-              <EyeOff className="size-7 text-subtle" aria-hidden />
-            </span>
-            <p className="font-semibold">{locale === 'bn' ? 'এখনো কেউ দেখেনি' : 'No views yet'}</p>
-          </div>
+          <EmptyState compact kind="people" title={locale === 'bn' ? 'এখনো কেউ দেখেনি' : 'No views yet'} />
         ) : (
           <ul className="max-h-[60vh] overflow-y-auto px-3 py-2">
             {viewers?.map((viewer) => (

@@ -48,11 +48,14 @@ class _ComposerState extends State<Composer> {
   Timer? recordTick;
 
   Chat get chat => context.read<Chat>();
+  late final Chat _chat;
   String t(String bn, String en) => context.read<Prefs>().t(bn, en);
 
   @override
   void initState() {
     super.initState();
+    _chat = chat;
+    text.text = _chat.drafts[widget.conversationId] ?? '';
     // The keyboard and the emoji panel take turns.
     focus.addListener(() {
       if (focus.hasFocus && emoji) setState(() => emoji = false);
@@ -78,6 +81,33 @@ class _ComposerState extends State<Composer> {
     setState(() {});
   }
 
+  static final _mentionAt = RegExp(r'(?:^|\s)@([^\s@]{0,30})$');
+
+  /// Group members matching an @word being typed right before the cursor.
+  List<String> _mentionCandidates() {
+    final members = chat.members[widget.conversationId];
+    if (members == null || members.length < 3) return const [];
+    final sel = text.selection;
+    if (!sel.isValid || !sel.isCollapsed) return const [];
+    final match = _mentionAt.firstMatch(text.text.substring(0, sel.start));
+    if (match == null) return const [];
+    final query = match[1]!.toLowerCase();
+    return [
+      for (final m in members)
+        if (m.userId != chat.me && (chat.profiles[m.userId]?.name ?? '').toLowerCase().contains(query)) m.userId,
+    ].take(6).toList();
+  }
+
+  void _mention(String userId) {
+    final sel = text.selection;
+    final before = text.text.substring(0, sel.start);
+    final at = before.lastIndexOf('@');
+    final name = chat.profiles[userId]?.name ?? '';
+    final head = '${before.substring(0, at)}@$name ';
+    text.value = TextEditingValue(text: head + text.text.substring(sel.start), selection: TextSelection.collapsed(offset: head.length));
+    _onChanged(text.text);
+  }
+
   void backspace() {
     final sel = text.selection;
     final end = sel.isValid ? sel.end : text.text.length;
@@ -101,6 +131,11 @@ class _ComposerState extends State<Composer> {
   @override
   void dispose() {
     if (typing) chat.setTyping(widget.conversationId, false);
+    if (widget.editing == null) {
+      final owner = _chat, id = widget.conversationId, value = text.text;
+      // Not during unmount: the chat list rebuilds on this.
+      Future.microtask(() => owner.setDraft(id, value));
+    }
     ampSub?.cancel();
     recordTick?.cancel();
     recorder.dispose();
@@ -136,6 +171,7 @@ class _ComposerState extends State<Composer> {
     final editing = widget.editing;
     final replyTo = widget.replyTo;
     text.clear();
+    chat.drafts.remove(widget.conversationId);
     typing = false;
     chat.setTyping(widget.conversationId, false);
     widget.onCancel();
@@ -429,6 +465,7 @@ class _ComposerState extends State<Composer> {
     final hasText = text.text.trim().isNotEmpty;
     final quoted = widget.editing ?? widget.replyTo;
     final shadow = [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 12, offset: const Offset(0, 3))];
+    final mentions = emoji || recording ? const <String>[] : _mentionCandidates();
     return PopScope(
       canPop: !emoji || widget.selecting,
       onPopInvokedWithResult: (popped, _) {
@@ -438,6 +475,23 @@ class _ComposerState extends State<Composer> {
         top: false,
         bottom: !emoji,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (mentions.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+              constraints: const BoxConstraints(maxHeight: 232),
+              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(20), boxShadow: shadow),
+              clipBehavior: Clip.antiAlias,
+              child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 6), children: [
+                for (final id in mentions)
+                  ListTile(
+                    dense: true,
+                    leading: Avatar(name: chat.nameOf(id), url: chat.profiles[id]?.avatarUrl, size: 34),
+                    title: Text(chat.nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: p.text)),
+                    subtitle: (chat.profiles[id]?.username ?? '').isEmpty ? null : Text('@${chat.profiles[id]!.username}', style: TextStyle(color: p.muted, fontSize: 12)),
+                    onTap: () => _mention(id),
+                  ),
+              ]),
+            ),
           if (quoted != null)
             Container(
               margin: const EdgeInsets.fromLTRB(10, 8, 10, 0),

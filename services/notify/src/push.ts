@@ -88,9 +88,11 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
         if (!message) return;
         // Only the Android app understands the silent "stop ringing" message.
         if (message.data.type === 'call-ended' && !row.full_screen_calls) return;
+        // Only the Android app understands the silent "you read this chat" message.
+        if (message.data.type === 'read' && !row.inline_reply) return;
         if (message.channel === 'calls' && row.phone_ringtone) message.channel = 'incoming_calls';
         message.data = { ...message.data, deviceId: row.device_id, userId: row.user_id };
-        const useLocalNotification = message.data.type === 'call-ended' || (message.data.type === 'message' && !!row.inline_reply) ||
+        const useLocalNotification = message.data.type === 'call-ended' || message.data.type === 'read' || (message.data.type === 'message' && !!row.inline_reply) ||
           (message.data.type === 'call' && !!row.full_screen_calls);
         const result = await fcm.send(row.token, message, useLocalNotification);
         if (result === 'invalid_token') await db.run('DELETE FROM push_tokens WHERE device_id = ? AND token = ?', [row.device_id, row.token]);
@@ -216,6 +218,18 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
           link: `${origin}/app?c=${p.conversationId}`,
         };
       });
+    },
+
+    /** You read a chat (on any device): every phone of yours clears its notification for it, as in WhatsApp. */
+    async conversationRead(event: BusEvent) {
+      const p = event.payload as { conversationId: string; userId?: string; kind?: string; messageId?: string };
+      if (p.kind !== 'read' || !p.userId) return;
+      // A late replay (a new consumer reading old events) has nothing left to clear.
+      if (Date.now() - Date.parse(event.occurredAt) > 30 * 60_000) return;
+      await deliver([p.userId], () => ({
+        title: 'Talkie', body: '', data: { type: 'read', conversationId: p.conversationId, ...(p.messageId ? { messageId: p.messageId } : {}) },
+        channel: 'messages', tag: p.conversationId, ttlSeconds: 6 * 3600,
+      }));
     },
 
     async deviceRevoked(event: BusEvent) {

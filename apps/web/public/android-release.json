@@ -1,16 +1,21 @@
 {
-  "version": 4047,
-  "minimumSupportedBuild": 4047,
-  "sizeBytes": 49116785,
-  "sha256": "03d6e0576557b9a3d77ed29b9d82fe9d3e37076eebe0383d06fe019ce1b9e779",
+  "version": 4048,
+  "versionName": "0.1.0",
+  "minimumSupportedBuild": 4048,
+  "sizeBytes": 50040891,
+  "sha256": "ba687e0cddbb8c793fb12dbdb32d4bfc955cb6715b187b6be00440c71deda466",
   "notes": {
     "bn": [
-      "মিটিংয়ে ঢোকার আগে আর কল ও মিটিংয়ের ভেতরে মাইক আর ক্যামেরার বাটন চাপার সাথে সাথে বদলায়",
-      "মিটিংয়ে কেউ হাত তুললে নরম একটা শব্দ বাজে"
+      "ভার্সন এখন 0.1.0 দেখায়",
+      "পড়া চ্যাটের নোটিফিকেশন নিজে থেকে সরে যায়",
+      "ইমোজিতে পতাকা ও সাম্প্রতিক, @মেনশন, খসড়া, তারকাচিহ্নিত বার্তা",
+      "চ্যাটে খোঁজা, মিডিয়া-লিংক-ডকস, কে রিঅ্যাক্ট দিল, মিটিং চ্যাটে শেয়ার"
     ],
     "en": [
-      "Mic and camera buttons respond instantly before joining and during calls and meetings",
-      "A soft chime when someone raises a hand in a meeting"
+      "Version shows as 0.1.0",
+      "Clearer notifications: read chats leave the shade",
+      "Emoji flags, recent emoji, @mentions, drafts, starred messages",
+      "Search in chat, media links and docs, see who reacted, share meetings in chat"
     ]
   }
 }

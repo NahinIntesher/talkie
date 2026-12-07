@@ -111,8 +111,8 @@ class _RequiredUpdateScreen extends StatelessWidget {
     final t = prefs.t;
     final p = context.palette;
     final type = Theme.of(context).textTheme;
-    final buildLabel = digits('$latestBuild', prefs);
-    final installedLabel = digits('${updates.installed}', prefs);
+    final buildLabel = digits(updates.latestName ?? '$latestBuild', prefs);
+    final installedLabel = digits(updates.installedName ?? '${updates.installed}', prefs);
     return Scaffold(
       body: DecoratedBox(
         decoration: BoxDecoration(
@@ -253,6 +253,14 @@ class AppUpdateSettingsRow extends StatelessWidget {
             : t('নতুন আপডেট আছে', 'Update available'),
         style: TextStyle(fontWeight: FontWeight.w700, color: p.text),
       ),
+      subtitle: updates.installedName == null
+          ? null
+          : Text(
+              latest != null && updates.latestName != null
+                  ? '${t('সংস্করণ', 'Version')} ${digits(updates.installedName!, prefs)} → ${digits(updates.latestName!, prefs)}'
+                  : '${t('সংস্করণ', 'Version')} ${digits(updates.installedName!, prefs)}',
+              style: TextStyle(color: p.muted, fontSize: 12.5),
+            ),
       trailing: updates.checking
           ? const SizedBox.square(
               dimension: 18,
@@ -273,7 +281,7 @@ class AppUpdateSettingsRow extends StatelessWidget {
                   result == UpdateResult.current
                       ? t(
                           'সর্বশেষ সংস্করণ ইনস্টল করা আছে।',
-                          'You’re on the latest build.',
+                          'You’re on the latest version.',
                         )
                       : t(
                           'আপডেট যাচাই করা যায়নি। আবার চেষ্টা করুন।',

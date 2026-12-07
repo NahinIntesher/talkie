@@ -17,6 +17,7 @@
     "@talkie/e2ee": "*",
     "clsx": "^2.1.1",
     "livekit-client": "^2.25.0",
+    "lottie-react": "^3.1.2",
     "lucide-react": "^1.78.0",
     "motion": "^12.23.0",
     "next": "^16.4.6",

@@ -41,6 +41,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     final chat = context.read<Chat>();
     chat.start();
+    chat.onRead = (id) => unawaited(push.clearConversation(id, device: chat.session.deviceId));
     replies.start(chat);
     context.read<Calls>();
     context.read<Statuses>();

@@ -55,6 +55,14 @@ async function decrypt(messages: WireMessage[]): Promise<ChatMessage[]> {
 // ───────── Profiles ─────────
 
 let profileRequests = new Set<string>();
+/** Messages you starred, newest star first, across all chats. */
+export async function loadStarred(): Promise<ChatMessage[]> {
+  const { messages } = await retryTemporary(() => api<{ messages: WireMessage[] }>('/chat/starred'));
+  const list = await decrypt(messages);
+  void loadProfiles([...new Set(list.map((m) => m.senderId))]);
+  return list;
+}
+
 export async function loadProfiles(userIds: string[], { refresh = false } = {}) {
   const pending = profileRequests;
   const requested = [...new Set(userIds)].filter((id) => (refresh || !get().profiles[id]) && !pending.has(id));
@@ -304,6 +312,14 @@ function latestFromOthers(conversationId: string): string | null {
   return fromThread ?? fromSummary;
 }
 
+/** A chat you read (here or on another device) takes its notifications with it, as in WhatsApp. */
+function clearNotifications(conversationId: string) {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  void navigator.serviceWorker.getRegistrations().then((registrations) => Promise.all(registrations.map(async (registration) => {
+    for (const notice of await registration.getNotifications({ tag: conversationId })) notice.close();
+  }))).catch(() => {});
+}
+
 export function markRead(conversationId: string) {
   if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
   if (get().activeId !== conversationId) return;
@@ -312,6 +328,7 @@ export function markRead(conversationId: string) {
   if (!summary?.active && summary) return;
   if (summary && (summary.unreadCount > 0 || summary.markedUnread))
     set((state) => ({ conversations: { ...state.conversations, [conversationId]: { ...summary, unreadCount: 0, markedUnread: false } } }));
+  clearNotifications(conversationId);
   if (!latest || (readSent.get(conversationId) && !newer(latest, readSent.get(conversationId)!))) return;
   readSent.set(conversationId, latest);
   void api(`/chat/conversations/${conversationId}/read`, { method: 'POST', body: { messageId: latest } }).catch(() => readSent.delete(conversationId));
@@ -720,6 +737,7 @@ export async function markConversationRead(conversationId: string) {
   if (!summary) return;
   const wasMarked = summary.markedUnread;
   set((state) => ({ conversations: { ...state.conversations, [conversationId]: { ...summary, unreadCount: 0, markedUnread: false } } }));
+  clearNotifications(conversationId);
   if (wasMarked) await updateSettings(conversationId, { markedUnread: false });
   const last = summary.lastMessage;
   const me = get().me?.userId;
@@ -824,8 +842,17 @@ function bindRealtime() {
     else if (get().conversations[conversationId]?.lastMessage?.id === messageId) void reloadConversation(conversationId);
   });
 
-  on('chat:receipt', async ({ conversationId, userId }: { conversationId: string; userId: string }) => {
-    if (userId === get().me?.userId) return;
+  on('chat:receipt', async ({ conversationId, userId, kind }: { conversationId: string; userId: string; kind?: string }) => {
+    if (userId === get().me?.userId) {
+      // Read on your phone or another tab: the chat is read here too.
+      if (kind === 'read') {
+        clearNotifications(conversationId);
+        const summary = get().conversations[conversationId];
+        if (summary && (summary.unreadCount > 0 || summary.markedUnread))
+          set((state) => ({ conversations: { ...state.conversations, [conversationId]: { ...summary, unreadCount: 0, markedUnread: false } } }));
+      }
+      return;
+    }
     const { receipts } = await api<{ receipts: Receipts }>(`/chat/conversations/${conversationId}/receipts`);
     set((state) => ({ receipts: { ...state.receipts, [conversationId]: receipts } }));
   });

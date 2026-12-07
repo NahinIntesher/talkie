@@ -21,6 +21,8 @@ if (!$package -or !($badging | Select-String "^native-code: .*'arm64-v8a'")) {
     throw 'Expected a Talkie APK that supports ARM64.'
 }
 $version = [long]$package.Matches[0].Groups[1].Value
+$nameMatch = $badging | Select-String "versionName='([^']+)'"
+$versionName = if ($nameMatch) { $nameMatch.Matches[0].Groups[1].Value } else { $null }
 if (!$PSBoundParameters.ContainsKey('MinimumSupportedBuild')) { $MinimumSupportedBuild = $version }
 if ($MinimumSupportedBuild -le 0 -or $MinimumSupportedBuild -gt $version) { throw 'Minimum supported build must be positive and no greater than the APK version.' }
 $current = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
@@ -42,7 +44,7 @@ if ($source -ne (Resolve-Path -LiteralPath $download).Path) {
 if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sha256) {
     throw 'The download does not match the signed APK.'
 }
-$release = [ordered]@{ version = $version; minimumSupportedBuild = $MinimumSupportedBuild; sizeBytes = (Get-Item -LiteralPath $download).Length; sha256 = $sha256 }
+$release = [ordered]@{ version = $version; versionName = $versionName; minimumSupportedBuild = $MinimumSupportedBuild; sizeBytes = (Get-Item -LiteralPath $download).Length; sha256 = $sha256 }
 if ($NotesEnglish -or $NotesBangla) { $release['notes'] = @{ en = @($NotesEnglish | Where-Object { $_ }); bn = @($NotesBangla | Where-Object { $_ }) } }
 $release | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
 Write-Output "Talkie.apk and release metadata are ready for build $version."

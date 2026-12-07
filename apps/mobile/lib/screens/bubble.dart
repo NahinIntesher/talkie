@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -85,7 +86,7 @@ class _MessageBubbleState extends State<MessageBubble> {
         if (overlayTime)
           Stack(children: [
             if (m.attachments.length > 1) PhotoAlbum(attachments: m.attachments)
-            else AttachmentView(message: m, attachment: m.attachments.single, mine: mine),
+            else AttachmentView(message: m, attachment: m.attachments.single, mine: mine, radius: bare ? 0 : null),
             Positioned(right: 10, bottom: 6, left: 10, child: IgnorePointer(child: Align(
               alignment: Alignment.centerRight,
               child: time,
@@ -94,7 +95,7 @@ class _MessageBubbleState extends State<MessageBubble> {
         else
           for (final a in m.attachments) Padding(padding: EdgeInsets.only(bottom: (m.text ?? '').isNotEmpty ? 6 : 0), child: AttachmentView(message: m, attachment: a, mine: gold)),
         if (m.poll != null) PollView(message: m, mine: mine),
-        if ((m.text ?? '').isNotEmpty) Padding(padding: EdgeInsets.fromLTRB(media ? 6 : 0, overlayTime ? 5 : 0, media ? 6 : 0, 0), child: _LinkText(text: m.text!, color: fg)),
+        if ((m.text ?? '').isNotEmpty) Padding(padding: EdgeInsets.fromLTRB(media ? 6 : 0, overlayTime ? 5 : 0, media ? 6 : 0, 0), child: _LinkText(text: m.text!, color: fg, conversationId: m.conversationId)),
       ]);
     }
 
@@ -107,7 +108,7 @@ class _MessageBubbleState extends State<MessageBubble> {
     final bubble = callEntry ? _CallHistoryCard(message: m, mine: mine, shape: shape) : bare ? ConstrainedBox(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-        ClipRRect(borderRadius: radius, child: content),
+        widget.firstOfRun ? _TailedMedia(mine: mine, child: content) : ClipRRect(borderRadius: radius, child: content),
         if (progress != null) Padding(padding: const EdgeInsets.only(top: 5), child: SizedBox(width: 120, child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: p.brand, backgroundColor: p.text.withValues(alpha: 0.16)))),
       ]),
     ) : Container(
@@ -167,13 +168,16 @@ class _MessageBubbleState extends State<MessageBubble> {
                       bottom: -14,
                       right: mine ? 10 : null,
                       left: mine ? null : 10,
-                      child: Container(
+                      child: GestureDetector(
+                        onTap: () => showReactors(context, m),
+                        child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(99), border: Border.all(color: colors.wallpaper, width: 1.5)),
                         child: Text(
                           '${m.reactions.map((r) => r.emoji).take(3).join()}${m.reactions.fold<int>(0, (a, r) => a + r.userIds.length) > 1 ? ' ${m.reactions.fold<int>(0, (a, r) => a + r.userIds.length)}' : ''}',
                           style: TextStyle(fontSize: 13, color: p.muted, fontWeight: FontWeight.w700),
                         ),
+                      ),
                       ),
                     ),
                 ])),
@@ -183,6 +187,58 @@ class _MessageBubbleState extends State<MessageBubble> {
         ]),
       ),
     );
+  }
+}
+
+/// A photo or video with no bubble that still starts its run with a tail, as in WhatsApp:
+/// the tail is the picture's own corner, mirrored out past its edge.
+class _TailedMedia extends SingleChildRenderObjectWidget {
+  const _TailedMedia({required this.mine, required super.child});
+  final bool mine;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderTailedMedia(mine);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderTailedMedia renderObject) => renderObject.mine = mine;
+}
+
+class _RenderTailedMedia extends RenderProxyBox {
+  _RenderTailedMedia(this._mine);
+  bool _mine;
+  set mine(bool value) {
+    if (value == _mine) return;
+    _mine = value;
+    markNeedsPaint();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => child != null;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child == null) return;
+    const r = Radius.circular(18);
+    final rect = Offset.zero & size;
+    final body = RRect.fromRectAndCorners(rect, topLeft: _mine ? r : Radius.zero, topRight: _mine ? Radius.zero : r, bottomLeft: r, bottomRight: r);
+    context.pushClipRRect(needsCompositing, offset, rect, body, (c, o) => c.paintChild(child, o));
+    final edge = _mine ? size.width : 0.0;
+    final sign = _mine ? 1.0 : -1.0;
+    final tip = Path()
+      ..moveTo(edge - sign * 1, 0)
+      ..lineTo(edge + sign * 5, 0)
+      ..quadraticBezierTo(edge + sign * 6.5, 0, edge + sign * 5, 1.8)
+      ..quadraticBezierTo(edge + sign * 2, 5.5, edge, 10)
+      ..lineTo(edge - sign * 1, 10)
+      ..close();
+    // The strip just inside the edge, mirrored outward, fills the tail with the picture.
+    final mirror = Matrix4.identity()
+      ..translateByDouble(2 * edge, 0, 0, 1)
+      ..scaleByDouble(-1, 1, 1, 1);
+    context.pushClipPath(needsCompositing, offset, tip.getBounds(), tip, (c, o) {
+      c.pushTransform(needsCompositing, o, mirror, (c2, o2) => c2.paintChild(child, o2));
+    });
   }
 }
 
@@ -245,13 +301,14 @@ class _CallHistoryCard extends StatelessWidget {
     final meta = mine ? colors.meta : p.muted;
     final accent = missed ? p.danger : (mine ? colors.ink : p.brand);
     final calls = context.read<Calls?>();
-    return Material(
-      color: Colors.transparent,
-      child: Ink(
-        decoration: ShapeDecoration(
-          color: mine ? colors.bubble : colors.incoming,
-          shape: shape,
-        ),
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: mine ? colors.bubble : colors.incoming,
+        shape: shape,
+        shadows: [BoxShadow(color: Colors.black.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.13 : 0.06), blurRadius: 1.5, offset: const Offset(0, 1))],
+      ),
+      child: Material(
+        type: MaterialType.transparency,
         child: InkWell(
           customBorder: shape,
           onTap: calls == null ? null : () async {
@@ -318,9 +375,31 @@ class _ReplyQuote extends StatelessWidget {
 
 /// Message text with tappable links.
 class _LinkText extends StatelessWidget {
-  const _LinkText({required this.text, required this.color});
+  const _LinkText({required this.text, required this.color, this.conversationId});
   final String text;
   final Color color;
+  final String? conversationId;
+
+  /// Plain text with group members' @names in bold.
+  void _plain(BuildContext context, String part, List<InlineSpan> spans) {
+    final chat = context.read<Chat>();
+    final members = conversationId == null ? null : chat.members[conversationId];
+    if (members == null || members.length < 3 || !part.contains('@')) {
+      spans.add(TextSpan(text: part));
+      return;
+    }
+    final names = {for (final m in members) chat.nameOf(m.userId, you: chat.profiles[m.userId]?.name ?? '')}
+      ..removeWhere((n) => n.isEmpty || n == '…');
+    final sorted = names.toList()..sort((a, b) => b.length.compareTo(a.length));
+    final pattern = RegExp('@(${sorted.map(RegExp.escape).join('|')})');
+    var at = 0;
+    for (final match in pattern.allMatches(part)) {
+      if (match.start > at) spans.add(TextSpan(text: part.substring(at, match.start)));
+      spans.add(TextSpan(text: match[0], style: const TextStyle(fontWeight: FontWeight.w800)));
+      at = match.end;
+    }
+    if (at < part.length) spans.add(TextSpan(text: part.substring(at)));
+  }
   static final _link = RegExp(r'(https?://[^\s]+)');
   static final _meet = RegExp(r'^/meet/([a-z]{3}-[a-z]{4}-[a-z]{3})/?$');
 
@@ -355,7 +434,7 @@ class _LinkText extends StatelessWidget {
     final spans = <InlineSpan>[];
     var last = 0;
     for (final match in _link.allMatches(text)) {
-      if (match.start > last) spans.add(TextSpan(text: text.substring(last, match.start)));
+      if (match.start > last) _plain(context, text.substring(last, match.start), spans);
       final url = match[0]!;
       spans.add(WidgetSpan(
         alignment: PlaceholderAlignment.baseline,
@@ -367,7 +446,108 @@ class _LinkText extends StatelessWidget {
       ));
       last = match.end;
     }
-    if (last < text.length) spans.add(TextSpan(text: text.substring(last)));
+    if (last < text.length) _plain(context, text.substring(last), spans);
     return Text.rich(TextSpan(style: style, children: spans));
+  }
+}
+
+
+/// WhatsApp's reaction list: who reacted with what, a tab per emoji; tap your own to take it back.
+Future<void> showReactors(BuildContext context, ChatMessage m) {
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    backgroundColor: context.palette.surface,
+    builder: (sheet) => _Reactors(message: m),
+  );
+}
+
+class _Reactors extends StatefulWidget {
+  const _Reactors({required this.message});
+  final ChatMessage message;
+  @override
+  State<_Reactors> createState() => _ReactorsState();
+}
+
+class _ReactorsState extends State<_Reactors> {
+  String? only;
+
+  @override
+  Widget build(BuildContext context) {
+    final chat = context.watch<Chat>();
+    final prefs = context.read<Prefs>();
+    final t = prefs.t;
+    final p = context.palette;
+    final live = chat.threads[widget.message.conversationId]?.items.where((x) => x.id == widget.message.id).firstOrNull ?? widget.message;
+    final reactions = live.reactions;
+    final total = reactions.fold<int>(0, (a, r) => a + r.userIds.length);
+    final rows = [
+      for (final r in reactions)
+        if (only == null || only == r.emoji)
+          for (final id in r.userIds) (emoji: r.emoji, userId: id),
+    ]..sort((a, b) => a.userId == chat.me ? -1 : b.userId == chat.me ? 1 : 0);
+    Widget chip(String? emoji, String label) {
+      final on = only == emoji;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+          selected: on,
+          showCheckmark: false,
+          label: Text(label, style: TextStyle(fontWeight: FontWeight.w800, color: on ? p.brand : p.text)),
+          selectedColor: p.brandSoft,
+          backgroundColor: p.surface2,
+          side: BorderSide(color: on ? p.brand.withValues(alpha: 0.5) : Colors.transparent),
+          shape: const StadiumBorder(),
+          onSelected: (_) => setState(() => only = emoji),
+        ),
+      );
+    }
+
+    if (reactions.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) Navigator.of(context).maybePop();
+      });
+    }
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+            child: Text(t('${digits('$total', prefs)}টি রিঅ্যাকশন', total == 1 ? '1 reaction' : '$total reactions'),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.text)),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(children: [
+              chip(null, '${t('সব', 'All')} ${digits('$total', prefs)}'),
+              for (final r in reactions) chip(r.emoji, '${r.emoji} ${digits('${r.userIds.length}', prefs)}'),
+            ]),
+          ),
+          const SizedBox(height: 6),
+          Flexible(
+            child: ListView.builder(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 12),
+              itemCount: rows.length,
+              itemBuilder: (_, i) {
+                final row = rows[i];
+                final me = row.userId == chat.me;
+                return ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                  leading: Avatar(name: chat.nameOf(row.userId), url: chat.profiles[row.userId]?.avatarUrl, size: 42),
+                  title: Text(me ? t('আপনি', 'You') : chat.nameOf(row.userId), style: TextStyle(fontWeight: FontWeight.w700, color: p.text)),
+                  subtitle: me ? Text(t('সরাতে ট্যাপ করুন', 'Tap to remove'), style: TextStyle(color: p.subtle, fontSize: 12.5)) : null,
+                  trailing: Text(row.emoji, style: const TextStyle(fontSize: 24)),
+                  onTap: me ? () => chat.react(live.conversationId, live.id, null).catchError((Object _) {}) : null,
+                );
+              },
+            ),
+          ),
+        ]),
+      ),
+    );
   }
 }

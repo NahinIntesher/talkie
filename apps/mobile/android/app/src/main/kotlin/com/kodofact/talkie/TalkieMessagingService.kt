@@ -34,6 +34,15 @@ class TalkieMessagingService : FlutterFirebaseMessagingService() {
             }
             "call" -> if (!MainActivity.visible && notifications.areNotificationsEnabled()) ring(message)
             "message" -> if (!MainActivity.visible && notifications.areNotificationsEnabled()) postMessage(message, device, notifications)
+            // You read this chat somewhere: its card leaves the shade (a bubble keeps its own).
+            "read" -> {
+                val conversation = data["conversationId"]?.takeIf(idPattern::matches) ?: return
+                val id = conversation.hashCode() and Int.MAX_VALUE
+                val bubbled = Build.VERSION.SDK_INT >= 30 && notifications.activeNotifications.any {
+                    it.id == id && it.tag == conversation && it.notification.bubbleMetadata != null
+                }
+                if (!bubbled) notifications.cancel(conversation, id)
+            }
         }
     }
 

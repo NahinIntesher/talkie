@@ -1,12 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { NewChatDialog } from './new-chat-dialog';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Archive, ArrowLeft, BellOff, BellRing, ChevronDown, Copy, Eraser, Forward, MailOpen, MoreVertical, Palette, Phone, Pin, PinOff, Reply, Trash2, Users, Video, X } from 'lucide-react';
+import { Archive, ArrowLeft, BellOff, BellRing, ChevronDown, ChevronUp, Copy, Images, Search, UserPlus, UsersRound, Eraser, Forward, MailOpen, MoreVertical, Palette, Phone, Pin, PinOff, Reply, Trash2, Users, Video, X } from 'lucide-react';
 import { DELETE_FOR_EVERYONE_WINDOW_MS } from '@talkie/contracts';
 import { Avatar, Button, IconButton } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
+import { ChatPicker } from './chat-picker';
+import { MediaDialog } from './media-dialog';
 import { useToast } from '@/components/ui/toast';
 import { api, ApiError } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
@@ -33,6 +37,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const me = state.me?.userId;
   const { preset } = useChatTheme(me, conversationId);
   const [themeOpen, setThemeOpen] = useState(false);
+  const [newGroup, setNewGroup] = useState(false);
   const themeLabel = locale === 'bn' ? 'চ্যাট থিম' : 'Chat theme';
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -55,6 +60,13 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const scrollIntent = useRef(0);
   const [dropped, setDropped] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [mediaOpen, setMediaOpen] = useState(false);
+  // Search in this chat: newest match first, up/down step through them.
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<string[]>([]);
+  const [hitIndex, setHitIndex] = useState(0);
+  const [searchBusy, setSearchBusy] = useState(false);
 
   // Remember where unread messages began when the chat was opened.
   useEffect(() => {
@@ -157,6 +169,49 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
     [conversationId],
   );
 
+  // A message picked elsewhere (such as from starred messages) arrives as ?m=; scroll to it once the chat has loaded.
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const focusId = searchParams.get('m');
+  const loaded = !!thread?.items.length;
+  useEffect(() => {
+    if (!focusId || !loaded) return;
+    const timer = setTimeout(() => {
+      void jumpTo(focusId);
+      router.replace(`/app?c=${conversationId}`, { scroll: false });
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [focusId, loaded, jumpTo, router, conversationId]);
+
+  const runSearch = useCallback(async () => {
+    const needle = query.trim().toLowerCase();
+    const find = () => [...(useChat.getState().threads[conversationId]?.items ?? [])].reverse()
+      .filter((m) => !m.deletedAt && m.kind !== 'system' && m.kind !== 'call' && (
+        (m.body?.text ?? '').toLowerCase().includes(needle) ||
+        ((m.body?.attachments as Array<{ name?: string }> | undefined) ?? []).some((a) => (a.name ?? '').toLowerCase().includes(needle))))
+      .map((m) => m.id);
+    if (!needle) { setHits([]); return; }
+    let found = find();
+    if (!found.length) {
+      setSearchBusy(true);
+      for (let page = 0; page < 12 && !found.length && useChat.getState().threads[conversationId]?.hasMore; page++) {
+        if (!await engine.loadOlder(conversationId)) break;
+        found = find();
+      }
+      setSearchBusy(false);
+    }
+    setHits(found);
+    setHitIndex(0);
+    if (found[0]) void jumpTo(found[0]);
+    else toast(locale === 'bn' ? 'কিছু পাওয়া যায়নি' : 'No results', 'info');
+  }, [query, conversationId, jumpTo, toast, locale]);
+  const stepSearch = (by: number) => {
+    const next = Math.min(hits.length - 1, Math.max(0, hitIndex + by));
+    setHitIndex(next);
+    if (hits[next]) void jumpTo(hits[next]);
+  };
+  const closeSearch = () => { setSearching(false); setQuery(''); setHits([]); };
+
   const fail = useCallback((error: unknown) => toast(error instanceof ApiError && error.code !== 'network' ? error.message : locale === 'bn' ? 'কিছু একটা সমস্যা হয়েছে।' : 'Something went wrong.', 'error'), [toast, locale]);
 
   const actions = useMemo<BubbleActions>(
@@ -208,6 +263,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const typers = Object.keys(state.typing[conversationId] ?? {}).filter((id) => id !== me);
   const myRole = members?.find((m) => m.userId === me)?.role ?? conversation.role;
   const isAdmin = myRole === 'admin' || myRole === 'owner';
+  const canAddMembers = conversation.kind === 'group' && conversation.active && (isAdmin || conversation.group?.addMemberPolicy === 'all');
   const pins = (state.pins[conversationId] ?? []).map((id) => items.find((m) => m.id === id)).filter((m): m is ChatMessage => !!m);
 
   const subtitle = (() => {
@@ -295,6 +351,19 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
           {selected.every(engine.canForward) && <IconButton label={forwardLabel} disabled={processingSelection} onClick={() => setForwarding(selected)}><Forward className="size-5" /></IconButton>}
           <IconButton label={s.delete} disabled={processingSelection} onClick={() => setBulkDelete(true)}><Trash2 className="size-5" /></IconButton>
         </header>
+      ) : searching ? (
+        <header className="z-10 flex h-16 shrink-0 items-center gap-1.5 border-b border-border bg-surface/95 px-2 backdrop-blur sm:px-4">
+          <IconButton label={locale === 'bn' ? 'খোঁজা বন্ধ করুন' : 'Close search'} onClick={closeSearch}><ArrowLeft className="size-5" /></IconButton>
+          <form className="flex min-w-0 flex-1" onSubmit={(event) => { event.preventDefault(); void runSearch(); }}>
+            <input autoFocus value={query} onChange={(event) => { setQuery(event.target.value); setHits([]); }} onKeyDown={(event) => event.key === 'Escape' && closeSearch()}
+              placeholder={locale === 'bn' ? 'এই চ্যাটে খুঁজুন…' : 'Search…'} aria-label={locale === 'bn' ? 'এই চ্যাটে খুঁজুন' : 'Search this chat'}
+              className="h-10 min-w-0 flex-1 rounded-xl bg-surface-2 px-3 text-sm outline-none focus:ring-2 focus:ring-[var(--ring)]" />
+          </form>
+          {searchBusy ? <span className="size-5 animate-spin rounded-full border-2 border-brand border-t-transparent" aria-hidden />
+            : hits.length > 0 && <span className="px-1 text-sm font-bold text-muted tabular-nums">{(hitIndex + 1).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en')}/{hits.length.toLocaleString(locale === 'bn' ? 'bn-BD' : 'en')}</span>}
+          <IconButton label={locale === 'bn' ? 'আগের মিল' : 'Older match'} disabled={hitIndex >= hits.length - 1} onClick={() => stepSearch(1)}><ChevronUp className="size-5" /></IconButton>
+          <IconButton label={locale === 'bn' ? 'পরের মিল' : 'Newer match'} disabled={hitIndex <= 0} onClick={() => stepSearch(-1)}><ChevronDown className="size-5" /></IconButton>
+        </header>
       ) : <header className="z-10 flex h-16 shrink-0 items-center gap-2 border-b border-border bg-surface/95 px-2 backdrop-blur sm:px-4">
         <IconButton label={s.cancel} onClick={onBack} className="md:hidden">
           <ArrowLeft className="size-5" />
@@ -330,7 +399,11 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
             </IconButton>
           )}
           items={[
+            ...(canAddMembers ? [{ label: locale === 'bn' ? 'সদস্য যোগ করুন' : 'Add members', icon: <UserPlus />, onSelect: onInfo }] : []),
+            ...(conversation.kind === 'direct' && !self ? [{ label: locale === 'bn' ? 'নতুন গ্রুপ' : 'New group', icon: <UsersRound />, onSelect: () => setNewGroup(true) }] : []),
             { label: self ? s.info : conversation.kind === 'group' ? s.groupInfo : s.contactInfo, icon: <Users />, onSelect: onInfo },
+            { label: locale === 'bn' ? 'খুঁজুন' : 'Search', icon: <Search />, onSelect: () => setSearching(true) },
+            { label: conversation.kind === 'group' ? (locale === 'bn' ? 'গ্রুপের মিডিয়া' : 'Group media') : (locale === 'bn' ? 'মিডিয়া, লিংক ও ডকস' : 'Media, links and docs'), icon: <Images />, onSelect: () => setMediaOpen(true) },
             { label: themeLabel, icon: <Palette />, onSelect: () => setThemeOpen(true) },
             { label: muted ? s.unmute : s.mute, icon: muted ? <BellRing /> : <BellOff />, onSelect: () => void engine.updateSettings(conversationId, { mutedUntil: muted ? null : new Date(Date.now() + 8 * 3600_000).toISOString() }).catch(fail) },
             { label: conversation.pinned ? s.unpinChat : s.pinChat, icon: conversation.pinned ? <PinOff /> : <Pin />, onSelect: () => void engine.updateSettings(conversationId, { pinned: !conversation.pinned }).catch(fail) },
@@ -571,18 +644,31 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
       </div>
 
       {/* Delete */}
-      <Dialog open={!!forwarding} onClose={() => setForwarding(null)} title={locale === 'bn' ? 'বার্তা ফরওয়ার্ড করুন' : forwarding?.length === 1 ? 'Forward message' : 'Forward messages'}>
-        <div className="max-h-[55vh] space-y-1 overflow-y-auto px-5 pb-5">
-          {Object.values(state.conversations).filter((item) => item.active).map((item) => (
-            <Button key={item.id} block variant="secondary" onClick={() => {
-              if (!forwarding || processingSelection) return;
-              setForwarding(null);
-              void runOnMessages(forwarding, (message) => engine.forwardMessage(item.id, message))
-                .then((ok) => { if (ok) toast(locale === 'bn' ? 'বার্তা ফরওয়ার্ড হয়েছে' : forwarding.length === 1 ? 'Message forwarded' : 'Messages forwarded', 'success'); });
-            }}>{conversationTitle(state, item, s.you)}</Button>
-          ))}
-        </div>
-      </Dialog>
+      <MediaDialog conversationId={conversationId} open={mediaOpen} onClose={() => setMediaOpen(false)} />
+      {conversation.kind === 'direct' && conversation.peerId && (
+        <NewChatDialog
+          open={newGroup}
+          group={state.profiles[conversation.peerId] ? [state.profiles[conversation.peerId]!] : []}
+          onClose={() => setNewGroup(false)}
+          onOpened={(id) => router.push(`/app?c=${id}`, { scroll: false })}
+        />
+      )}
+      <ChatPicker
+        open={!!forwarding}
+        title={locale === 'bn' ? 'ফরওয়ার্ড করুন' : 'Forward to'}
+        onClose={() => setForwarding(null)}
+        onPick={(targets) => {
+          const messages = forwarding;
+          if (!messages || processingSelection) return;
+          setForwarding(null);
+          void runOnMessages(messages, async (message) => { for (const target of targets) await engine.forwardMessage(target.id, message); })
+            .then((ok) => {
+              if (!ok) return;
+              const one = targets.length === 1 ? conversationTitle(state, targets[0]!, s.you) : null;
+              toast(locale === 'bn' ? (one ? `${one}-কে পাঠানো হয়েছে` : `${targets.length.toLocaleString('bn-BD')}টি চ্যাটে পাঠানো হয়েছে`) : (one ? `Sent to ${one}` : `Sent to ${targets.length} chats`), 'success');
+            });
+        }}
+      />
       <Dialog open={bulkDelete && selecting} onClose={() => setBulkDelete(false)} title={selected.length === 1 ? s.deleteTitle : locale === 'bn' ? `${selected.length.toLocaleString('bn-BD')}টি বার্তা মুছবেন?` : `Delete ${selected.length} messages?`}>
         <div className="flex flex-col gap-2 px-5 pb-5">
           {canDeleteAllForEveryone && <Button variant="danger" block onClick={() => {

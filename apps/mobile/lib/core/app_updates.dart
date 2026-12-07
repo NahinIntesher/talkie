@@ -14,16 +14,24 @@ enum UpdateResult { available, current, unavailable }
 class AppUpdates extends ChangeNotifier {
   AppUpdates({http.Client? client, Future<int?> Function()? readVersion})
     : _client = client ?? http.Client(),
-      _readVersion = readVersion ?? _installedBuild;
+      _readVersion = readVersion ?? _installedBuild,
+      _readName = readVersion == null ? _installedVersionName : _noName;
 
   final http.Client _client;
   final Future<int?> Function() _readVersion;
+  final Future<String?> Function() _readName;
+
+  static Future<String?> _noName() async => null;
+  static Future<String?> _installedVersionName() =>
+      const MethodChannel('talkie/app-info').invokeMethod<String>('versionName').timeout(const Duration(seconds: 2)).catchError((Object _) => null);
   Future<UpdateResult>? _pending;
   DateTime? _lastCheck;
   UpdateResult? _lastResult;
   int? _installed;
   int? _latest;
   int? _minimum;
+  String? _installedName;
+  String? _latestName;
   bool _disposed = false;
   AppLifecycleListener? _lifecycle;
   Timer? _foregroundChecks;
@@ -33,6 +41,11 @@ class AppUpdates extends ChangeNotifier {
   bool get supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   int? get installed => _installed;
+
+  /// What people see, such as 0.1.0; the build number stays internal.
+  // Builds before 4048 carried a placeholder name (1.0.0), so they show their number instead.
+  String? get installedName => (_installed ?? 0) < 4048 ? null : _installedName;
+  String? get latestName => _latestName;
   int? get available =>
       _installed != null && _latest != null && _latest! > _installed!
       ? _latest
@@ -62,6 +75,7 @@ class AppUpdates extends ChangeNotifier {
     queryParameters: {
       'lang': locale,
       if (_installed != null) 'from': _installed.toString(),
+      'name': ?installedName,
     },
   );
 
@@ -91,6 +105,7 @@ class AppUpdates extends ChangeNotifier {
   Future<UpdateResult> _fetch() async {
     try {
       _installed ??= await _readVersion().timeout(const Duration(seconds: 2));
+      _installedName ??= await _readName();
       if (_disposed || _installed == null || _installed! <= 0) {
         return UpdateResult.unavailable;
       }
@@ -119,9 +134,9 @@ class AppUpdates extends ChangeNotifier {
       if (response.statusCode != 200) return UpdateResult.unavailable;
       final data = jsonDecode(response.body);
       if (_disposed) return UpdateResult.unavailable;
-      final previous = (_latest, _minimum);
+      final previous = (_latest, _minimum, _latestName);
       if (!_readRelease(data)) return UpdateResult.unavailable;
-      if (previous != (_latest, _minimum)) {
+      if (previous != (_latest, _minimum, _latestName)) {
         notifyListeners();
         try {
           await _storage
@@ -130,6 +145,7 @@ class AppUpdates extends ChangeNotifier {
                 value: jsonEncode({
                   'version': _latest,
                   'minimumSupportedBuild': _minimum,
+                  'versionName': _latestName,
                 }),
               )
               .timeout(const Duration(seconds: 2));
@@ -157,6 +173,8 @@ class AppUpdates extends ChangeNotifier {
     }
     _latest = latest;
     _minimum = minimum;
+    final name = data is Map ? data['versionName'] : null;
+    _latestName = name is String && name.isNotEmpty ? name : null;
     return true;
   }
 

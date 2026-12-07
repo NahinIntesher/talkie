@@ -36,10 +36,12 @@ import {
   Video,
   VideoOff,
   X,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { Track, type Participant } from 'livekit-client';
 import { Avatar, Button, Switch } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
+import { ShareMeetingInChat } from './share-in-chat';
 import { Gallery, VideoTile } from '@/components/call/video-tile';
 import { AudioOutputButton } from '@/components/call/audio-output';
 import Link from 'next/link';
@@ -149,6 +151,7 @@ const copy = {
     allowUnmute: 'Turn on their microphone',
     allowVideo: 'Turn on their video',
     lock: 'Lock the meeting',
+    shareInChat: 'Share in chat',
     access: 'Meeting access',
     open: 'Open: anyone with the link',
     trusted: 'Trusted: invited people join, others ask',
@@ -260,6 +263,7 @@ const copy = {
     allowUnmute: 'মাইক্রোফোন চালু করা',
     allowVideo: 'ভিডিও চালু করা',
     lock: 'মিটিং লক করুন',
+    shareInChat: 'চ্যাটে শেয়ার করুন',
     access: 'মিটিংয়ে প্রবেশ',
     open: 'খোলা: লিংক আছে এমন যে কেউ',
     trusted: 'বিশ্বস্ত: আমন্ত্রিতরা সরাসরি, অন্যরা অনুরোধ করবে',
@@ -1322,6 +1326,7 @@ function ControlsPanel({ t }: { t: T }) {
 function InfoPanel({ t }: { t: T }) {
   const meeting = useMeet((s) => s.meeting)!;
   const [copied, setCopied] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const link = `${location.origin}/meet/${meeting.code}`;
   return (
     <div className="space-y-4">
@@ -1336,6 +1341,10 @@ function InfoPanel({ t }: { t: T }) {
       >
         {copied ? t.copied : t.copy}
       </Button>
+      <Button variant="secondary" leading={<MessageSquarePlus className="size-4" />} onClick={() => setSharing(true)}>
+        {t.shareInChat}
+      </Button>
+      <ShareMeetingInChat meeting={sharing ? meeting : null} onClose={() => setSharing(false)} />
     </div>
   );
 }

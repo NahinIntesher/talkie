@@ -39,6 +39,20 @@ class Chat extends ChangeNotifier {
   final Map<String, Profile> profiles = {};
   final Map<String, Map<String, int>> typing = {};
   final Map<String, bool> online = {};
+
+  /// Unsent text per chat, kept in memory only (end-to-end encrypted text never goes to disk).
+  final Map<String, String> drafts = {};
+
+  void setDraft(String conversationId, String value) {
+    final text = value.trim().isEmpty ? null : value;
+    if (drafts[conversationId] == text) return;
+    if (text == null) {
+      drafts.remove(conversationId);
+    } else {
+      drafts[conversationId] = text;
+    }
+    notifyListeners();
+  }
   final Map<String, double> uploads = {};
   final _uploadRetries = <String, Future<({Json? body, List<String> mediaIds})> Function(String)>{};
   String? activeId;
@@ -530,8 +544,12 @@ class Chat extends ChangeNotifier {
 
   bool appVisible = true;
 
+  /// Called when a chat is read here, so the phone clears its notifications for it.
+  void Function(String conversationId)? onRead;
+
   void markRead(String conversationId) {
     if (!appVisible || activeId != conversationId) return;
+    onRead?.call(conversationId);
     final summary = conversations[conversationId];
     if (summary != null && !summary.active) return;
     if (summary != null && (summary.unreadCount > 0 || summary.markedUnread)) {
@@ -771,6 +789,14 @@ class Chat extends ChangeNotifier {
     await _refreshMessage(conversationId, messageId);
   }
 
+  /// Messages you starred, newest star first, across all chats.
+  Future<List<ChatMessage>> starredMessages() async {
+    final data = await retryTemporary(() => api.get('/chat/starred')) as Json;
+    final messages = await _decrypt((data['messages'] as List).cast<Json>());
+    loadProfiles(messages.map((m) => m.senderId));
+    return messages;
+  }
+
   Future<void> pin(String conversationId, String messageId, bool pinned) async {
     await api.put('/chat/messages/$messageId/pin', {'pinned': pinned, 'seconds': 604800});
     await reload(conversationId);
@@ -847,6 +873,7 @@ class Chat extends ChangeNotifier {
   Future<void> markConversationRead(String conversationId) async {
     final summary = conversations[conversationId];
     if (summary == null) return;
+    onRead?.call(conversationId);
     final wasMarked = summary.markedUnread;
     summary.json['unreadCount'] = 0;
     summary.json['markedUnread'] = false;
@@ -1055,7 +1082,20 @@ class Chat extends ChangeNotifier {
 
     socket.on('chat:receipt', (raw) async {
       final data = _asJson(raw);
-      if (data['userId'] == me) return;
+      if (data['userId'] == me) {
+        // Read on another of your devices: read here too, and its notification goes.
+        final id = data['conversationId'];
+        if (data['kind'] == 'read' && id is String) {
+          final summary = conversations[id];
+          if (summary != null && (summary.unreadCount > 0 || summary.markedUnread)) {
+            summary.json['unreadCount'] = 0;
+            summary.json['markedUnread'] = false;
+            _changed();
+          }
+          onRead?.call(id);
+        }
+        return;
+      }
       final conversationId = data['conversationId'] as String;
       try {
         final result = await api.get('/chat/conversations/$conversationId/receipts');

@@ -3,14 +3,17 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Archive, BellOff, Check, CheckCheck, ChevronDown, Clock, EllipsisVertical, MessageCirclePlus, Pin, Search, Users, X } from 'lucide-react';
+import { Archive, BellOff, Check, CheckCheck, ChevronDown, Clock, EllipsisVertical, MessageCirclePlus, Pin, Search, Star, Users, X } from 'lucide-react';
 import { Avatar, IconButton } from '@/components/ui/primitives';
 import { Menu } from '@/components/ui/overlay';
+import { EmptyState } from '@/components/ui/empty-state';
 import { FloatingMenu, useChatActions, type ActionItem } from './chat-actions';
 import { useI18n } from '@/lib/i18n';
 import { conversationTitle, nameOf, orderedConversations, useChat, type ChatState } from '@/lib/chat/store';
 import { chatStrings, listTime } from '@/lib/chat/strings';
 import { previewText } from './text';
+import { draftOf } from './composer';
+import { StarredDialog } from './starred-dialog';
 import { useStatus } from '@/lib/chat/status';
 import { useRouter } from 'next/navigation';
 import { CHAT_SEARCH_ID } from '@/components/ui/shortcuts';
@@ -77,6 +80,7 @@ export function ConversationList({
     return () => document.removeEventListener('keydown', onKey);
   }, [selecting, clearSelection]);
 
+  const [starred, setStarred] = useState(false);
   const looksLikeUsername = /^@?[a-z0-9._]{3,32}$/i.test(query.trim());
 
   return (
@@ -88,6 +92,9 @@ export function ConversationList({
           <h1 className="text-2xl font-extrabold tracking-tight">{t.app.chats}</h1>
           <div className="flex items-center gap-1">
             <ConnectionBadge />
+            <IconButton label={locale === 'bn' ? 'তারকাচিহ্নিত বার্তা' : 'Starred messages'} onClick={() => setStarred(true)}>
+              <Star className="size-5" />
+            </IconButton>
             <IconButton label={s.newChat} onClick={() => onNewChat()}>
               <MessageCirclePlus className="size-5" />
             </IconButton>
@@ -158,25 +165,19 @@ export function ConversationList({
           ))}
         </AnimatePresence>
         {state.ready && !list.length && (
-          <div className="flex flex-col items-center px-8 py-16 text-center">
-            <div className="relative">
-              <div className="absolute inset-0 rounded-full bg-brand-gradient opacity-25 blur-2xl" />
-              <span className="relative inline-flex size-20 items-center justify-center rounded-[1.6rem] bg-brand-soft text-brand">
-                {query ? <Search className="size-9" aria-hidden /> : <MessageCirclePlus className="size-9" aria-hidden />}
-              </span>
-            </div>
-            <h2 className="mt-6 text-lg font-bold">{query ? s.noResults : t.app.emptyChatsTitle}</h2>
-            {!query && (
-              <>
-                <button onClick={() => onNewChat()} className="bg-brand-gradient mt-6 rounded-2xl px-5 py-2.5 text-sm font-semibold text-on-brand shadow-card">
-                  {s.startChat}
-                </button>
-              </>
+          <EmptyState
+            kind={query ? 'search' : 'chat'}
+            title={query ? s.noResults : t.app.emptyChatsTitle}
+            action={!query && (
+              <button onClick={() => onNewChat()} className="bg-brand-gradient rounded-2xl px-5 py-2.5 text-sm font-semibold text-on-brand shadow-card">
+                {s.startChat}
+              </button>
             )}
-          </div>
+          />
         )}
         {!state.ready && <ListSkeleton />}
       </div>
+      <StarredDialog open={starred} onClose={() => setStarred(false)} />
       <FloatingMenu at={menu} items={menu ? actions.items([menu.id], { all: visibleIds }).filter((item) => item.key !== 'all') : []} onClose={() => setMenu(null)} label={actions.moreLabel} />
       {actions.dialogs}
     </section>
@@ -243,6 +244,7 @@ const Row = memo(function Row({
   const last = conversation.lastMessage;
   const mine = last?.senderId === state.me?.userId;
   const typers = Object.keys(state.typing[id] ?? {});
+  const draft = !active && !typers.length ? draftOf(id) : undefined;
   const unread = conversation.unreadCount > 0 || conversation.markedUnread;
   const online = conversation.peerId && conversation.peerId !== state.me?.userId ? state.presence[conversation.peerId]?.online : false;
   const cancelPress = () => {
@@ -316,7 +318,12 @@ const Row = memo(function Row({
         </span>
         <span className="mt-0.5 flex items-center gap-1.5">
           <span className={clsx('flex min-w-0 flex-1 items-center gap-1 truncate text-sm', unread ? 'text-text' : 'text-muted')}>
-            {typers.length ? (
+            {draft ? (
+              <span className="truncate">
+                <span className="font-semibold text-danger">{locale === 'bn' ? 'খসড়া: ' : 'Draft: '}</span>
+                {draft.replace(/\s+/g, ' ')}
+              </span>
+            ) : typers.length ? (
               <span className="truncate font-medium text-success">{conversation.kind === 'group' ? s.typingIn.replace('{name}', nameOf(state, typers[0]!, s.you)) : s.typing}</span>
             ) : last ? (
               <>

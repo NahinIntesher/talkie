@@ -19,25 +19,51 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 
 class AttachmentView extends StatelessWidget {
-  const AttachmentView({super.key, required this.message, required this.attachment, required this.mine});
+  const AttachmentView({super.key, required this.message, required this.attachment, required this.mine, this.radius});
   final ChatMessage message;
   final Json attachment;
   final bool mine;
+
+  /// Corner rounding for a photo or video; the bubble may clip it itself (0).
+  final double? radius;
 
   @override
   Widget build(BuildContext context) {
     final pending = (attachment['key'] as String? ?? '').isEmpty;
     switch (message.kind) {
       case 'image':
-        return _Visual(attachment: attachment, pending: pending, video: false);
+        return _Visual(attachment: attachment, pending: pending, video: false, radius: radius);
       case 'video':
-        return _Visual(attachment: attachment, pending: pending, video: true);
+        return _Visual(attachment: attachment, pending: pending, video: true, radius: radius);
       case 'voice':
         return _Voice(attachment: attachment, mine: mine, pending: pending);
       default:
         return _Document(attachment: attachment, mine: mine, pending: pending,
           progress: context.select<Chat, double?>((chat) => chat.uploads[message.id]), failed: message.local == 'failed');
     }
+  }
+}
+
+/// One photo or video as a square tile (for a chat's media grid); tap to open it full screen.
+class MediaThumb extends StatelessWidget {
+  const MediaThumb({super.key, required this.message, required this.attachment});
+  final ChatMessage message;
+  final Json attachment;
+
+  @override
+  Widget build(BuildContext context) {
+    final video = message.kind == 'video';
+    return GestureDetector(
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaViewer(attachment: attachment, video: video))),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: Stack(fit: StackFit.expand, children: [
+          FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: _Visual(key: ValueKey(attachment['mediaId']), attachment: attachment, pending: false, video: video, tile: true)),
+          if (video)
+            const Positioned(left: 6, bottom: 5, child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 22, shadows: [Shadow(color: Color(0x99000000), blurRadius: 6)])),
+        ]),
+      ),
+    );
   }
 }
 
@@ -92,11 +118,12 @@ class PhotoAlbum extends StatelessWidget {
 }
 
 class _Visual extends StatefulWidget {
-  const _Visual({super.key, required this.attachment, required this.pending, required this.video, this.tile = false});
+  const _Visual({super.key, required this.attachment, required this.pending, required this.video, this.tile = false, this.radius});
   final Json attachment;
   final bool pending;
   final bool video;
   final bool tile;
+  final double? radius;
   @override
   State<_Visual> createState() => _VisualState();
 }
@@ -159,7 +186,7 @@ class _VisualState extends State<_Visual> {
     return GestureDetector(
       onTap: widget.pending || widget.tile ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaViewer(attachment: a, video: widget.video))),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(widget.tile ? 0 : 13),
+        borderRadius: BorderRadius.circular(widget.tile ? 0 : widget.radius ?? 13),
         child: SizedBox(
           width: maxW,
           height: maxW / ratio,
@@ -286,7 +313,23 @@ class _VoiceState extends State<_Voice> {
   final player = AudioPlayer();
   bool loading = false;
   bool ready = false;
+  int speed = 0;
+  static const _speeds = [1.0, 1.5, 2.0];
   StreamSubscription<PlayerState>? sub;
+
+  void _cycleSpeed() {
+    setState(() => speed = (speed + 1) % _speeds.length);
+    unawaited(player.setSpeed(_speeds[speed]));
+  }
+
+  Future<void> _seek(double fraction, int total) async {
+    if (widget.pending || total <= 0) return;
+    if (!ready) {
+      await toggle();
+      if (!ready) return;
+    }
+    await player.seek(Duration(milliseconds: (total * fraction.clamp(0, 1)).round()));
+  }
 
   @override
   void initState() {
@@ -354,7 +397,12 @@ class _VoiceState extends State<_Voice> {
               final pos = snap.data?.inMilliseconds ?? 0;
               final fraction = total == 0 ? 0.0 : pos / total;
               return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                SizedBox(
+                LayoutBuilder(
+                  builder: (context, box) => GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (d) => _seek(d.localPosition.dx / box.maxWidth, total),
+                    onHorizontalDragUpdate: (d) => _seek(d.localPosition.dx / box.maxWidth, total),
+                    child: SizedBox(
                   height: 28,
                   child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
                     for (var i = 0; i < bars.length; i += 2)
@@ -367,7 +415,21 @@ class _VoiceState extends State<_Voice> {
                       ),
                   ]),
                 ),
-                Text(duration(pos > 0 ? pos : total), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: widget.mine ? ink : p.muted)),
+                  ),
+                ),
+                Row(children: [
+                  Text(duration(pos > 0 ? pos : total), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: widget.mine ? ink : p.muted)),
+                  const Spacer(),
+                  if (ready)
+                    GestureDetector(
+                      onTap: _cycleSpeed,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                        decoration: BoxDecoration(color: widget.mine ? ink.withValues(alpha: 0.16) : p.surface3, borderRadius: BorderRadius.circular(99)),
+                        child: Text('${_speeds[speed] == 1.5 ? '1.5' : _speeds[speed].toInt()}×', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: widget.mine ? ink : p.muted)),
+                      ),
+                    ),
+                ]),
               ]);
             },
           ),

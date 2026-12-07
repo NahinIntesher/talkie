@@ -18,7 +18,9 @@ import 'camera_share.dart';
 import 'info.dart';
 import 'new_chat.dart';
 import 'settings.dart';
+import 'starred.dart';
 import 'thread.dart';
+import 'empty_state.dart';
 
 void openThread(BuildContext context, String conversationId) {
   Navigator.of(context).push(MaterialPageRoute(builder: (_) => ThreadScreen(conversationId: conversationId)));
@@ -223,6 +225,8 @@ class _ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
         navigator.push(MaterialPageRoute(builder: (_) => const NewChatScreen(group: true)));
       case 'archived':
         navigator.push(MaterialPageRoute(builder: (_) => const ChatsScreen(archived: true)));
+      case 'starred':
+        navigator.push(MaterialPageRoute(builder: (_) => const StarredScreen()));
       case 'read':
         final unread = chat.ordered(archived: false).where((c) => c.unreadCount > 0 || c.markedUnread).toList();
         await _run(() => Future.wait([for (final c in unread) chat.markConversationRead(c.id)]));
@@ -451,14 +455,10 @@ class _ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
               hasScrollBody: false,
               child: Center(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Container(
-                    width: 84,
-                    height: 84,
-                    decoration: BoxDecoration(color: p.brandSoft, shape: BoxShape.circle),
-                    child: Icon(query.isEmpty ? LucideIcons.messagesSquare : LucideIcons.searchX, color: p.brand, size: 36),
+                  EmptyState(
+                    kind: query.isEmpty ? EmptyKind.chat : EmptyKind.search,
+                    title: query.isEmpty ? t('এখনো কোনো চ্যাট নেই', 'No chats yet') : t('কিছু পাওয়া যায়নি', 'Nothing found'),
                   ),
-                  const SizedBox(height: 16),
-                  Text(query.isEmpty ? t('এখনো কোনো চ্যাট নেই', 'No chats yet') : t('কিছু পাওয়া যায়নি', 'Nothing found'), style: Theme.of(context).textTheme.titleMedium),
                   if (!widget.archived && RegExp(r'^[a-z0-9._]{3,32}$').hasMatch(query))
                     TextButton(
                       onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => NewChatScreen(initialQuery: rawQuery))),
@@ -513,8 +513,11 @@ class _ChatRow extends StatelessWidget {
     final r = chat.receipts[c.id];
     final online = !self && c.peerId != null && chat.online[c.peerId] == true;
 
+    final draft = typing.isEmpty && chat.activeId != c.id ? chat.drafts[c.id] : null;
     String line;
-    if (typing.isNotEmpty) {
+    if (draft != null) {
+      line = draft.replaceAll(RegExp(r'\s+'), ' ');
+    } else if (typing.isNotEmpty) {
       line = c.isGroup ? prefs.t('${chat.nameOf(typing.first)} লিখছেন…', '${chat.nameOf(typing.first)} is typing…') : prefs.t('লিখছেন…', 'typing…');
     } else {
       final who = c.isGroup && last != null && last.kind != 'system' && !mine ? '${chat.nameOf(last.senderId)}: ' : '';
@@ -567,7 +570,8 @@ class _ChatRow extends StatelessWidget {
               ]),
               const SizedBox(height: 3),
               Row(children: [
-                if (mine && typing.isEmpty) ...[Ticks(message: last, receipts: r, size: 16), const SizedBox(width: 3)],
+                if (draft != null) Text(prefs.t('খসড়া: ', 'Draft: '), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: p.danger)),
+                if (mine && typing.isEmpty && draft == null) ...[Ticks(message: last, receipts: r, size: 16), const SizedBox(width: 3)],
                 Expanded(
                   child: Text(
                     line,
@@ -651,6 +655,7 @@ class _HomeMenu extends StatelessWidget {
       itemBuilder: (_) => [
         item('group', LucideIcons.users, t('নতুন গ্রুপ', 'New group')),
         item('archived', LucideIcons.archive, t('আর্কাইভ', 'Archived')),
+        item('starred', LucideIcons.star, t('তারকাচিহ্নিত', 'Starred')),
         item('select', LucideIcons.listChecks, t('চ্যাট নির্বাচন করুন', 'Select chats')),
         item('read', LucideIcons.checkCheck, t('সব পঠিত করুন', 'Read all'), enabled: hasUnread),
         item('settings', LucideIcons.settings, t('সেটিংস', 'Settings')),

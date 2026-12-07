@@ -27,8 +27,8 @@ export function CallLine({ message, isGroup }: { message: ChatMessage; isGroup: 
       {isGroup && !mine && <span className="mr-3 shrink-0 pt-0.5"><Avatar name={caller} src={avatar} size={26} /></span>}
       <button
         onClick={() => void startCall(message.conversationId, call.media).then((error) => error && toast(error, 'error'))}
-        className={clsx('chat-bubble-surface chat-bubble-first relative flex min-w-0 max-w-[84%] items-center gap-2.5 rounded-2xl px-3 py-2 text-left',
-          mine ? 'chat-bubble-out rounded-tr-md text-[var(--bubble-out-text)]' : 'chat-bubble-in rounded-tl-md text-text')}
+        className={clsx('chat-bubble-surface chat-bubble-first relative flex min-w-0 max-w-[84%] items-center gap-2.5 rounded-[1.125rem] px-3 py-2 text-left',
+          mine ? 'chat-bubble-out text-[var(--bubble-out-text)]' : 'chat-bubble-in text-text')}
         aria-label={locale === 'bn' ? 'আবার কল করুন' : 'Call back'}
       >
         <span className={clsx('inline-flex size-9 shrink-0 items-center justify-center rounded-full', missed && !mine ? 'bg-danger-soft text-danger' : mine ? 'bg-[var(--bubble-ink-12)]' : 'bg-brand-soft text-brand')}>

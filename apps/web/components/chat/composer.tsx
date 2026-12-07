@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
 import { BarChart3, FileText, Image as ImageIcon, Paperclip, Pencil, Reply, SendHorizontal, Smile, X } from 'lucide-react';
 import type { PollBody } from '@talkie/contracts';
 import { Menu } from '@/components/ui/overlay';
+import { Avatar } from '@/components/ui/primitives';
 import { AttachDialog, MicButton, PollDialog, validFiles, VoiceRecorder } from './compose-extras';
 import { useI18n } from '@/lib/i18n';
 import { nameOf, useChat, type ChatMessage } from '@/lib/chat/store';
@@ -13,19 +14,19 @@ import { chatStrings } from '@/lib/chat/strings';
 import { setTyping } from '@/lib/chat/engine';
 import { useToast } from '@/components/ui/toast';
 import { previewText } from './text';
-
-const EMOJI = {
-  smileys: ['😀', '😃', '😄', '😁', '😆', '😅', '🤣', '😂', '🙂', '😉', '😊', '😇', '🥰', '😍', '🤩', '😘', '😋', '😜', '🤪', '🤗', '🤭', '🤔', '😐', '😏', '😌', '😴', '😎', '🥳', '😢', '😭', '😤', '😡', '🥺', '😱', '🤯', '😬'],
-  gestures: ['👍', '👎', '👌', '✌️', '🤞', '🤝', '👏', '🙌', '🙏', '💪', '👋', '🤙', '👀', '🫶'],
-  hearts: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '💔', '💕', '💯', '🔥', '✨', '⭐', '🎉', '🎊'],
-  things: ['☕', '🍵', '🍕', '🍔', '🍰', '🎂', '⚽', '🏏', '🎮', '🎧', '📚', '✈️', '🏕️', '🌙', '☀️', '🌧️', '🌸', '🌹'],
-};
+import { EmojiPicker } from './emoji-picker';
 
 /**
  * Unsent text per chat, kept while the tab is open, including when switching chats (the composer is recreated per
  * chat). Memory only: drafts of end-to-end encrypted chats are never written to disk.
  */
 const drafts = new Map<string, string>();
+
+/** The unsent text of a chat, if any. */
+export function draftOf(conversationId: string): string | undefined {
+  const value = drafts.get(conversationId);
+  return value?.trim() ? value : undefined;
+}
 
 export function Composer({
   conversationId,
@@ -98,8 +99,34 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
   }, [text]);
 
+  const [caret, setCaret] = useState(0);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const members = state.members[conversationId];
+  const mentions = useMemo(() => {
+    if (!members || members.length < 3 || emoji) return [];
+    const match = /(?:^|\s)@([^\s@]{0,30})$/.exec(text.slice(0, caret));
+    if (!match) return [];
+    const query = match[1]!.toLowerCase();
+    return members
+      .filter((member) => member.userId !== state.me?.userId && (state.profiles[member.userId]?.displayName ?? '').toLowerCase().includes(query))
+      .slice(0, 6)
+      .map((member) => member.userId);
+  }, [members, emoji, text, caret, state.me?.userId, state.profiles]);
+  const pickMention = (userId: string) => {
+    const before = text.slice(0, caret);
+    const at = before.lastIndexOf('@');
+    const head = `${before.slice(0, at)}@${state.profiles[userId]?.displayName ?? ''} `;
+    update(head + text.slice(caret));
+    setCaret(head.length);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(head.length, head.length);
+    });
+  };
+
   const update = (value: string) => {
     setText(value);
+    setMentionIndex(0);
     if (!editing) drafts.set(conversationId, value);
     setTyping(conversationId, value.trim().length > 0);
   };
@@ -149,37 +176,54 @@ export function Composer({
       </AnimatePresence>
 
       <AnimatePresence>
+        {!!mentions.length && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            role="listbox"
+            className="glass absolute right-3 bottom-full left-3 z-20 mb-2 max-h-64 overflow-y-auto rounded-3xl border border-border p-1.5 shadow-float sm:right-auto sm:w-80"
+          >
+            {mentions.map((userId, index) => (
+              <button
+                key={userId}
+                role="option"
+                aria-selected={index === mentionIndex}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => pickMention(userId)}
+                className={clsx('flex w-full items-center gap-3 rounded-2xl px-2.5 py-2 text-left transition-colors', index === mentionIndex ? 'bg-surface-2' : 'hover:bg-surface-2')}
+              >
+                <Avatar name={nameOf(state, userId)} src={state.profiles[userId]?.avatarUrl} size={34} />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold">{nameOf(state, userId)}</span>
+                  {state.profiles[userId]?.username && <span className="block truncate text-xs text-muted">@{state.profiles[userId]!.username}</span>}
+                </span>
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
         {emoji && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 10 }}
-            className="glass absolute right-3 bottom-full left-3 z-20 mb-2 max-h-72 overflow-y-auto rounded-3xl border border-border p-3 shadow-float sm:right-auto sm:w-96"
+            className="glass absolute right-3 bottom-full left-3 z-20 mb-2 rounded-3xl border border-border p-3 shadow-float sm:right-auto sm:w-96"
           >
-            {Object.entries(EMOJI).map(([group, list]) => (
-              <div key={group} className="mb-2">
-                <div className="grid grid-cols-8 gap-1">
-                  {list.map((char) => (
-                    <button
-                      key={char}
-                      onClick={() => {
-                        const el = input.current;
-                        const start = el?.selectionStart ?? text.length;
-                        const end = el?.selectionEnd ?? text.length;
-                        update(text.slice(0, start) + char + text.slice(end));
-                        requestAnimationFrame(() => {
-                          el?.focus();
-                          el?.setSelectionRange(start + char.length, start + char.length);
-                        });
-                      }}
-                      className="inline-flex size-10 items-center justify-center rounded-xl text-2xl transition-transform hover:scale-110 hover:bg-surface-2"
-                    >
-                      {char}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
+            <EmojiPicker
+              onPick={(char) => {
+                const el = input.current;
+                const from = el?.selectionStart ?? text.length;
+                const to = el?.selectionEnd ?? text.length;
+                update(text.slice(0, from) + char + text.slice(to));
+                requestAnimationFrame(() => {
+                  el?.focus();
+                  el?.setSelectionRange(from + char.length, from + char.length);
+                });
+              }}
+            />
           </motion.div>
         )}
       </AnimatePresence>
@@ -224,7 +268,11 @@ export function Composer({
                 ref={input}
                 rows={1}
                 value={text}
-                onChange={(event) => update(event.target.value)}
+                onChange={(event) => {
+                  update(event.target.value);
+                  setCaret(event.target.selectionStart ?? event.target.value.length);
+                }}
+                onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
                 onPaste={(event) => {
                   const pasted = [...event.clipboardData.files];
                   if (pasted.length) {
@@ -233,6 +281,16 @@ export function Composer({
                   }
                 }}
                 onKeyDown={(event) => {
+                  if (mentions.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                    event.preventDefault();
+                    setMentionIndex((i) => (i + (event.key === 'ArrowDown' ? 1 : mentions.length - 1)) % mentions.length);
+                    return;
+                  }
+                  if (mentions.length && (event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    pickMention(mentions[Math.min(mentionIndex, mentions.length - 1)]!);
+                    return;
+                  }
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
                     submit();

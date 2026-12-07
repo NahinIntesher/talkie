@@ -21,7 +21,9 @@ import '../core/prefs.dart';
 import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import '../screens/chat_picker.dart';
 import 'meeting.dart';
+import '../screens/empty_state.dart';
 
 /// The Meet tab: start a meeting, join with a code, and see upcoming meetings.
 class MeetScreen extends StatefulWidget {
@@ -166,6 +168,7 @@ class _MeetScreenState extends State<MeetScreen> {
         return SafeArea(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             item('copy', LucideIcons.link, t('লিংক কপি', 'Copy link')),
+            item('share', LucideIcons.messageCirclePlus, t('চ্যাটে শেয়ার করুন', 'Share in chat')),
             if (host) item('invite', LucideIcons.userPlus, t('আমন্ত্রণ', 'Invite')),
             if (host) item('edit', LucideIcons.pencil, t('মিটিং এডিট করুন', 'Edit meeting')),
             if (host) item('access', LucideIcons.userCheck, t('কে ঢুকতে পারবে', 'Who can join')),
@@ -181,6 +184,8 @@ class _MeetScreenState extends State<MeetScreen> {
       case 'copy':
         Clipboard.setData(ClipboardData(text: '${Config.origin}/meet/${m['code']}'));
         showMessage(context, t('লিংক কপি হয়েছে', 'Link copied'));
+      case 'share':
+        await shareMeetingInChat(context, code: m['code'] as String, title: m['title'] as String?);
       case 'invite':
         await invite(m['code'] as String);
       case 'edit':
@@ -691,18 +696,6 @@ class _MeetScreenState extends State<MeetScreen> {
       appBar: AppBar(
         title: PageTitle(t('মিট', 'Meet')),
         titleSpacing: 20,
-        actions: [
-          Container(
-            margin: const EdgeInsets.only(right: 16),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(color: p.success.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(99)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(LucideIcons.lock, size: 12, color: p.success),
-              const SizedBox(width: 5),
-              Text('E2EE', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: p.success)),
-            ]),
-          ),
-        ],
       ),
       body: RefreshIndicator(
         color: p.brand,
@@ -763,20 +756,8 @@ class _MeetScreenState extends State<MeetScreen> {
             ],
             if (!loadFailed && invitations.isEmpty && meetings.isEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 56),
-                child: Column(children: [
-                  SizedBox(
-                    width: 120,
-                    height: 112,
-                    child: Stack(alignment: Alignment.center, children: [
-                      Container(width: 108, height: 108, decoration: BoxDecoration(color: p.brandSoft.withValues(alpha: 0.6), shape: BoxShape.circle)),
-                      Container(width: 74, height: 74, decoration: BoxDecoration(color: p.brandSoft, shape: BoxShape.circle)),
-                      Icon(LucideIcons.calendarClock, color: p.brand, size: 32),
-                    ]),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(t('কোনো মিটিং নেই', 'No meetings yet'), style: TextStyle(color: p.text, fontWeight: FontWeight.w800, fontSize: 16)),
-                ]),
+                padding: const EdgeInsets.only(top: 32),
+                child: EmptyState(kind: EmptyKind.meet, title: t('কোনো মিটিং নেই', 'No meetings yet')),
               ),
           ],
         ),
@@ -803,7 +784,7 @@ Future<void> inviteToMeeting(BuildContext context, String meetingCode) async {
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.7),
       child: ListView(shrinkWrap: true, children: [
         ListTile(title: Text(t('মিটিংয়ে আমন্ত্রণ', 'Invite to meeting'), style: Theme.of(sheet).textTheme.titleLarge)),
-        if (contacts.isEmpty) ListTile(title: Text(t('কোনো চ্যাট নেই', 'No chats available'))),
+        if (contacts.isEmpty) EmptyState(kind: EmptyKind.people, compact: true, title: t('কোনো চ্যাট নেই', 'No chats available')),
         for (final contact in contacts)
           ListTile(
             leading: Avatar(name: chat.titleOf(contact), url: chat.avatarOf(contact), size: 40),
@@ -1063,7 +1044,7 @@ class _LobbyState extends State<_Lobby> {
                 textAlign: TextAlign.center, style: TextStyle(color: context.palette.danger))),
           const SizedBox(height: 16),
           GradientButton(
-            label: t('এখনই যোগ দিন', 'Join now'),
+            label: _direct(m, chat.me) ? t('এখনই যোগ দিন', 'Join now') : t('যোগ দিতে অনুরোধ করুন', 'Ask to join'),
             icon: LucideIcons.arrowRight,
             onPressed: () async {
               // The camera is handed over to the meeting itself.
@@ -1075,6 +1056,43 @@ class _LobbyState extends State<_Lobby> {
       ),
     );
   }
+}
+
+/// Sends the meeting's link to chats you pick, as a normal message (it opens the meeting from the chat).
+Future<void> shareMeetingInChat(BuildContext context, {required String code, String? title}) async {
+  final t = context.read<Prefs>().t;
+  final chat = context.read<Chat>();
+  final link = '${Config.origin}/meet/$code';
+  final name = (title ?? '').trim();
+  final text = [if (name.isEmpty) t('মিটিংয়ে যোগ দিন', 'Join my meeting') else name, link].join('\n');
+  final targets = await pickChats(context, title: t('চ্যাটে শেয়ার করুন', 'Share in chat'), preview: text);
+  if (targets == null || targets.isEmpty || !context.mounted) return;
+  var failed = 0;
+  for (final c in targets) {
+    try {
+      await chat.sendText(c.id, text);
+    } catch (_) {
+      failed++;
+    }
+  }
+  if (!context.mounted) return;
+  showMessage(
+    context,
+    failed == 0
+        ? (targets.length == 1 ? t('${chat.titleOf(targets.single, you: t('আপনি', 'You'))}-কে পাঠানো হয়েছে', 'Sent to ${chat.titleOf(targets.single, you: 'You')}') : t('${targets.length}টি চ্যাটে পাঠানো হয়েছে', 'Sent to ${targets.length} chats'))
+        : t('সব চ্যাটে পাঠানো যায়নি', 'Couldn’t send to every chat'),
+    error: failed > 0,
+  );
+}
+
+/// Hosts, invited people and anyone on an open link go straight in; everyone else asks first.
+bool _direct(Meeting m, String? me) {
+  final meeting = m.meeting;
+  if (meeting == null) return true;
+  if (meeting['myRole'] != null && meeting['myRole'] != 'participant') return true;
+  final locked = (meeting['controls'] as Map?)?['locked'] == true;
+  final invited = me != null && ((meeting['inviteeIds'] as List?)?.contains(me) ?? false);
+  return !locked && (meeting['access'] == 'open' || invited);
 }
 
 class _Toggle extends StatelessWidget {
@@ -1992,6 +2010,14 @@ class _InRoomState extends State<_InRoom> {
                   Clipboard.setData(ClipboardData(text: link));
                   Navigator.pop(sheet);
                   showMessage(context, t('লিংক কপি হয়েছে', 'Link copied'));
+                },
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(LucideIcons.messageCirclePlus, size: 18),
+                label: Text(t('চ্যাটে শেয়ার', 'Share in chat')),
+                onPressed: () {
+                  Navigator.pop(sheet);
+                  shareMeetingInChat(context, code: m.code, title: m.meeting?['title'] as String?);
                 },
               ),
               if (m.isHost)

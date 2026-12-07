@@ -9,6 +9,7 @@ import type { CallInfo } from '@talkie/contracts';
 import { Avatar, Button } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
+import { EmptyState } from '@/components/ui/empty-state';
 import { api, ApiError, retryTemporary } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { loadProfiles, reload } from '@/lib/chat/engine';
@@ -155,12 +156,7 @@ export default function CallsPage() {
             );
           })}
           {calls !== null && !list.length && (
-            <div className="px-8 py-16 text-center">
-              <span className="mx-auto inline-flex size-20 items-center justify-center rounded-[1.6rem] bg-brand-soft text-brand">
-                <Phone className="size-9" aria-hidden />
-              </span>
-              <p className="mt-6 font-bold">{t.empty}</p>
-            </div>
+            <EmptyState kind="calls" title={t.empty} />
           )}
         </div>
       </section>

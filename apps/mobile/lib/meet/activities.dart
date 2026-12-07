@@ -9,6 +9,7 @@ import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'meeting.dart';
+import '../screens/empty_state.dart';
 
 /// Google Meet's Activities in the app: polls and Q&A, the same as on the web.
 Future<void> showActivities(BuildContext context, Meeting m) async {
@@ -165,12 +166,8 @@ class _PollsState extends State<_Polls> {
       ],
       if (polls.isEmpty)
         Padding(
-          padding: const EdgeInsets.only(top: 48),
-          child: Column(children: [
-            Icon(LucideIcons.chartBar, size: 40, color: p.subtle),
-            const SizedBox(height: 10),
-            Text(t('এখনো কোনো পোল নেই', 'No polls yet'), style: TextStyle(color: p.muted, fontWeight: FontWeight.w700)),
-          ]),
+          padding: const EdgeInsets.only(top: 24),
+          child: EmptyState(kind: EmptyKind.chat, compact: true, title: t('এখনো কোনো পোল নেই', 'No polls yet')),
         ),
       for (final poll in polls) _PollCard(poll: poll),
     ]);
@@ -276,13 +273,7 @@ class _QuestionsState extends State<_Questions> {
     return Column(children: [
       Expanded(
         child: list.isEmpty
-            ? Center(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(LucideIcons.messageCircleQuestion, size: 40, color: p.subtle),
-                  const SizedBox(height: 10),
-                  Text(t('এখনো কোনো প্রশ্ন নেই', 'No questions yet'), style: TextStyle(color: p.muted, fontWeight: FontWeight.w700)),
-                ]),
-              )
+            ? EmptyState(kind: EmptyKind.chat, compact: true, title: t('এখনো কোনো প্রশ্ন নেই', 'No questions yet'))
             : ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
                 for (final q in list)
                   Container(

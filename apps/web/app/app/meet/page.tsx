@@ -4,11 +4,12 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
-import { CalendarClock, CalendarPlus, Check, Copy, EyeOff, UserCheck, Keyboard, Link2, Lock, MoreVertical, Pencil, Plus, Trash2, UserPlus, Video, X } from 'lucide-react';
+import { CalendarClock, CalendarPlus, Check, Copy, EyeOff, UserCheck, Keyboard, Link2, MessageSquarePlus, MoreVertical, Pencil, Plus, Trash2, UserPlus, Video, X } from 'lucide-react';
 import type { MeetingInfo } from '@talkie/contracts';
 import { Avatar, Button, Switch, TextField } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
+import { EmptyState } from '@/components/ui/empty-state';
 import { api, ApiError } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { dayLabel, timeOf } from '@/lib/chat/strings';
@@ -16,6 +17,7 @@ import { conversationTitle, nameOf, useChat } from '@/lib/chat/store';
 import { loadProfiles } from '@/lib/chat/engine';
 import { realtime } from '@/lib/realtime';
 import { AccessPicker } from '@/components/meet/access-picker';
+import { ShareMeetingInChat } from '@/components/meet/share-in-chat';
 
 const copy = {
   en: {
@@ -30,6 +32,7 @@ const copy = {
     none: 'No meetings yet. Create one and share the link.',
     live: 'Live now',
     copy: 'Copy link',
+    shareInChat: 'Share in chat',
     copied: 'Link copied',
     ready: 'Here is your meeting link',
     name: 'Title',
@@ -77,6 +80,7 @@ const copy = {
     none: 'এখনো কোনো মিটিং নেই। একটি তৈরি করে লিংক শেয়ার করুন।',
     live: 'এখন চলছে',
     copy: 'লিংক কপি',
+    shareInChat: 'চ্যাটে শেয়ার করুন',
     copied: 'লিংক কপি হয়েছে',
     ready: 'আপনার মিটিং লিংক',
     name: 'শিরোনাম',
@@ -133,6 +137,7 @@ export default function MeetPage() {
   const [editing, setEditing] = useState<MeetingInfo | null>(null);
   const [removing, setRemoving] = useState<MeetingInfo | null>(null);
   const [hiding, setHiding] = useState<MeetingInfo | null>(null);
+  const [sharing, setSharing] = useState<MeetingInfo | null>(null);
   const [declining, setDeclining] = useState<MeetingInfo | null>(null);
   const [accessFor, setAccessFor] = useState<MeetingInfo | null>(null);
 
@@ -280,16 +285,11 @@ export default function MeetPage() {
 
   return (
     <div className="scrollbar-thin h-full overflow-y-auto">
+      <ShareMeetingInChat meeting={sharing} onClose={() => setSharing(null)} />
       <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-4 pt-6 pb-16 sm:px-8 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)] lg:gap-12 lg:pt-12">
         {/* Left: the ways in. Stays in view on wide screens. */}
         <div className="flex flex-col gap-4 lg:sticky lg:top-12 lg:self-start">
-          <div className="flex items-center justify-between gap-3">
-            <h1 className="text-3xl font-extrabold tracking-tight">{locale === 'bn' ? 'মিট' : 'Meet'}</h1>
-            <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-success/12 px-3 text-xs font-bold text-success">
-              <Lock className="size-3.5" aria-hidden />
-              E2EE
-            </span>
-          </div>
+          <h1 className="text-3xl font-extrabold tracking-tight">{locale === 'bn' ? 'মিট' : 'Meet'}</h1>
           <div className="flex gap-2.5">
             <Menu
               label={t.newMeeting}
@@ -382,11 +382,15 @@ export default function MeetPage() {
                         )}
                         items={host
                           ? [
+                              { label: t.shareInChat, icon: <MessageSquarePlus />, onSelect: () => setSharing(meeting) },
                               { label: t.edit, icon: <Pencil />, onSelect: () => setEditing(meeting) },
                               { label: t.whoJoins, icon: <UserCheck />, onSelect: () => setAccessFor(meeting) },
                               { label: t.remove, icon: <Trash2 />, danger: true, onSelect: () => setRemoving(meeting) },
                             ]
-                          : [{ label: t.hide, icon: <EyeOff />, danger: true, onSelect: () => setHiding(meeting) }]}
+                          : [
+                              { label: t.shareInChat, icon: <MessageSquarePlus />, onSelect: () => setSharing(meeting) },
+                              { label: t.hide, icon: <EyeOff />, danger: true, onSelect: () => setHiding(meeting) },
+                            ]}
                       />
                     </span>
                   );
@@ -469,14 +473,7 @@ export default function MeetPage() {
           )}
 
           {meetings && !meetings.length && !invitations.length && (
-            <div className="flex flex-col items-center py-16 text-center lg:items-start lg:text-left">
-              <span className="relative inline-flex size-24 items-center justify-center">
-                <span className="absolute inset-0 rounded-full bg-brand-soft/60" />
-                <span className="absolute inset-3.5 rounded-full bg-brand-soft" />
-                <CalendarClock className="relative size-8 text-brand" aria-hidden />
-              </span>
-              <p className="mt-5 text-lg font-bold">{locale === 'bn' ? 'কোনো মিটিং নেই' : 'No meetings yet'}</p>
-            </div>
+            <EmptyState kind="meet" title={locale === 'bn' ? 'কোনো মিটিং নেই' : 'No meetings yet'} />
           )}
         </div>
       </div>

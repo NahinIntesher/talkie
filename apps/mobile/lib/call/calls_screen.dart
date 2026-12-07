@@ -10,6 +10,7 @@ import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'calls.dart';
+import '../screens/empty_state.dart';
 
 /// Call history.
 class CallsScreen extends StatefulWidget {
@@ -248,10 +249,11 @@ class _CallsScreenState extends State<CallsScreen> with WidgetsBindingObserver {
             ? const Center(child: CircularProgressIndicator())
             : shown.isEmpty
                 ? ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(top: 8), children: [
-                    const SizedBox(height: 120),
-                    Center(child: CircleAvatar(radius: 42, backgroundColor: p.brandSoft, child: Icon(LucideIcons.phone, color: p.brand, size: 34))),
-                    const SizedBox(height: 16),
-                    Center(child: Text(query.isNotEmpty || missedOnly ? t('কিছু পাওয়া যায়নি', 'Nothing found') : t('কোনো কল নেই', 'No calls yet'), style: Theme.of(context).textTheme.titleMedium)),
+                    const SizedBox(height: 70),
+                    EmptyState(
+                      kind: query.isNotEmpty || missedOnly ? EmptyKind.search : EmptyKind.calls,
+                      title: query.isNotEmpty || missedOnly ? t('কিছু পাওয়া যায়নি', 'Nothing found') : t('কোনো কল নেই', 'No calls yet'),
+                    ),
                   ])
                 : ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),

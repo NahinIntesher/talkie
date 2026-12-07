@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -13,16 +15,22 @@ import '../ui/chat_theme.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'bubble.dart';
+import 'chat_picker.dart';
 import 'bubble_settings.dart';
 import '../core/api.dart';
+import 'chat_media.dart';
 import 'composer.dart';
 import 'info.dart';
+import 'new_chat.dart';
 import 'settings.dart';
 
 class ThreadScreen extends StatefulWidget {
-  const ThreadScreen({super.key, required this.conversationId, this.floating = false});
+  const ThreadScreen({super.key, required this.conversationId, this.floating = false, this.focusMessageId});
   final String conversationId;
   final bool floating;
+
+  /// A message to scroll to and flash once the chat is open, such as one picked from starred messages.
+  final String? focusMessageId;
   @override
   State<ThreadScreen> createState() => _ThreadScreenState();
 }
@@ -38,6 +46,17 @@ class _ThreadScreenState extends State<ThreadScreen> {
   bool loadFailed = false;
   bool showLatest = false;
   late final Chat chat = context.read<Chat>();
+
+  // Search in this chat (WhatsApp's "Search"): matches newest first, up/down to step through them.
+  bool searching = false;
+  bool searchingOlder = false;
+  final searchText = TextEditingController();
+  final searchFocus = FocusNode();
+  List<String> hits = const [];
+  int hitIndex = 0;
+  String? flashId;
+  int _lastBuilt = 0;
+  final _rowKeys = <String, GlobalKey>{};
 
   @override
   void initState() {
@@ -63,13 +82,29 @@ class _ThreadScreenState extends State<ThreadScreen> {
       await chat.open(widget.conversationId, floating: widget.floating);
     } catch (_) {
       if (mounted) setState(() => loadFailed = true);
+      return;
     }
+    final focus = widget.focusMessageId;
+    if (focus != null) unawaited(_focus(focus));
+  }
+
+  Future<void> _focus(String id) async {
+    for (var i = 0; i < 20 && mounted; i++) {
+      final thread = chat.threads[widget.conversationId];
+      if (thread == null || thread.items.any((m) => m.id == id)) break;
+      if (!thread.hasMore) return;
+      await chat.loadOlder(widget.conversationId).catchError((_) {});
+    }
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) await _reveal(id);
   }
 
   @override
   void dispose() {
     if (chat.activeId == widget.conversationId) chat.activeId = null;
     scroll.dispose();
+    searchText.dispose();
+    searchFocus.dispose();
     super.dispose();
   }
 
@@ -124,6 +159,26 @@ class _ThreadScreenState extends State<ThreadScreen> {
           if (selected.length == 1)
             IconButton(tooltip: t('আরও অপশন', 'More options'), icon: const Icon(LucideIcons.ellipsisVertical), onPressed: processingSelection ? null : () => _actions(selected.single)),
         ],
+      ) : searching ? AppBar(
+        backgroundColor: p.surface,
+        leading: IconButton(tooltip: t('বন্ধ করুন', 'Close search'), icon: const Icon(LucideIcons.arrowLeft), onPressed: _endSearch),
+        titleSpacing: 0,
+        title: TextField(
+          controller: searchText,
+          focusNode: searchFocus,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => _runSearch(),
+          onChanged: (_) => setState(() => hits = const []),
+          decoration: InputDecoration(hintText: t('এই চ্যাটে খুঁজুন…', 'Search…'), border: InputBorder.none, isDense: true),
+        ),
+        actions: [
+          if (searchingOlder)
+            const Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)))
+          else if (hits.isNotEmpty)
+            Center(child: Text(digits('${hitIndex + 1}/${hits.length}', prefs), style: TextStyle(color: p.muted, fontWeight: FontWeight.w700))),
+          IconButton(tooltip: t('আগের মিল', 'Older match'), icon: const Icon(LucideIcons.chevronUp), onPressed: hitIndex < hits.length - 1 ? () => _step(1) : null),
+          IconButton(tooltip: t('পরের মিল', 'Newer match'), icon: const Icon(LucideIcons.chevronDown), onPressed: hitIndex > 0 ? () => _step(-1) : null),
+        ],
       ) : AppBar(
         backgroundColor: p.surface,
         leading: widget.floating ? IconButton(
@@ -159,7 +214,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
             IconButton(icon: const Icon(LucideIcons.video), onPressed: () => callHook?.call(context, c, true)),
             IconButton(icon: const Icon(LucideIcons.phone), onPressed: () => callHook?.call(context, c, false)),
           ],
-          if (!widget.floating && c != null) IconButton(icon: const Icon(LucideIcons.ellipsisVertical), onPressed: () => _chatMenu(c)),
+          if (!widget.floating && c != null) Builder(builder: (button) => IconButton(
+            tooltip: t('আরও', 'More options'),
+            icon: const Icon(LucideIcons.ellipsisVertical),
+            onPressed: () => _chatMenu(c, button),
+          )),
         ],
       ),
       body: SafeArea(top: false, child: Column(children: [
@@ -249,7 +308,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
                             ),
                           ),
                         );
-                    return Column(children: [
+                    _lastBuilt = i;
+                    return KeyedSubtree(key: _rowKeys.putIfAbsent(m.id, GlobalKey.new), child: Column(children: [
                       if (newDay) _DayChip(label: dayLabel(m.time, prefs)),
                       if (checked && selected.length == 1 && m.kind != 'call')
                         _FloatingReactions(
@@ -259,9 +319,19 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           bar: _reactionBar(m),
                           child: row,
                         )
+                      else if (flashId == m.id)
+                        TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 1, end: 0),
+                          duration: const Duration(milliseconds: 1400),
+                          builder: (_, v, child) => DecoratedBox(
+                            decoration: BoxDecoration(color: p.brand.withValues(alpha: 0.22 * v)),
+                            child: child,
+                          ),
+                          child: row,
+                        )
                       else
                         row,
-                    ]);
+                    ]));
                   },
                 ),
             if (showLatest && !selecting && items.isNotEmpty)
@@ -384,6 +454,98 @@ class _ThreadScreenState extends State<ThreadScreen> {
     showMessage(context, t('কপি হয়েছে', 'Copied'));
   });
 
+  static bool _matches(ChatMessage m, String needle) {
+    if (m.deleted || m.kind == 'system' || m.kind == 'call') return false;
+    if ((m.text ?? '').toLowerCase().contains(needle)) return true;
+    return m.attachments.any((a) => (a['name'] as String? ?? '').toLowerCase().contains(needle));
+  }
+
+  void _startSearch() {
+    setState(() {
+      searching = true;
+      hits = const [];
+      hitIndex = 0;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => searchFocus.requestFocus());
+  }
+
+  void _endSearch() {
+    searchText.clear();
+    searchFocus.unfocus();
+    setState(() {
+      searching = false;
+      hits = const [];
+      flashId = null;
+    });
+  }
+
+  /// Newest match first. Older pages load on their own until something matches.
+  Future<void> _runSearch() async {
+    final needle = searchText.text.trim().toLowerCase();
+    List<String> find() => [
+      for (final m in (chat.threads[widget.conversationId]?.items ?? const <ChatMessage>[]).reversed)
+        if (needle.isNotEmpty && _matches(m, needle)) m.id,
+    ];
+    var found = find();
+    setState(() {
+      hits = found;
+      hitIndex = 0;
+    });
+    if (needle.isEmpty) return;
+    if (found.isEmpty) {
+      setState(() => searchingOlder = true);
+      for (var page = 0; page < 12; page++) {
+        final thread = chat.threads[widget.conversationId];
+        if (thread == null || !thread.hasMore || thread.olderFailed || !mounted || searchText.text.trim().toLowerCase() != needle) break;
+        await chat.loadOlder(widget.conversationId).catchError((_) {});
+        found = find();
+        if (found.isNotEmpty) break;
+      }
+      if (!mounted) return;
+      setState(() {
+        searchingOlder = false;
+        hits = found;
+        hitIndex = 0;
+      });
+      if (found.isEmpty) {
+        showMessage(context, context.read<Prefs>().t('কিছু পাওয়া যায়নি', 'No results'));
+        return;
+      }
+    }
+    await _reveal(found.first);
+  }
+
+  Future<void> _step(int by) async {
+    if (hits.isEmpty) return;
+    setState(() => hitIndex = (hitIndex + by).clamp(0, hits.length - 1));
+    await _reveal(hits[hitIndex]);
+  }
+
+  /// Scrolls until the message is built, then centres it and makes it glow for a moment.
+  Future<void> _reveal(String id) async {
+    final items = chat.threads[widget.conversationId]?.items ?? const <ChatMessage>[];
+    final target = items.indexWhere((m) => m.id == id);
+    if (target < 0 || !scroll.hasClients) return;
+    for (var i = 0; i < 60 && mounted; i++) {
+      final row = _rowKeys[id]?.currentContext;
+      if (row != null && row.mounted) {
+        await Scrollable.ensureVisible(row, alignment: 0.45, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+        break;
+      }
+      final step = scroll.position.viewportDimension * 0.85;
+      final older = target < _lastBuilt;
+      final next = (scroll.position.pixels + (older ? step : -step)).clamp(scroll.position.minScrollExtent, scroll.position.maxScrollExtent);
+      if (next == scroll.position.pixels) break;
+      scroll.jumpTo(next);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (!mounted) return;
+    setState(() => flashId = id);
+    Future<void>.delayed(const Duration(milliseconds: 1400), () {
+      if (mounted && flashId == id) setState(() => flashId = null);
+    });
+  }
+
   void _openInfo() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationInfoScreen(conversationId: widget.conversationId)));
 
   Future<void> _guard(Future<void> Function() action) async {
@@ -394,69 +556,123 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }
   }
 
-  void _chatMenu(Conversation c) {
+  /// WhatsApp's chat menu: drops from the ⋮ button, items differ for a person, a group and your own chat.
+  Future<void> _chatMenu(Conversation c, BuildContext button) async {
     final t = context.read<Prefs>().t;
-    final muted = c.mutedUntil != null;
+    final p = context.palette;
+    final muted = c.mutedUntil != null && DateTime.parse(c.mutedUntil!).isAfter(DateTime.now());
     final navigator = Navigator.of(context);
-    showModalBottomSheet<void>(
+    final self = chat.isSelfChat(c);
+    final members = chat.members[c.id] ?? const [];
+    final canAdd = c.isGroup && c.active && (c.isAdmin || c.group?['addMemberPolicy'] == 'all');
+
+    final box = button.findRenderObject() as RenderBox;
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final corner = box.localToGlobal(Offset(box.size.width, box.size.height - 6), ancestor: overlay);
+    final position = RelativeRect.fromLTRB(corner.dx - 1, corner.dy, overlay.size.width - corner.dx + 6, 0);
+
+    PopupMenuEntry<String> entry(String value, String label, {bool danger = false}) => PopupMenuItem<String>(
+          value: value,
+          height: 50,
+          child: Text(label, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: danger ? p.danger : p.text)),
+        );
+    const line = PopupMenuDivider(height: 9);
+
+    final choice = await showMenu<String>(
       context: context,
-      builder: (sheet) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            _item(sheet, LucideIcons.users, chat.isSelfChat(c) ? t('চ্যাটের তথ্য', 'Chat info') : c.isGroup ? t('গ্রুপের তথ্য', 'Group info') : t('কন্টাক্টের তথ্য', 'Contact info'), _openInfo),
-            _item(sheet, LucideIcons.palette, t('চ্যাট থিম', 'Chat theme'),
-              () => _guard(() => showChatThemePicker(context, chat.me, conversation: c.id))),
-            if (bubblePlatform && c.active)
-              _item(sheet, LucideIcons.messageCircle, t('বাবলে খুলুন', 'Open as bubble'), () => _guard(() async {
-                final device = chat.session.deviceId;
-                final status = await bubbleStatus(device);
-                if (!mounted) return;
-                if (!status.supported || device == null) {
-                  showMessage(context, t('চ্যাট বাবলের জন্য Android 11 বা পরের ভার্সন লাগবে।', 'Chat bubbles need Android 11 or later.'));
-                  return;
-                }
-                // Bubbles off in Talkie: go to Settings, where the bubble switch is marked; open the bubble on return if it was turned on.
-                if (!status.enabled) {
-                  await navigator.push(MaterialPageRoute(builder: (_) => const SettingsScreen(highlightBubbles: true)));
-                  final after = await bubbleStatus(device);
-                  if (!mounted || !after.enabled || !after.allowed || !after.notifications) return;
-                } else if (!status.allowed || !status.notifications) {
-                  if (!await enableBubbles(context, device) || !mounted) return;
-                }
-                final shown = await push.openBubble(conversation: c.id, device: device, user: chat.me,
-                  title: chat.titleOf(c, fallback: t('চ্যাট', 'Chat')), locale: context.read<Prefs>().locale, avatarUrl: chat.avatarOf(c));
-                if (mounted && !shown) {
-                  showMessage(context, t('নোটিফিকেশন থেকে বাবল খুলে দেখুন।', 'Try opening the bubble from the notification.'));
-                }
-              })),
-            _item(sheet, muted ? LucideIcons.bellRing : LucideIcons.bellOff, muted ? t('আনমিউট', 'Unmute') : t('নোটিফিকেশন মিউট', 'Mute notifications'),
-                () => _guard(() => chat.updateSettings(c.id, {'mutedUntil': muted ? null : DateTime.now().add(const Duration(hours: 8)).toUtc().toIso8601String()}))),
-            _item(sheet, c.pinned ? LucideIcons.pinOff : LucideIcons.pin, c.pinned ? t('চ্যাট আনপিন', 'Unpin chat') : t('চ্যাট পিন', 'Pin chat'), () => _guard(() => chat.updateSettings(c.id, {'pinned': !c.pinned}))),
-            _item(sheet, c.archived ? LucideIcons.archiveRestore : LucideIcons.archive, c.archived ? t('আর্কাইভ থেকে সরান', 'Unarchive') : t('চ্যাট আর্কাইভ', 'Archive chat'), () => _guard(() async {
-                  final archiving = !c.archived;
-                  await chat.updateSettings(c.id, {'archived': archiving});
-                  if (archiving) navigator.pop();
-                })),
-            _item(sheet, LucideIcons.mailOpen, t('অপঠিত চিহ্নিত করুন', 'Mark as unread'), () => _guard(() async {
-                  await chat.updateSettings(c.id, {'markedUnread': true});
-                  navigator.pop();
-                })),
-            _item(sheet, LucideIcons.eraser, t('চ্যাট খালি করুন', 'Clear chat'), () async {
-              if (await _confirm(t('চ্যাট খালি করবেন?', 'Clear this chat?'), t('খালি করুন', 'Clear'))) await _guard(() => chat.clearChat(c.id));
-            }, danger: true),
-            if (!c.isGroup || !c.active)
-              _item(sheet, LucideIcons.trash2, t('চ্যাট মুছুন', 'Delete chat'), () async {
-                if (!await _confirm(t('চ্যাটটি মুছবেন?', 'Delete this chat?'), t('মুছুন', 'Delete'))) return;
-                await _guard(() async {
-                  await chat.deleteConversation(c.id);
-                  navigator.pop();
-                });
-              }, danger: true),
-          ]),
-        ),
-      ),
+      position: position,
+      color: p.surface,
+      elevation: 10,
+      shadowColor: Colors.black.withValues(alpha: 0.35),
+      constraints: const BoxConstraints(minWidth: 220, maxWidth: 280),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: p.border.withValues(alpha: 0.6))),
+      popUpAnimationStyle: AnimationStyle(duration: const Duration(milliseconds: 200), reverseDuration: const Duration(milliseconds: 140)),
+      items: [
+        if (canAdd) ...[entry('add', t('সদস্য যোগ করুন', 'Add members')), line],
+        if (!c.isGroup && !self) entry('group', t('নতুন গ্রুপ', 'New group')),
+        if (!self) entry('info', c.isGroup ? t('গ্রুপের তথ্য', 'Group info') : t('কন্টাক্ট দেখুন', 'View contact')),
+        entry('search', t('খুঁজুন', 'Search')),
+        entry('media', c.isGroup ? t('গ্রুপের মিডিয়া', 'Group media') : t('মিডিয়া, লিংক ও ডকস', 'Media, links and docs')),
+        if (!self) entry('mute', muted ? t('নোটিফিকেশন চালু করুন', 'Unmute notifications') : t('নোটিফিকেশন মিউট', 'Mute notifications')),
+        if (c.active && (!c.isGroup || c.isAdmin)) entry('disappearing', t('হারিয়ে যাওয়া মেসেজ', 'Disappearing messages')),
+        entry('theme', t('চ্যাট থিম', 'Chat theme')),
+        if (bubblePlatform && c.active) entry('bubble', t('বাবলে খুলুন', 'Open as bubble')),
+        line,
+        entry('pin', c.pinned ? t('চ্যাট আনপিন', 'Unpin chat') : t('চ্যাট পিন', 'Pin chat')),
+        entry('archive', c.archived ? t('আর্কাইভ থেকে সরান', 'Unarchive chat') : t('চ্যাট আর্কাইভ', 'Archive chat')),
+        if (!self) entry('unread', t('অপঠিত চিহ্নিত করুন', 'Mark as unread')),
+        line,
+        entry('clear', t('চ্যাট খালি করুন', 'Clear chat'), danger: true),
+        if (!c.isGroup || !c.active) entry('delete', t('চ্যাট মুছুন', 'Delete chat'), danger: true),
+      ],
     );
+    if (choice == null || !mounted) return;
+    switch (choice) {
+      case 'group':
+        await navigator.push(MaterialPageRoute(builder: (_) => const NewChatScreen(group: true)));
+      case 'add':
+        await navigator.push(MaterialPageRoute(builder: (_) => NewChatScreen(addTo: c.id, existing: members.map((m) => m.userId).toList())));
+      case 'info':
+      case 'disappearing':
+        _openInfo();
+      case 'search':
+        _startSearch();
+      case 'media':
+        await navigator.push(MaterialPageRoute(builder: (_) => ChatMediaScreen(conversationId: c.id)));
+      case 'mute':
+        await _guard(() => chat.updateSettings(c.id, {'mutedUntil': muted ? null : DateTime.now().add(const Duration(hours: 8)).toUtc().toIso8601String()}));
+      case 'theme':
+        await _guard(() => showChatThemePicker(context, chat.me, conversation: c.id));
+      case 'bubble':
+        await _openBubble(c);
+      case 'pin':
+        await _guard(() => chat.updateSettings(c.id, {'pinned': !c.pinned}));
+      case 'archive':
+        await _guard(() async {
+          final archiving = !c.archived;
+          await chat.updateSettings(c.id, {'archived': archiving});
+          if (archiving) navigator.pop();
+        });
+      case 'unread':
+        await _guard(() async {
+          await chat.updateSettings(c.id, {'markedUnread': true});
+          navigator.pop();
+        });
+      case 'clear':
+        if (await _confirm(t('চ্যাট খালি করবেন?', 'Clear this chat?'), t('খালি করুন', 'Clear'))) await _guard(() => chat.clearChat(c.id));
+      case 'delete':
+        if (!await _confirm(t('চ্যাটটি মুছবেন?', 'Delete this chat?'), t('মুছুন', 'Delete'))) return;
+        await _guard(() async {
+          await chat.deleteConversation(c.id);
+          navigator.pop();
+        });
+    }
   }
+
+  Future<void> _openBubble(Conversation c) => _guard(() async {
+    final t = context.read<Prefs>().t;
+    final navigator = Navigator.of(context);
+    final device = chat.session.deviceId;
+    final status = await bubbleStatus(device);
+    if (!mounted) return;
+    if (!status.supported || device == null) {
+      showMessage(context, t('চ্যাট বাবলের জন্য Android 11 বা পরের ভার্সন লাগবে।', 'Chat bubbles need Android 11 or later.'));
+      return;
+    }
+    // Bubbles off in Talkie: go to Settings, where the bubble switch is marked; open the bubble on return if it was turned on.
+    if (!status.enabled) {
+      await navigator.push(MaterialPageRoute(builder: (_) => const SettingsScreen(highlightBubbles: true)));
+      final after = await bubbleStatus(device);
+      if (!mounted || !after.enabled || !after.allowed || !after.notifications) return;
+    } else if (!status.allowed || !status.notifications) {
+      if (!await enableBubbles(context, device) || !mounted) return;
+    }
+    final shown = await push.openBubble(conversation: c.id, device: device, user: chat.me,
+      title: chat.titleOf(c, fallback: t('চ্যাট', 'Chat')), locale: context.read<Prefs>().locale, avatarUrl: chat.avatarOf(c));
+    if (mounted && !shown) {
+      showMessage(context, t('নোটিফিকেশন থেকে বাবল খুলে দেখুন।', 'Try opening the bubble from the notification.'));
+    }
+  });
 
   Future<bool> _confirm(String title, String action) async {
     final t = context.read<Prefs>().t;
@@ -512,28 +728,15 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   Future<void> _forward(List<ChatMessage> messages) async {
     final t = context.read<Prefs>().t;
-    final targets = chat.ordered().where((conversation) => conversation.active).toList();
-    final target = await showModalBottomSheet<Conversation>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheet) => SafeArea(child: FractionallySizedBox(
-        heightFactor: .65,
-        child: ListView(children: [
-          ListTile(title: Text(t('বার্তা ফরওয়ার্ড করুন', messages.length == 1 ? 'Forward message' : 'Forward messages'))),
-          if (targets.isEmpty) ListTile(title: Text(t('কোনো চ্যাট নেই', 'No chats available'))),
-          for (final conversation in targets)
-            ListTile(
-              leading: Avatar(name: chat.titleOf(conversation), url: chat.avatarOf(conversation), size: 36),
-              title: Text(chat.titleOf(conversation)),
-              onTap: () => Navigator.pop(sheet, conversation),
-            ),
-        ]),
-      )),
-    );
-    if (target == null || !mounted) return;
-    await _runOnMessages(messages, (message) => chat.forward(target.id, message),
-      onSuccess: () => showMessage(context, t('বার্তা ফরওয়ার্ড হয়েছে', messages.length == 1 ? 'Message forwarded' : 'Messages forwarded')),
-    );
+    final targets = await pickChats(context, title: t('ফরওয়ার্ড করুন', 'Forward to'));
+    if (targets == null || targets.isEmpty || !mounted) return;
+    await _runOnMessages(messages, (message) async {
+      for (final target in targets) {
+        await chat.forward(target.id, message);
+      }
+    }, onSuccess: () => showMessage(context, targets.length == 1
+        ? t('${chat.titleOf(targets.single, you: t('আপনি', 'You'))}-কে পাঠানো হয়েছে', 'Sent to ${chat.titleOf(targets.single, you: 'You')}')
+        : t('${targets.length}টি চ্যাটে পাঠানো হয়েছে', 'Sent to ${targets.length} chats')));
   }
 
   Future<void> _actions(ChatMessage m) async {
@@ -587,12 +790,23 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 replyTo = null;
               })),
           if (mine) _item(sheet, LucideIcons.info, t('তথ্য', 'Info'), () => _info(m)),
+          if (!mine && chat.conversations[widget.conversationId]?.isGroup == true && m.kind != 'system')
+            _item(sheet, LucideIcons.messageCircle, t('${chat.nameOf(m.senderId)}-কে মেসেজ', 'Message ${chat.nameOf(m.senderId)}'), () => _messagePrivately(m.senderId)),
           _item(sheet, m.starred ? LucideIcons.starOff : LucideIcons.star, m.starred ? t('তারকা সরান', 'Unstar') : t('তারকা দিন', 'Star'), () => chat.star(widget.conversationId, m.id, !m.starred)),
           _item(sheet, pinned ? LucideIcons.pinOff : LucideIcons.pin, pinned ? t('পিন সরান', 'Unpin') : t('পিন করুন', 'Pin'), () => chat.pin(widget.conversationId, m.id, !pinned)),
           _item(sheet, LucideIcons.trash2, t('মুছুন', 'Delete'), () => _delete([m]), danger: true),
         ])),
       ),
     );
+  }
+
+  Future<void> _messagePrivately(String userId) async {
+    try {
+      final id = await chat.startDirect(userId);
+      if (mounted) await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ThreadScreen(conversationId: id)));
+    } catch (_) {
+      if (mounted) showMessage(context, context.read<Prefs>().t('চ্যাট খোলা যায়নি', 'Couldn’t open the chat'), error: true);
+    }
   }
 
   Widget _item(BuildContext sheet, IconData icon, String label, VoidCallback onTap, {bool danger = false}) {
