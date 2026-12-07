@@ -66,7 +66,6 @@ export function VideoTile({
       className={clsx(
         'group relative overflow-hidden rounded-2xl bg-[#1a1d2e] transition-shadow duration-200',
         onDoubleTap && 'touch-manipulation',
-        participant.isSpeaking && source === Track.Source.Camera && 'ring-[3px] ring-emerald-400',
         className,
       )}
     >
@@ -76,6 +75,7 @@ export function VideoTile({
           <Avatar name={avatarName ?? name} src={avatarUrl} size={compact ? 48 : 88} className={clsx(participant.isSpeaking && 'ring-4 ring-emerald-400/70')} />
         </div>
       )}
+      {participant.isSpeaking && source === Track.Source.Camera && <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-[1] rounded-[inherit] ring-[3px] ring-emerald-400 ring-inset" />}
       <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/60 to-transparent px-3 pt-6 pb-2 text-white">
         {micMuted && source === Track.Source.Camera && <MicOff className="size-3.5 shrink-0 text-red-300" aria-label="Muted" />}
         <span className={clsx('truncate font-semibold drop-shadow', compact ? 'text-xs' : 'text-sm')}>{name}</span>

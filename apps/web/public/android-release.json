@@ -1,21 +1,21 @@
 {
-  "version": 4048,
+  "version": 4049,
   "versionName": "0.1.0",
-  "minimumSupportedBuild": 4048,
+  "minimumSupportedBuild": 4049,
   "sizeBytes": 50040891,
-  "sha256": "ba687e0cddbb8c793fb12dbdb32d4bfc955cb6715b187b6be00440c71deda466",
+  "sha256": "df0553799693bdf6bedecd177612d2b610ff1214596fb690c87c364fa553f645",
   "notes": {
     "bn": [
-      "ভার্সন এখন 0.1.0 দেখায়",
-      "পড়া চ্যাটের নোটিফিকেশন নিজে থেকে সরে যায়",
-      "ইমোজিতে পতাকা ও সাম্প্রতিক, @মেনশন, খসড়া, তারকাচিহ্নিত বার্তা",
-      "চ্যাটে খোঁজা, মিডিয়া-লিংক-ডকস, কে রিঅ্যাক্ট দিল, মিটিং চ্যাটে শেয়ার"
+      "ছোট, টেনে সরানো যায় এমন মিটিংয়ে ফেরার বাটন",
+      "কথা বলার border আর কাটে না",
+      "কল ও মিটিংয়ে স্ক্রিন বন্ধ হয় না",
+      "গ্রুপে ছবি-ভিডিও bubble ছাড়া"
     ],
     "en": [
-      "Version shows as 0.1.0",
-      "Clearer notifications: read chats leave the shade",
-      "Emoji flags, recent emoji, @mentions, drafts, starred messages",
-      "Search in chat, media links and docs, see who reacted, share meetings in chat"
+      "Smaller return-to-meeting pill you can drag",
+      "Speaking border no longer cut off",
+      "Screen stays on during calls and meetings",
+      "Group photos and videos without a bubble"
     ]
   }
 }

@@ -1,17 +1,17 @@
 'use client';
 
 import { useEffect, type ReactNode } from 'react';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { MotionConfig } from 'motion/react';
 import { I18nProvider, type Locale } from '@/lib/i18n';
 import { SessionProvider, useSession } from '@/lib/session';
-import { useI18n } from '@/lib/i18n';
 import { startChat, stopChat } from '@/lib/chat/engine';
 import { resetStatus } from '@/lib/chat/status';
 import { bindCalls, unbindCalls } from '@/lib/call/engine';
 import { registerWebPush } from '@/lib/push';
-import { resetMeet, useMeet, leave, toggleMic } from '@/lib/meet/engine';
+import { resetMeet, useMeet } from '@/lib/meet/engine';
+import { useCall } from '@/lib/call/engine';
+import { ReturnBar } from '@/components/meet/return-bar';
 import { CallOverlay } from '@/components/call/call-overlay';
 import { RoomAudio } from '@/components/call/room-audio';
 import { MessageBanner } from '@/components/chat/message-banner';
@@ -36,11 +36,11 @@ function LiveSessions() {
   const { status, user } = useSession();
   const userId = status === 'signed_in' ? user?.id : null;
   const pathname = usePathname();
-  const { locale } = useI18n();
   const code = useMeet(state => state.code);
   const phase = useMeet(state => state.phase);
   const room = useMeet(state => state.room);
-  const micOn = useMeet(state => state.micOn);
+  const inCall = useCall(state => !!state.session && state.session.phase !== 'ended');
+  useKeepAwake(phase === 'in' || inCall);
   useEffect(() => {
     if (!userId) return;
     let active = true;
@@ -76,9 +76,30 @@ function LiveSessions() {
   }, [userId]);
   if (!userId) return null;
   return <><CallOverlay /><MessageBanner key={userId} /><RoomAudio room={room} />
-    {phase === 'in' && pathname !== `/meet/${code}` && <aside className="fixed inset-x-3 top-3 z-[105] mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-emerald-950 px-4 py-3 text-white shadow-lg">
-      <Link href={`/meet/${code}`} className="flex-1 font-bold">{locale === 'bn' ? 'মিটিংয়ে ফিরুন' : 'Return to meeting'} · {code}</Link>
-      <button onClick={() => void toggleMic()}>{micOn ? (locale === 'bn' ? 'মিউট' : 'Mute') : (locale === 'bn' ? 'আনমিউট' : 'Unmute')}</button>
-      <button onClick={() => void leave()} className="rounded-full bg-red-600 px-3 py-2">{locale === 'bn' ? 'বের হন' : 'Leave'}</button>
-    </aside>}</>;
+    {phase === 'in' && pathname !== `/meet/${code}` && <ReturnBar />}</>;
+}
+
+/** Keeps the screen on during a call or meeting; it is asked for again when the tab comes back. */
+function useKeepAwake(on: boolean) {
+  useEffect(() => {
+    if (!on || !('wakeLock' in navigator)) return;
+    let lock: WakeLockSentinel | null = null;
+    let active = true;
+    const request = async () => {
+      if (!active || document.visibilityState !== 'visible' || (lock && !lock.released)) return;
+      try {
+        const next = await navigator.wakeLock.request('screen');
+        if (active) lock = next; else void next.release();
+      } catch {
+        // Not allowed right now (battery saver, hidden tab): try again on the next visit.
+      }
+    };
+    void request();
+    document.addEventListener('visibilitychange', request);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', request);
+      void lock?.release();
+    };
+  }, [on]);
 }

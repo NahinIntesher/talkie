@@ -126,10 +126,11 @@ export const MessageBubble = memo(function MessageBubble({
   const uploading = state.uploads[message.id] ?? null;
   const emojiOnly = !deleted && !!text && !attachments && onlyEmoji(text);
   // Photos and videos: with no caption the time sits on the picture, and with nothing else around them
-  // (no reply, no forward, no sender name) they stand in the chat without a bubble, as in WhatsApp.
+  // (no reply, no forward) they stand in the chat without a bubble, as in WhatsApp; in groups the sender's name sits above.
   const media = !deleted && (message.kind === 'image' || message.kind === 'video') && !!attachments?.length;
   const photo = media && !text;
-  const bare = photo && !message.replyToId && !message.forwardedCount && !poll && !(isGroup && !mine && firstOfRun);
+  const bare = photo && !message.replyToId && !message.forwardedCount && !poll;
+  const named = isGroup && !mine && firstOfRun;
   const gold = mine;
   const age = Date.now() - new Date(message.createdAt).getTime();
   const local = message.id.startsWith('local:');
@@ -194,7 +195,7 @@ export const MessageBubble = memo(function MessageBubble({
             message.local === 'failed' && 'ring-2 ring-danger/60',
           )}
         >
-          {isGroup && !mine && firstOfRun && <p className={clsx('mb-0.5 text-[0.8rem] font-bold', photo && 'px-1.5', senderTone(message.senderId))}>{nameOf(state, message.senderId, s.you)}</p>}
+          {named && <p className={clsx('text-[0.8rem] font-bold', bare ? 'mb-1 px-1' : 'mb-0.5', photo && !bare && 'px-1.5', senderTone(message.senderId))}>{nameOf(state, message.senderId, s.you)}</p>}
           {message.forwardedCount > 0 && !deleted && (
             <p className="mb-0.5 flex items-center gap-1 text-xs font-medium">
               <Forward className="size-3.5" aria-hidden />
@@ -217,7 +218,7 @@ export const MessageBubble = memo(function MessageBubble({
             </p>
           ) : message.body ? (
             <>
-              {media && attachments ? <div className={clsx('relative overflow-hidden', bare ? 'rounded-[1.125rem]' : 'rounded-[0.875rem]', bare && firstOfRun && (gold ? 'chat-media-tail-out' : 'chat-media-tail-in'))}>
+              {media && attachments ? <div className={clsx('relative overflow-hidden', bare ? 'rounded-[1.125rem]' : 'rounded-[0.875rem]', bare && firstOfRun && !named && (gold ? 'chat-media-tail-out' : 'chat-media-tail-in'))}>
                 {message.kind === 'video'
                   ? <VideoAttachment attachment={attachments[0]!} uploading={uploading} />
                   : attachments.length > 1 ? <PhotoAlbum attachments={attachments} uploading={uploading} /> : <ImageAttachment attachment={attachments[0]!} uploading={uploading} />}

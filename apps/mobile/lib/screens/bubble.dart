@@ -48,13 +48,14 @@ class _MessageBubbleState extends State<MessageBubble> {
     final fg = gold ? colors.ink : p.text;
     // With no caption the time sits on the picture itself; with a caption it follows the text, as in WhatsApp.
     final overlayTime = media && !m.deleted && m.unreadable == null && m.attachments.isNotEmpty && (m.text ?? '').isEmpty;
-    // A photo or video on its own sits in the chat without a bubble around it, as in WhatsApp.
+    // A photo or video on its own sits in the chat without a bubble around it, as in WhatsApp;
+    // in a group the sender's name sits just above it.
+    final named = widget.conversation.isGroup && !mine && widget.firstOfRun;
     final bare = overlayTime &&
         (m.text ?? '').isEmpty &&
         m.replyToId == null &&
         m.forwardedCount == 0 &&
-        m.poll == null &&
-        !(widget.conversation.isGroup && !mine && widget.firstOfRun);
+        m.poll == null;
     final meta = overlayTime ? Colors.white : (gold ? colors.meta : p.muted);
     const radius = BorderRadius.all(Radius.circular(18));
 
@@ -107,8 +108,9 @@ class _MessageBubbleState extends State<MessageBubble> {
         : const RoundedRectangleBorder(borderRadius: radius);
     final bubble = callEntry ? _CallHistoryCard(message: m, mine: mine, shape: shape) : bare ? ConstrainedBox(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-        widget.firstOfRun ? _TailedMedia(mine: mine, child: content) : ClipRRect(borderRadius: radius, child: content),
+      child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        if (named) Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 4), child: Text(chat.nameOf(m.senderId), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.brand))),
+        widget.firstOfRun && !named ? _TailedMedia(mine: mine, child: content) : ClipRRect(borderRadius: radius, child: content),
         if (progress != null) Padding(padding: const EdgeInsets.only(top: 5), child: SizedBox(width: 120, child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: p.brand, backgroundColor: p.text.withValues(alpha: 0.16)))),
       ]),
     ) : Container(
@@ -121,7 +123,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
         Align(widthFactor: 1, alignment: Alignment.centerLeft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        if (widget.conversation.isGroup && !mine && widget.firstOfRun)
+        if (named)
           Padding(padding: EdgeInsets.fromLTRB(media ? 6 : 0, media ? 4 : 0, 0, 3), child: Text(chat.nameOf(m.senderId), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.brand))),
         if (m.forwardedCount > 0)
           Padding(

@@ -41,6 +41,7 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
   String? collapsedIncoming;
   Map<String, dynamic>? notice;
   bool? callWindow;
+  bool? keepAwake;
   bool pip = false;
   bool onScreen = true;
   String? pendingOpen;
@@ -181,6 +182,12 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
     if (android && callWindow != showOnLock) {
       callWindow = showOnLock;
       unawaited(CallOverlay.native.invokeMethod<void>('callWindow', showOnLock).catchError((Object _) {}));
+    }
+    // The screen stays on for the whole call or meeting; the power button still locks it.
+    final awake = calls.phase != null && calls.phase != CallPhase.ended || hub.current?.phase == MeetPhase.inRoom;
+    if (android && keepAwake != awake) {
+      keepAwake = awake;
+      unawaited(CallOverlay.native.invokeMethod<void>('keepAwake', awake).catchError((Object _) {}));
     }
     if (calls.phase != null && !calls.minimized && route == null) {
       final page = MaterialPageRoute<void>(builder: (_) => const _CallScreen());

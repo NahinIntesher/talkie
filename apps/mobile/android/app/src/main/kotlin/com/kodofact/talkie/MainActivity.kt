@@ -69,6 +69,11 @@ class MainActivity : FlutterActivity() {
                 }
                 "background" -> { if (!enterPip()) moveTaskToBack(true); result.success(null) }
                 "callWindow" -> { setCallWindow(call.arguments == true); result.success(null) }
+                "keepAwake" -> {
+                    if (call.arguments == true) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    result.success(null)
+                }
                 "takeDeclined" -> result.success(OngoingCallService.takeDeclined(this))
                 "takeOpen" -> {
                     result.success(openId?.let { mapOf("id" to it, "action" to openAction) })
