@@ -385,6 +385,9 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
     const rules = await controls(meeting.id);
     type Outcome = { kind: 'denied' } | { kind: 'admitted' | 'waiting'; session: SessionRow; participantId: string };
     const result = await db.tx(async (tx): Promise<Outcome> => {
+      // One join at a time per meeting: two people starting it together must land in the same session,
+      // and a double tap must not insert the same person twice.
+      await tx.one('SELECT id FROM meetings WHERE id = ? FOR UPDATE', [meeting.id]);
       let session = await liveSession(meeting.id, tx);
       if (!session) {
         const sessionId = ctx.ids.next();

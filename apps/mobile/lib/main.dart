@@ -9,6 +9,7 @@ import 'meet/meet_screen.dart';
 import 'chat/chat.dart';
 import 'status/status.dart';
 import 'core/crypto.dart';
+import 'core/error_report.dart';
 import 'core/app_updates.dart';
 import 'core/prefs.dart';
 import 'core/push.dart';
@@ -22,6 +23,7 @@ import 'ui/widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ErrorReport.install();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   await Future.wait([Crypto.init(), initializeDateFormatting('bn'), initializeDateFormatting('en')]);
   final prefs = Prefs();

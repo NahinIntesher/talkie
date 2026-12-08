@@ -39,8 +39,18 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Fetch the Android release
+        # Only the latest APK is kept, on the `apk` branch (one commit, replaced on every release).
+        run: |
+          git fetch --quiet --depth 1 origin apk
+          git show FETCH_HEAD:Talkie.apk > apps/web/public/Talkie.apk
+
       - name: Build the cPanel bundle (code only)
         run: node scripts/build-cpanel.mjs --code-only --no-zip
+
+      - name: Lock the server's packages
+        # The server installs exactly these versions with `npm ci` (update.sh), not whatever is newest that day.
+        run: npm install --package-lock-only --no-audit --no-fund --prefix build/cpanel
 
       - name: Upload
         uses: actions/upload-artifact@v4
@@ -56,14 +66,10 @@ jobs:
         run: |
           set -euo pipefail
           remote="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          if git ls-remote --exit-code --heads "$remote" cpanel >/dev/null; then
-            git clone --quiet --depth 1 --branch cpanel "$remote" deploy
-          else
-            git init --quiet -b cpanel deploy
-            git -C deploy remote add origin "$remote"
-          fi
+          # One commit only, replaced on every build: the branch never piles up old builds (and old APKs).
+          git init --quiet -b cpanel deploy
           cd deploy
-          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          git remote add origin "$remote"
           cp -a ../build/cpanel/. .
           chmod +x update.sh
           {
@@ -77,7 +83,25 @@ jobs:
             echo '/*.log.1'
           } > .gitignore
           git add -A
-          if git diff --cached --quiet; then echo "No changes."; exit 0; fi
+          if git fetch --quiet --depth 1 origin cpanel 2>/dev/null && [ "$(git write-tree)" = "$(git rev-parse 'FETCH_HEAD^{tree}')" ]; then echo "No changes."; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --quiet -m "Build of ${GITHUB_SHA::7}"
-          git push --quiet origin cpanel
+          git push --quiet --force origin cpanel
           echo "Published $(git rev-parse --short HEAD) to the cpanel branch."
+
+  mobile:
+    # The Android app: static analysis and widget tests (the release APK itself is built and signed locally).
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.9
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test --timeout 60s

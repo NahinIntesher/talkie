@@ -23,7 +23,6 @@
     "bot": "tsx scripts/chat-bot.ts",
     "livekit": "node scripts/livekit-dev.mjs",
     "call-bot": "tsx scripts/call-bot.ts",
-    "lint": "npm run lint -w @talkie/web",
     "build:cpanel": "node scripts/build-cpanel.mjs",
     "brand": "node scripts/brand/generate.cjs && node scripts/brand/sheet.cjs && node scripts/brand/colors-sheet.cjs"
   },

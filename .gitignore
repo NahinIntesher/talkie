@@ -27,3 +27,6 @@ apps/mobile/android/app/google-services.json
 *firebase-adminsdk*.json
 firebase-service-account.json
 *.tsbuildinfo
+# The Android APK lives on the `apk` branch only (scripts/publish-apk.mjs), never in main's history
+/Talkie.apk
+apps/web/public/Talkie.apk

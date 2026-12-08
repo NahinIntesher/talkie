@@ -521,3 +521,16 @@ export const breakoutPlan = z.object({
   rooms: z.array(z.object({ name: z.string().trim().min(1).max(60), participantIds: z.array(id).max(500) })).min(1).max(50),
   minutes: z.number().int().min(1).max(240).nullable().default(null),
 });
+
+/**
+ * A crash or unexpected error from an app, for the server log. Never message text or keys: only the error itself,
+ * where it happened (a path without its query) and the app version.
+ */
+export const clientError = z.object({
+  platform: z.enum(['web', 'android', 'ios']),
+  version: z.string().trim().max(40).default(''),
+  message: z.string().trim().min(1).max(500),
+  stack: z.string().max(4000).default(''),
+  path: z.string().max(200).default(''),
+});
+export type ClientError = z.infer<typeof clientError>;

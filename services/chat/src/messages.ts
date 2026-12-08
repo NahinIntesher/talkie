@@ -322,9 +322,16 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: Context) {
   app.get('/chat/starred', auth, async (request) => {
     const me = caller(request);
     const rows = await db.query<MessageRow>(
+      // Same visibility as the chat itself: nothing expired, hidden, cleared, or from outside my membership.
       `SELECT ${MESSAGE_COLUMNS} FROM message_stars s JOIN messages m ON m.id = s.message_id
+       JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = s.user_id
        LEFT JOIN message_keys k ON k.message_id = m.id AND k.device_id = ?
-       WHERE s.user_id = ? AND m.deleted_at IS NULL ORDER BY s.created_at DESC LIMIT 200`,
+       WHERE s.user_id = ? AND m.deleted_at IS NULL
+         AND (m.expires_at IS NULL OR m.expires_at > CURRENT_TIMESTAMP(3))
+         AND m.id >= cm.cleared_before_message_id AND m.created_at >= cm.joined_at
+         AND (cm.left_at IS NULL OR m.created_at <= cm.left_at)
+         AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.user_id = s.user_id AND h.message_id = m.id)
+       ORDER BY s.created_at DESC LIMIT 200`,
       [me.deviceId, me.userId],
     );
     return { messages: await toWire(db, rows, me.userId) };

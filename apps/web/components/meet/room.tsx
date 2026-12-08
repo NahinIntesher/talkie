@@ -811,7 +811,8 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
     );
   }
 
-  if (presenter || (focus && layout !== 'tiled')) {
+  // A pinned person takes the stage in every layout, as in Meet (in Tiled the others move beside them).
+  if (presenter || (focus && (layout !== 'tiled' || pinned))) {
     const main = presenter ? (
       shareTile(presenter, 'min-h-0 min-w-0 flex-1')
     ) : (
@@ -819,12 +820,19 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
     );
     const rest = everyone.filter((p) => presenter || p !== focus);
     const self = room.localParticipant;
+    // On a phone the sidebar turns into a strip under the speaker; my own picture stays in its corner.
+    const strip = phone && layout !== 'spotlight' && layout !== 'auto' ? shown(rest).filter((p) => p !== self).slice(0, tiles) : [];
     return (
-      <div className="relative flex min-h-0 flex-1 gap-3 p-2 sm:p-3">
+      <div className={clsx('relative flex min-h-0 flex-1 gap-2 p-2 sm:gap-3 sm:p-3', strip.length > 0 && 'flex-col')}>
         {main}
+        {strip.length > 0 && (
+          <div className="scrollbar-thin flex h-28 shrink-0 gap-2 overflow-x-auto">
+            {strip.map((p) => tile(p, 'aspect-[3/4] h-full shrink-0', true))}
+          </div>
+        )}
         {/* Phones have no side strip: keep my own picture in a corner, as Meet and WhatsApp do. */}
         {focus !== self && (
-          <div className="absolute right-4 bottom-4 z-10 aspect-[3/4] w-24 overflow-hidden rounded-2xl shadow-2xl ring-1 ring-white/15 md:hidden">
+          <div className={clsx('absolute right-4 z-10 aspect-[3/4] w-24 overflow-hidden rounded-2xl shadow-2xl ring-1 ring-white/15 md:hidden', strip.length > 0 ? 'bottom-36' : 'bottom-4')}>
             {tile(self, 'size-full', true)}
           </div>
         )}

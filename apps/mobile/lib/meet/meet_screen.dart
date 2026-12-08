@@ -1515,7 +1515,8 @@ class _InRoomState extends State<_InRoom> {
     if (!shares.any((share) => share.$2.sid == pinnedShare)) pinnedShare = null;
     final primaryShare = shares.where((share) => share.$2.sid == pinnedShare).firstOrNull ?? shares.firstOrNull;
     if (pinned != null && !people.any((p) => p.identity == pinned)) pinned = null;
-    final focus = pinned == null ? null : people.firstWhere((p) => p.identity == pinned);
+    // The pinned person may have left already: then nobody is in focus.
+    final focus = pinned == null ? null : people.where((p) => p.identity == pinned).firstOrNull;
     final waiting = m.waiting;
     final title = (m.meeting?['title'] as String?)?.isNotEmpty == true ? m.meeting!['title'] as String : m.code;
 

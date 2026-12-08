@@ -185,6 +185,7 @@ export function registerRoutes(app: FastifyInstance, db: Database, ids: Snowflak
     assertCanManage(me(request), account);
     if (account.status !== 'active') fail('conflict', 'Only an active account can be suspended.');
     await services.auth.setStatus(userId, 'suspended', reason);
+    accessCache.delete(userId);
     await audit(db, request, 'user.suspend', 'user', userId, { reason });
     return { ok: true };
   });
@@ -195,6 +196,7 @@ export function registerRoutes(app: FastifyInstance, db: Database, ids: Snowflak
     assertCanManage(me(request), account);
     if (account.status !== 'suspended') fail('conflict', 'This account is not suspended.');
     await services.auth.setStatus(userId, 'active', '');
+    accessCache.delete(userId);
     await audit(db, request, 'user.restore', 'user', userId);
     return { ok: true };
   });

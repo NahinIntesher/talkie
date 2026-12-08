@@ -40,15 +40,41 @@ export interface TokenVerifier {
 
 type SessionCheck = (auth: AuthContext) => Promise<boolean>;
 
-const remoteSessionCheck = (env: BaseEnv): SessionCheck => async (auth) => {
-  try {
-    const result = await internalFetch<{ active: boolean }>(env, `${env.AUTH_URL}/internal/sessions/check`, {
+/** How long a confirmed-active session is trusted before asking the auth service again. */
+export const SESSION_CHECK_TTL_MS = 15_000;
+const SESSION_CHECK_MAX = 20_000;
+
+/**
+ * Asks the auth service whether a session is still active. Active answers are kept for a few seconds so a busy
+ * client does not cost one extra request per call; a signed-out device is refused within that time at most.
+ */
+export const remoteSessionCheck = (
+  env: BaseEnv,
+  ask: (auth: AuthContext) => Promise<boolean> = async (auth) =>
+    (await internalFetch<{ active: boolean }>(env, `${env.AUTH_URL}/internal/sessions/check`, {
       method: 'POST', body: { userId: auth.userId, deviceId: auth.deviceId, sessionId: auth.sessionId },
-    });
-    return result.active === true;
-  } catch {
-    throw new AppError('unavailable', 'Could not check your session. Try again.');
-  }
+    })).active === true,
+  now: () => number = Date.now,
+): SessionCheck => {
+  const active = new Map<string, number>();
+  return async (auth) => {
+    const key = `${auth.sessionId}:${auth.deviceId}:${auth.userId}`;
+    const until = active.get(key);
+    if (until !== undefined && until > now()) return true;
+    let ok: boolean;
+    try {
+      ok = await ask(auth);
+    } catch {
+      throw new AppError('unavailable', 'Could not check your session. Try again.');
+    }
+    if (ok) {
+      // Oldest entries go first once the map is full (a Map keeps insertion order).
+      active.delete(key);
+      if (active.size >= SESSION_CHECK_MAX) active.delete(active.keys().next().value!);
+      active.set(key, now() + SESSION_CHECK_TTL_MS);
+    } else active.delete(key);
+    return ok;
+  };
 };
 
 export async function createVerifier(env: BaseEnv, publicKeyPem = readPublicKey(env), check: SessionCheck = remoteSessionCheck(env)): Promise<TokenVerifier> {

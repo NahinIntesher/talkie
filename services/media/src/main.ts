@@ -76,7 +76,8 @@ app.post('/media/uploads', { preHandler: guards.requireAuth, config: { rateLimit
   if ((input.purpose === 'avatar' || input.purpose === 'group_avatar') && !isImage(input.contentType)) fail('bad_request', 'Choose a photo.');
   if (input.purpose === 'message' || input.purpose === 'status') {
     const usage = await db.one<{ bytes_used: string | null }>(
-      "SELECT SUM(byte_size) AS bytes_used FROM media_objects WHERE owner_id = ? AND status = 'ready' AND purpose IN ('message','status')",
+      // Unfinished uploads count too, so many parallel uploads cannot get past the quota.
+      "SELECT SUM(byte_size) AS bytes_used FROM media_objects WHERE owner_id = ? AND status IN ('ready','pending') AND purpose IN ('message','status')",
       [me.userId],
     );
     if (Number(usage?.bytes_used ?? 0) + input.byteSize > env.USER_QUOTA_BYTES) fail('forbidden', 'Your Talkie storage is full. Delete large chats to free space.');
@@ -214,7 +215,7 @@ app.post('/media/files/:id/forward', { preHandler: guards.requireAuth, config: {
   if (row.status !== 'ready' || !['message', 'status'].includes(row.purpose)) fail('not_found', 'File not found.');
   const size = Number(row.byte_size);
   const usage = await db.one<{ bytes_used: string | null }>(
-    "SELECT SUM(byte_size) AS bytes_used FROM media_objects WHERE owner_id = ? AND status = 'ready' AND purpose IN ('message','status')",
+    "SELECT SUM(byte_size) AS bytes_used FROM media_objects WHERE owner_id = ? AND status IN ('ready','pending') AND purpose IN ('message','status')",
     [me.userId],
   );
   if (Number(usage?.bytes_used ?? 0) + size > env.USER_QUOTA_BYTES) fail('forbidden', 'Your Talkie storage is full. Delete large chats to free space.');

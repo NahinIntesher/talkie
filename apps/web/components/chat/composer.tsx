@@ -15,18 +15,12 @@ import { setTyping } from '@/lib/chat/engine';
 import { useToast } from '@/components/ui/toast';
 import { previewText } from './text';
 import { EmojiPicker } from './emoji-picker';
+import { drafts } from '@/lib/chat/drafts';
 
 /**
  * Unsent text per chat, kept while the tab is open, including when switching chats (the composer is recreated per
  * chat). Memory only: drafts of end-to-end encrypted chats are never written to disk.
  */
-const drafts = new Map<string, string>();
-
-/** The unsent text of a chat, if any. */
-export function draftOf(conversationId: string): string | undefined {
-  const value = drafts.get(conversationId);
-  return value?.trim() ? value : undefined;
-}
 
 export function Composer({
   conversationId,

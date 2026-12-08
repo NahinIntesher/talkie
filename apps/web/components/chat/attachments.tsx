@@ -316,7 +316,19 @@ export function VoiceAttachment({ attachment, uploading, mine, senderId }: { att
 
 // ───────── Poll ─────────
 
-export function PollView({ poll, conversationId, messageId, votes, mine }: { poll: PollBody; conversationId: string; messageId: string; votes: Array<{ option: number; userIds: string[] }>; mine: boolean }) {
+/**
+ * Votes as the poll allows them. The server cannot read the poll (it is end-to-end encrypted), so a modified app
+ * could vote for an option that does not exist or several in a single-choice poll: those are not counted.
+ */
+export function fairVotes(votes: Array<{ option: number; userIds: string[] }>, optionCount: number, multiple: boolean) {
+  const valid = votes.filter((v) => v.option >= 0 && v.option < optionCount).sort((a, b) => a.option - b.option);
+  if (multiple) return valid;
+  const counted = new Set<string>();
+  return valid.map((v) => ({ option: v.option, userIds: v.userIds.filter((u) => !counted.has(u) && (counted.add(u), true)) }));
+}
+
+export function PollView({ poll, conversationId, messageId, votes: raw, mine }: { poll: PollBody; conversationId: string; messageId: string; votes: Array<{ option: number; userIds: string[] }>; mine: boolean }) {
+  const votes = fairVotes(raw, poll.options.length, poll.multiple);
   const { locale } = useI18n();
   const s = chatStrings(locale);
   const state = useChat();

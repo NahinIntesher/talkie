@@ -524,7 +524,15 @@ class PollView extends StatelessWidget {
     final poll = message.poll!;
     final options = List<String>.from(poll['options'] as List);
     final multiple = poll['multiple'] == true;
-    final votes = {for (final v in message.pollVotes ?? <MapEntry<int, List<String>>>[]) v.key: v.value};
+    // The server cannot read the poll, so a modified app could vote for a missing option or several in a
+    // single-choice poll: only votes the poll allows are counted (one per person, the first option they chose).
+    final counted = <String>{};
+    final votes = <int, List<String>>{};
+    final sorted = [...?message.pollVotes]..sort((a, b) => a.key.compareTo(b.key));
+    for (final v in sorted) {
+      if (v.key < 0 || v.key >= options.length) continue;
+      votes[v.key] = multiple ? v.value : [for (final u in v.value) if (counted.add(u)) u];
+    }
     final voters = votes.values.expand((u) => u).toSet().length;
     final mineSelected = votes.entries.where((e) => e.value.contains(chat.me)).map((e) => e.key).toSet();
     final fg = mine ? ChatThemeScope.of(context).ink : p.text;

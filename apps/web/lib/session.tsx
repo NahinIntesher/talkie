@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Me, OtpVerified } from '@talkie/contracts';
 import { ApiError, api, refreshSession, refreshSessionResult, tokenStore } from './api';
 import { unregisterWebPush } from './push';
+import { forgetDeviceKeys } from './chat/keys';
+import { clearDrafts } from './chat/drafts';
 
 type Status = 'loading' | 'reconnecting' | 'signed_out' | 'signed_in';
 
@@ -98,6 +100,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await api('/auth/logout', { method: 'POST' });
     } catch {}
     tokenStore.set(null);
+    await forgetDeviceKeys();
+    clearDrafts();
     generation.current++;
     setUser(null);
     setStatus('signed_out');

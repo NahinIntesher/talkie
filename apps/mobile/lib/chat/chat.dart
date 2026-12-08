@@ -967,12 +967,17 @@ class Chat extends ChangeNotifier {
   }
 
   /// Safety number with the other person's first device, or null when they have no keys yet.
+  /// Security code over every device of both people (same as the web), so it matches on any of their devices.
   Future<String?> safetyNumber(String userId) async {
-    final mine = session.keys?.publicKey;
-    final result = await api.get('/auth/users/$userId/device-keys');
-    final devices = (result['devices'] as List).cast<Json>();
-    if (mine == null || devices.isEmpty) return null;
-    return Crypto.instance.safetyNumber(mine, devices.first['identityKey'] as String);
+    if (session.keys == null) return null;
+    Future<String> keysOf(String id) async {
+      final result = await api.get('/auth/users/$id/device-keys');
+      final keys = [for (final d in (result['devices'] as List).cast<Json>()) d['identityKey'] as String]..sort();
+      return keys.join(',');
+    }
+    final both = await Future.wait([keysOf(me), keysOf(userId)]);
+    if (both[0].isEmpty || both[1].isEmpty) return null;
+    return Crypto.instance.safetyNumber(both[0], both[1]);
   }
 
   // ───────── Live updates ─────────

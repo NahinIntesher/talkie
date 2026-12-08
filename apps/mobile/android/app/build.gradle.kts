@@ -78,3 +78,12 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging:26.0.2")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
+
+// A release must be signed with the Talkie key: an APK signed with another machine's debug key cannot update the
+// installed app. Debug builds and `flutter run` still work without the key.
+gradle.taskGraph.whenReady {
+    val release = allTasks.any { it.project == project && it.name.contains("Release") && (it.name.startsWith("assemble") || it.name.startsWith("bundle")) }
+    if (release && !keyProperties.containsKey("storeFile")) {
+        throw GradleException("Release signing is not set up: create android/key.properties pointing at the Talkie keystore.")
+    }
+}

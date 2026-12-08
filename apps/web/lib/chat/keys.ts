@@ -72,6 +72,29 @@ export function rememberKeys(devices: Array<{ deviceId: string; identityKey: str
 
 export const isKeyOwner = (deviceId: string, userId: string) => keyOwners.get(deviceId) === userId;
 
+/**
+ * Forgets this browser's private keys after signing out or being signed out elsewhere. The device is revoked on
+ * the server, so the keys can never be used again; leaving them on a shared computer would only be a risk.
+ */
+export async function forgetDeviceKeys(): Promise<void> {
+  current = null;
+  publicKeys.clear();
+  keyOwners.clear();
+  pending.clear();
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Private browsing or storage turned off: there is nothing stored to forget.
+  }
+}
+
 /** Public keys for the given sender devices, fetched in one request for the ones not cached yet. */
 export async function senderKeys(deviceIds: string[], ownerRequired: ReadonlySet<string> = new Set()): Promise<Map<string, string>> {
   const unique = [...new Set(deviceIds)];

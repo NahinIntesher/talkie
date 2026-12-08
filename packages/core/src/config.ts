@@ -70,7 +70,15 @@ export const baseEnvSchema = z.object({
   JWT_AUDIENCE: z.string().default('talkie'),
   /** Shared secret for service-to-service calls on the private network. */
   INTERNAL_TOKEN: z.string().min(32).default('development-internal-token-change-me-0000'),
-  TRUST_PROXY: bool.default(true),
+  /**
+   * Which proxies are believed about the client address: `true` (all, unsafe), `false`, or addresses and presets
+   * (comma separated). The default believes only proxies on this machine or the private network, so a client cannot
+   * fake its address with its own X-Forwarded-For header.
+   */
+  TRUST_PROXY: z
+    .string()
+    .default('loopback, linklocal, uniquelocal')
+    .transform((value): boolean | string => (value === 'true' ? true : value === 'false' ? false : value)),
 });
 
 type DbNaming = { DB_NAME_PREFIX?: string; DB_SHARED_NAME?: string };

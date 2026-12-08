@@ -80,7 +80,8 @@ const shared = {
   // development only for local testing of this bundle (enables DEV_FIXED_OTP); cPanel always runs production.
   NODE_ENV: process.env.NODE_ENV === 'development' ? 'development' : 'production',
   HOST: '127.0.0.1',
-  TRUST_PROXY: 'true',
+  // Only the gateway (and the web server on this machine) are believed about the client address.
+  TRUST_PROXY: 'loopback, linklocal, uniquelocal',
   BUS_DRIVER: process.env.REDIS_URL ? (process.env.BUS_DRIVER || 'redis') : 'process',
   OUTBOX_POLL_MS: process.env.OUTBOX_POLL_MS || '1000',
   // Services in the same process and database share the hosting account's connection budget.
@@ -103,18 +104,29 @@ const API = new Set(['auth', 'users', 'chat', 'media', 'meet', 'notify', 'admin'
 function route(url) {
   const [pathname, query = ''] = url.split(/\?(.*)/s);
   const search = query ? `?${query}` : '';
-  if (/^\/internal(\/|$)/.test(pathname) || /^\/api\/[^/]+\/internal(\/|$)/.test(pathname)) return null;
+  // Checked on the decoded path with repeated slashes folded, the way the services read it (%69nternal, //internal).
+  let plain;
+  try {
+    plain = decodeURIComponent(pathname).replace(/\/{2,}/g, '/').toLowerCase();
+  } catch {
+    return null;
+  }
+  if (/^\/internal(\/|$)/.test(plain) || /^\/api\/[^/]+\/internal(\/|$)/.test(plain)) return null;
   if (pathname === '/ws' || pathname.startsWith('/ws/')) return { port: port.realtime, path: url };
   const api = /^\/api\/([a-z]+)(\/.*)?$/.exec(pathname);
   if (api) return API.has(api[1]) ? { port: port[api[1]], path: `/${api[1]}${api[2] || '/'}${search}` } : null;
   return { port: port.web, path: url };
 }
 
+/**
+ * The web server in front (LiteSpeed or Passenger) appends the real client address last. Anything before it was
+ * sent by the client itself and could be made up, so only that last address is passed on.
+ */
 function forwardedHeaders(req) {
-  const remote = req.socket.remoteAddress || '';
-  const prior = req.headers['x-forwarded-for'];
+  const prior = String(req.headers['x-forwarded-for'] || '').split(',').map((part) => part.trim()).filter(Boolean);
+  const client = prior[prior.length - 1] || req.socket.remoteAddress || '';
   return {
-    'x-forwarded-for': prior ? `${prior}, ${remote}` : remote,
+    'x-forwarded-for': client,
     'x-forwarded-proto': req.headers['x-forwarded-proto'] || 'https',
     'x-forwarded-host': req.headers['x-forwarded-host'] || req.headers.host || '',
   };

@@ -4,7 +4,7 @@ import { Redis } from 'ioredis';
 import { z } from 'zod';
 import { createService, loadConfig, Snowflake } from '@talkie/core';
 import { createBus } from '@talkie/bus';
-import { createVerifier, type AuthContext } from '@talkie/auth-kit';
+import { createVerifier, internalFetch, type AuthContext } from '@talkie/auth-kit';
 
 /**
  * Live updates. Clients keep one WebSocket; the server pushes small "something changed" signals and the client
@@ -45,24 +45,19 @@ if (env.REDIS_URL) {
   });
 }
 
-const internal = async <T>(url: string, body?: unknown): Promise<T> => {
-  const response = await fetch(url, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: { 'x-internal-token': env.INTERNAL_TOKEN, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(5_000),
-  });
-  if (!response.ok) throw new Error(`internal ${response.status}`);
-  return (await response.json()) as T;
-};
+const internal = <T>(url: string, body?: unknown): Promise<T> =>
+  internalFetch<T>(env, url, body === undefined ? {} : { method: 'POST', body });
 
-/** Conversation members, cached for a minute and refreshed by membership events. */
+/** Conversation members, cached for a minute and refreshed by membership events. Bounded, oldest out first. */
+const MEMBER_CACHE_MAX = 5_000;
 const memberCache = new Map<string, { at: number; members: Set<string> }>();
 const membersOf = async (conversationId: string): Promise<Set<string>> => {
   const hit = memberCache.get(conversationId);
   if (hit && Date.now() - hit.at < 60_000) return hit.members;
   const { memberIds } = await internal<{ memberIds: string[] }>(`${env.CHAT_URL}/internal/conversations/${conversationId}/members`);
   const members = new Set(memberIds);
+  memberCache.delete(conversationId);
+  if (memberCache.size >= MEMBER_CACHE_MAX) memberCache.delete(memberCache.keys().next().value!);
   memberCache.set(conversationId, { at: Date.now(), members });
   return members;
 };
@@ -77,6 +72,12 @@ const userRoom = (id: string) => `user:${id}`;
 const deviceRoom = (id: string) => `device:${id}`;
 const presenceRoom = (id: string) => `presence:${id}`;
 const onlineCount = async (userId: string) => (await io.in(userRoom(userId)).fetchSockets()).length;
+/** Which of these people have at least one connected device, in one lookup instead of one per person. */
+const onlineAmong = async (userIds: string[]): Promise<Set<string>> => {
+  if (!userIds.length) return new Set();
+  const sockets = await io.in(userIds.map(userRoom)).fetchSockets();
+  return new Set(sockets.map((socket) => (socket.data as SocketData).auth.userId));
+};
 
 const tokenExpiry = (token: string): number => {
   try {
@@ -101,9 +102,10 @@ io.use(async (socket, next) => {
 io.on('connection', async (raw) => {
   const socket = raw as Client;
   const { auth } = socket.data;
-  const firstDevice = (await onlineCount(auth.userId)) === 0;
   await socket.join([userRoom(auth.userId), deviceRoom(auth.deviceId)]);
-  if (firstDevice) io.to(presenceRoom(auth.userId)).emit('presence' as never, { userId: auth.userId, online: true } as never);
+  // Sent for every device that connects: watchers treat it as idempotent, and two devices connecting at the same
+  // moment can no longer both decide that the other one already announced it.
+  io.to(presenceRoom(auth.userId)).emit('presence' as never, { userId: auth.userId, online: true } as never);
 
   /** The client sends a fresh access token after refreshing, so the socket stays authorized. */
   socket.on('auth' as never, async (token: unknown, ack?: (ok: boolean) => void) => {
@@ -126,7 +128,8 @@ io.on('connection', async (raw) => {
       const { visible } = await internal<{ visible: string[] }>(`${env.USERS_URL}/internal/presence-visibility`, { viewerId: auth.userId, userIds: parsed.data });
       for (const room of socket.rooms) if (room.startsWith('presence:')) await socket.leave(room);
       await socket.join(visible.map(presenceRoom));
-      ack?.(await Promise.all(visible.map(async (userId) => ({ userId, online: (await onlineCount(userId)) > 0 }))));
+      const online = await onlineAmong(visible);
+      ack?.(visible.map((userId) => ({ userId, online: online.has(userId) })));
     } catch (error) {
       service.log.warn({ err: error }, 'presence watch failed');
       ack?.([]);

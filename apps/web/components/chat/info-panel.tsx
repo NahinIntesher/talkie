@@ -64,10 +64,14 @@ export function InfoPanel({ conversationId, onClose, onLeft }: { conversationId:
 
   const showSafety = async () => {
     try {
-      const { devices } = await api<{ devices: Array<{ identityKey: string }> }>(`/auth/users/${conversation.peerId}/device-keys`);
-      const mine = deviceKeys()?.pair.publicKey;
-      if (!mine || !devices[0]) return toast(s.decryptFailed, 'error');
-      setSafety(e2ee.safetyNumber(mine, devices[0].identityKey));
+      // Every device of both people, so the code is the same on each phone and browser and covers all of them.
+      const me = state.me?.userId;
+      if (!me || !deviceKeys()) return toast(s.decryptFailed, 'error');
+      const keysOf = async (userId: string) =>
+        (await api<{ devices: Array<{ identityKey: string }> }>(`/auth/users/${userId}/device-keys`)).devices.map((d) => d.identityKey).sort().join(',');
+      const [mine, theirs] = await Promise.all([keysOf(me), keysOf(conversation.peerId!)]);
+      if (!mine || !theirs) return toast(s.decryptFailed, 'error');
+      setSafety(e2ee.safetyNumber(mine, theirs));
     } catch (error) {
       fail(error);
     }

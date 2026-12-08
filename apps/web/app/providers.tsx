@@ -17,6 +17,7 @@ import { RoomAudio } from '@/components/call/room-audio';
 import { MessageBanner } from '@/components/chat/message-banner';
 import { ThemeProvider } from '@/lib/theme';
 import { Toaster } from '@/components/ui/toast';
+import { watchErrors } from '@/lib/report-error';
 
 export function Providers({ children, locale }: { children: ReactNode; locale: Locale }) {
   return (
@@ -41,6 +42,7 @@ function LiveSessions() {
   const room = useMeet(state => state.room);
   const inCall = useCall(state => !!state.session && state.session.phase !== 'ended');
   useKeepAwake(phase === 'in' || inCall);
+  useEffect(() => watchErrors(), []);
   useEffect(() => {
     if (!userId) return;
     let active = true;

@@ -43,6 +43,16 @@ const mailer = env.SMTP_HOST
     })
   : null;
 
+/**
+ * Crashes and unexpected errors reported by the apps, written to this service's log for whoever runs the server.
+ * Signed-in callers are tagged with their id; the body never carries message text or keys.
+ */
+service.app.post('/notify/client-errors', { bodyLimit: 16 * 1024, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+  const report = contract.clientError.parse(request.body);
+  request.log.warn({ client: { ...report, path: report.path.split('?')[0], userId: request.auth?.userId ?? null } }, 'client error');
+  return reply.status(204).send();
+});
+
 /** Sign-in code email. Called synchronously by the auth service; the code is not stored anywhere. */
 service.app.post('/internal/email/otp', { preHandler: guards.requireInternal }, async (request) => {
   const input = z.object({ to: contract.email, code: contract.otpCode, locale: contract.locale }).parse(request.body);

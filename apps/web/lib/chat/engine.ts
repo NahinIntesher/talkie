@@ -4,7 +4,7 @@ import type { ConversationSummary, DeviceKey, MemberInfo, Receipts, WireMessage 
 import * as e2ee from '@talkie/e2ee';
 import { api, ApiError, refreshSession, retryTemporary } from '../api';
 import { connectRealtime, disconnectRealtime, onConnectionState, realtime, renewRealtimeToken } from '../realtime';
-import { deviceKeys, ensureDeviceKeys, isKeyOwner, rememberKeys, senderKeys } from './keys';
+import { deviceKeys, ensureDeviceKeys, forgetDeviceKeys, isKeyOwner, rememberKeys, senderKeys } from './keys';
 import { resetChat, useChat, type ChatMessage, type Profile, type Thread } from './store';
 import { clearAttachmentCache, kindOf, prepareImage, prepareVideo, primeAttachment, uploadEncrypted } from './media';
 import type { AttachmentRef, MessageKind, PollBody } from '@talkie/contracts';
@@ -884,7 +884,7 @@ function bindRealtime() {
   });
 
   on('session:device-revoked', ({ deviceId }: { deviceId: string }) => {
-    if (deviceId === get().me?.deviceId) window.location.assign('/signin');
+    if (deviceId === get().me?.deviceId) void forgetDeviceKeys().finally(() => window.location.assign('/signin'));
   });
 
   const onVisible = () => {

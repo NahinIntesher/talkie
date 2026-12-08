@@ -12,7 +12,7 @@ import { useI18n } from '@/lib/i18n';
 import { conversationTitle, nameOf, orderedConversations, useChat, type ChatState } from '@/lib/chat/store';
 import { chatStrings, listTime } from '@/lib/chat/strings';
 import { previewText } from './text';
-import { draftOf } from './composer';
+import { draftOf } from '@/lib/chat/drafts';
 import { StarredDialog } from './starred-dialog';
 import { useStatus } from '@/lib/chat/status';
 import { useRouter } from 'next/navigation';
