@@ -167,8 +167,11 @@ async function enter(grant: MediaGrant, options?: { videoDevice?: string; audioD
     adaptiveStream: true,
     dynacast: true,
     audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, deviceId: options?.audioDevice },
-    videoCaptureDefaults: { resolution: { width: 1280, height: 720, frameRate: 30 }, deviceId: options?.videoDevice },
-    publishDefaults: { simulcast: true, videoCodec: 'vp9', backupCodec: true },
+    videoCaptureDefaults: { resolution: { width: 1920, height: 1080, frameRate: 30 }, deviceId: options?.videoDevice },
+    publishDefaults: {
+      simulcast: true, videoCodec: 'vp9', backupCodec: true,
+      audioPreset: { maxBitrate: 48_000, priority: 'high' }, red: true,
+    },
   });
   for (const event of [
     RoomEvent.ParticipantConnected,

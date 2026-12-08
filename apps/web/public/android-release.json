@@ -1,19 +1,19 @@
 {
-  "version": 4050,
-  "versionName": "0.1.0",
-  "minimumSupportedBuild": 4050,
-  "sizeBytes": 50041455,
-  "sha256": "988e862466cf321b8be31169beefcd0135bff0984e1c06fd0a19d5d4063cd744",
+  "version": 4051,
+  "versionName": "0.1.1",
+  "minimumSupportedBuild": 4051,
+  "sizeBytes": 53257283,
+  "sha256": "6ae278cd6945ef351a41a7b81b17c40abbebdf7300b80519f13fb25c439dd2ff",
   "notes": {
-    "en": [
-      "Meet layouts work on every screen size",
-      "Safer sign-in and sessions",
-      "Fixes and polish across the app"
-    ],
     "bn": [
-      "মিটের লেআউট সব স্ক্রিনে কাজ করে",
-      "আরও নিরাপদ সাইন-ইন ও সেশন",
-      "পুরো অ্যাপে ছোটখাটো সংশোধন"
+      "নোটিফিকেশন থেকে চ্যাট খোলার সমস্যা ঠিক করা হয়েছে",
+      "ছবি ও ভিডিও অ্যালবামের নতুন লেআউট ও চ্যাট গ্যালারি",
+      "কলের মান, ডিভাইস ফন্ট ও নোটিফিকেশন সেটিংস"
+    ],
+    "en": [
+      "Fixed opening a chat from a message notification",
+      "Responsive photo and video albums with a conversation gallery",
+      "Call quality, device fonts, and notification preferences"
     ]
   }
 }

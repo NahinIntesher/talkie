@@ -219,28 +219,19 @@ class _ComposerState extends State<Composer> {
   Future<void> pickGallery() async {
     final picked = await ImagePicker().pickMultipleMedia(maxWidth: 2560, maxHeight: 2560, imageQuality: 86, limit: 10);
     bool isVideo(XFile file) => (file.mimeType ?? lookupMimeType(file.path) ?? '').startsWith('video/');
-    Object? firstError;
-    for (var i = 0; i < picked.length && mounted;) {
-      try {
-        if (isVideo(picked[i])) {
-          await _sendPicked(picked[i++], true);
-          continue;
-        }
-        final start = i++;
-        while (i < picked.length && !isVideo(picked[i])) { i++; }
-        if (i == start + 1) {
-          await _sendPicked(picked[start], false);
-        } else {
-          await _sendAlbum(picked.sublist(start, i));
-        }
-      } catch (error) {
-        firstError ??= error;
+    if (!mounted || picked.isEmpty) return;
+    try {
+      if (picked.length == 1) {
+        await _sendPicked(picked.single, isVideo(picked.single));
+      } else {
+        await _sendAlbum(picked, isVideo);
       }
+    } catch (error) {
+      _fail(error);
     }
-    if (firstError != null) _fail(firstError);
   }
 
-  Future<void> _sendAlbum(List<XFile> photos) async {
+  Future<void> _sendAlbum(List<XFile> photos, bool Function(XFile) isVideo) async {
     final client = chat;
     final conversation = widget.conversationId;
     final replyId = widget.replyTo?.id;
@@ -249,15 +240,16 @@ class _ComposerState extends State<Composer> {
     for (var i = 0; i < photos.length; i++) {
       final photo = photos[i];
       final bytes = await photo.readAsBytes();
-      final info = await Media.describeImage(bytes);
+      final video = isVideo(photo);
+      final info = await _visualMetadata(photo, bytes, video);
       previews.add({'mediaId': 'local-$batch-$i', 'key': '', 'header': '',
-        'mime': photo.mimeType ?? lookupMimeType(photo.path) ?? 'image/jpeg', 'name': photo.name,
-        'size': bytes.length, 'width': info.width, 'height': info.height, 'thumb': info.thumb});
+        'mime': photo.mimeType ?? lookupMimeType(photo.path) ?? (video ? 'video/mp4' : 'image/jpeg'), 'name': photo.name,
+        'size': bytes.length, ...info});
     }
     if (mounted) widget.onCancel();
     final attachments = <Json>[];
     final ids = <String>[];
-    await client.sendWithUpload(conversation, 'image', {'v': 1, 'attachments': previews}, (localId) async {
+    await client.sendWithUpload(conversation, photos.every(isVideo) ? 'video' : 'image', {'v': 1, 'attachments': previews}, (localId) async {
       client.setProgress(localId, attachments.length / photos.length);
       for (var i = attachments.length; i < photos.length; i++) {
         final uploaded = await Media.uploadEncrypted(await photos[i].readAsBytes(), 'message',
@@ -272,12 +264,18 @@ class _ComposerState extends State<Composer> {
   Future<void> _sendPicked(XFile picked, bool video) async {
     final bytes = await picked.readAsBytes();
     final name = picked.name;
-    final mime = lookupMimeType(picked.path) ?? (video ? 'video/mp4' : 'image/jpeg');
+    final mime = picked.mimeType ?? lookupMimeType(picked.path) ?? (video ? 'video/mp4' : 'image/jpeg');
+    final extra = await _visualMetadata(picked, bytes, video);
+    if (!mounted) return;
+    await sendFile(bytes, kind: video ? 'video' : 'image', name: name, mime: mime, extra: extra);
+  }
+
+  Future<Json> _visualMetadata(XFile picked, Uint8List bytes, bool video) async {
     if (video) {
       final extra = <String, dynamic>{};
       final c = VideoPlayerController.file(File(picked.path));
       try {
-        await c.initialize();
+        await c.initialize().timeout(const Duration(seconds: 5));
         extra.addAll({'width': c.value.size.width.round(), 'height': c.value.size.height.round(), 'durationMs': c.value.duration.inMilliseconds});
       } catch (_) {
       } finally {
@@ -290,10 +288,10 @@ class _ComposerState extends State<Composer> {
         extra['width'] = still.width;
         extra['height'] = still.height;
       }
-      await sendFile(bytes, kind: 'video', name: name, mime: mime, extra: extra);
+      return extra;
     } else {
       final info = await Media.describeImage(bytes);
-      await sendFile(bytes, kind: 'image', name: name, mime: mime, extra: {'width': info.width, 'height': info.height, 'thumb': info.thumb});
+      return {'width': info.width, 'height': info.height, 'thumb': info.thumb};
     }
   }
 

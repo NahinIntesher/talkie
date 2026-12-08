@@ -99,11 +99,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openFromPush() {
-    final id = push.openConversation.value;
-    if (id == null || !mounted) return;
+    final target = push.openConversation.value;
+    if (target == null || !mounted) return;
     push.openConversation.value = null;
+    final id = target.conversation;
     setState(() => tab = 0);
-    openThread(context, id);
+    final chat = context.read<Chat>();
+    if (chat.activeId == id) {
+      unawaited(chat.open(id).catchError((_) {}));
+    } else {
+      openThread(context, id, focusMessageId: target.message);
+    }
   }
 
   @override

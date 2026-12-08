@@ -155,10 +155,10 @@ Backups:
 
    ```powershell
    ./scripts/flutter.ps1 build appbundle --release     # for Google Play (.aab)
-   ./scripts/flutter.ps1 build apk --release --split-per-abi --target-platform android-arm64 --android-project-arg=force-version-code-ignoring-abi=true --build-number=<next-build>
+   ./scripts/build-android.ps1                         # APK: next version and build, e.g. 0.1.1 (4051)
    ```
 
-Replace `<next-build>` with an Android version code higher than the last release. Stage the signed `apps/mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` with `./scripts/stage-android-release.ps1 -Apk <path-to-apk>` and commit its release metadata (`apps/web/public/android-release.json`). The APK itself is not committed to `main`: publish it with `node scripts/publish-apk.mjs`, which replaces the single commit on the `apk` branch, so GitHub only ever holds the latest APK. The cPanel build takes `Talkie.apk` from that branch. Release builds are signed with the key in `apps/mobile/android/key.properties` (never committed; keep a backup of it and its keystore — an APK signed with another key cannot update installed apps). On cPanel, `/api/health` advertises the packaged APK's Android version code as `version`. The app reads the same value from `/api/health?version=1` without running the service probes.
+`build-android.ps1` raises both numbers for every release: the build number (Android version code) by one and the version people see by one patch step (0.1.0 → 0.1.1 → 0.1.2). Pass `-Minor` for a bigger release (0.1.9 → 0.2.0) and `-DryRun` to only print the next version. It writes the new `version:` into `apps/mobile/pubspec.yaml` (commit that change) and copies the APK to `apps/mobile/build/app/outputs/flutter-apk/Talkie.apk`. The staging script refuses an APK whose version is not higher than the published one. Stage that APK with `./scripts/stage-android-release.ps1 -Apk <path-to-apk>` and commit its release metadata (`apps/web/public/android-release.json`). The APK itself is not committed to `main`: publish it with `node scripts/publish-apk.mjs`, which replaces the single commit on the `apk` branch, so GitHub only ever holds the latest APK. The cPanel build takes `Talkie.apk` from that branch. Release builds are signed with the key in `apps/mobile/android/key.properties` (never committed; keep a backup of it and its keystore — an APK signed with another key cannot update installed apps). On cPanel, `/api/health` advertises the packaged APK's Android version code as `version`. The app reads the same value from `/api/health?version=1` without running the service probes.
 
 The staging script defaults `minimumSupportedBuild` to the new APK build. Pass `-MinimumSupportedBuild <older-build>` for an optional update on builds at or above that minimum. Pass `-NotesEnglish` and `-NotesBangla` with the changes for that build to display them on `/update`.
 
@@ -166,7 +166,7 @@ The staging script defaults `minimumSupportedBuild` to the new APK build. Pass `
 
 Use two Android test accounts and install the candidate on one phone over its existing Talkie APK. Confirm that its sign-in, conversations, and encrypted history still open. Send a message to the other phone with Talkie in the background and check the push banner and reply. Call that phone while locked and verify ringing, answer and call completion. Switch the connected phone from Wi-Fi to mobile data during another call, then reconnect and check message delivery. With a test server publishing a higher required build, confirm that an ongoing call can finish and that the update screen takes over when it ends. Confirm that installing the required build opens Talkie again. Record the phone model, Android version and result for each step before publishing.
 
-Without `key.properties`, release builds are signed with the debug key. That is fine for testing, but the Play Store will not accept them.
+Without `key.properties`, release builds stop with an error; debug builds still work.
 
 ## 8. cPanel (Setup Node.js App)
 

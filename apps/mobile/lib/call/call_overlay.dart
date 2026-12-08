@@ -118,7 +118,7 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
     final visible = state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
     if (visible != onScreen) setState(() => onScreen = visible);
     if (state == AppLifecycleState.resumed) {
-      setState(() => notice = null);
+      setState(() { notice = null; keepAwake = null; });
       unawaited(context.read<Calls>().checkIncoming());
     }
   }
@@ -129,6 +129,7 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
     if (android) {
       CallOverlay.native.setMethodCallHandler(null);
       unawaited(CallOverlay.native.invokeMethod<void>('stop'));
+      unawaited(CallOverlay.native.invokeMethod<void>('keepAwake', false).catchError((Object _) {}));
     }
     super.dispose();
   }
@@ -184,10 +185,12 @@ class _CallOverlayState extends State<CallOverlay> with WidgetsBindingObserver {
       unawaited(CallOverlay.native.invokeMethod<void>('callWindow', showOnLock).catchError((Object _) {}));
     }
     // The screen stays on for the whole call or meeting; the power button still locks it.
-    final awake = calls.phase != null && calls.phase != CallPhase.ended || hub.current?.phase == MeetPhase.inRoom;
+    final awake = calls.phase != null && calls.phase != CallPhase.ended || hub.current?.room != null;
     if (android && keepAwake != awake) {
       keepAwake = awake;
-      unawaited(CallOverlay.native.invokeMethod<void>('keepAwake', awake).catchError((Object _) {}));
+      unawaited(CallOverlay.native.invokeMethod<void>('keepAwake', awake).catchError((Object _) {
+        if (keepAwake == awake) keepAwake = null;
+      }));
     }
     if (calls.phase != null && !calls.minimized && route == null) {
       final page = MaterialPageRoute<void>(builder: (_) => const _CallScreen());

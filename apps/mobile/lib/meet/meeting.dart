@@ -150,7 +150,11 @@ class Meeting extends ChangeNotifier {
         adaptiveStream: true,
         dynacast: true,
         defaultAudioCaptureOptions: AudioCaptureOptions(echoCancellation: true, noiseSuppression: true, autoGainControl: true),
-        defaultCameraCaptureOptions: CameraCaptureOptions(params: VideoParametersPresets.h720_169),
+        defaultAudioPublishOptions: AudioPublishOptions(
+          encoding: AudioEncoding(maxBitrate: 48000, bitratePriority: Priority.high),
+          red: true,
+        ),
+        defaultCameraCaptureOptions: CameraCaptureOptions(params: VideoParametersPresets.h1080_169),
         defaultScreenShareCaptureOptions: ScreenShareCaptureOptions(
           params: VideoParametersPresets.screenShareH1080FPS30,
           maxFrameRate: 30,

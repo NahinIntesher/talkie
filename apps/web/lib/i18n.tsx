@@ -1,5 +1,7 @@
 'use client';
 
+import { applyAppFont } from './theme';
+
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 export type Locale = 'bn' | 'en';
@@ -232,6 +234,7 @@ export function I18nProvider({ children, initial }: { children: ReactNode; initi
 
   const setLocale = useCallback((next: Locale) => {
     setLocaleState(next);
+    applyAppFont(next);
     try {
       localStorage.setItem(STORAGE_KEY, next);
     } catch {}

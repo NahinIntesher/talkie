@@ -32,9 +32,11 @@ class AttachmentView extends StatelessWidget {
     final pending = (attachment['key'] as String? ?? '').isEmpty;
     switch (message.kind) {
       case 'image':
-        return _Visual(attachment: attachment, pending: pending, video: false, radius: radius);
+        return _Visual(attachment: attachment, pending: pending, video: visualIsVideo(message, attachment), radius: radius,
+          onOpen: () => openChatMedia(context, message, attachment));
       case 'video':
-        return _Visual(attachment: attachment, pending: pending, video: true, radius: radius);
+        return _Visual(attachment: attachment, pending: pending, video: true, radius: radius,
+          onOpen: () => openChatMedia(context, message, attachment));
       case 'voice':
         return _Voice(attachment: attachment, mine: mine, pending: pending);
       default:
@@ -52,9 +54,9 @@ class MediaThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final video = message.kind == 'video';
+    final video = visualIsVideo(message, attachment);
     return GestureDetector(
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaViewer(attachment: attachment, video: video))),
+      onTap: () => openChatMedia(context, message, attachment),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(4),
         child: Stack(fit: StackFit.expand, children: [
@@ -68,7 +70,8 @@ class MediaThumb extends StatelessWidget {
 }
 
 class PhotoAlbum extends StatelessWidget {
-  const PhotoAlbum({super.key, required this.attachments});
+  const PhotoAlbum({super.key, required this.message, required this.attachments});
+  final ChatMessage message;
   final List<Json> attachments;
 
   @override
@@ -78,25 +81,19 @@ class PhotoAlbum extends StatelessWidget {
     void open(int index) {
       final item = attachments[index];
       if ((item['key'] as String? ?? '').isEmpty) return;
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaViewer(attachment: item, video: false)));
+      openChatMedia(context, message, item);
     }
     Widget tile(int index, {bool more = false}) {
       final item = attachments[index];
+      final video = visualIsVideo(message, item);
       return Semantics(
         button: true,
-        label: more ? t('সব ছবি দেখুন', 'View all photos') : t('ছবি ${index + 1}', 'Photo ${index + 1}'),
+        label: more ? t('সব মিডিয়া দেখুন', 'View all media') : video ? t('ভিডিও ${index + 1}', 'Video ${index + 1}') : t('ছবি ${index + 1}', 'Photo ${index + 1}'),
         child: InkWell(
-          onTap: more ? () => showModalBottomSheet<void>(
-            context: context,
-            showDragHandle: true,
-            builder: (sheet) => SafeArea(child: GridView.builder(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 4, mainAxisSpacing: 4),
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              itemCount: count, itemBuilder: (_, i) => tile(i),
-            )),
-          ) : () => open(index),
+          onTap: () => open(index),
           child: Stack(fit: StackFit.expand, children: [
-            _Visual(key: ValueKey(item['mediaId']), attachment: item, pending: (item['key'] as String? ?? '').isEmpty, video: false, tile: true),
+            _Visual(key: ValueKey(item['mediaId']), attachment: item, pending: (item['key'] as String? ?? '').isEmpty,
+              video: video, tile: true),
             if (more) ColoredBox(color: Colors.black54, child: Center(child: Text('+${count - 3}',
               style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800)))),
           ]),
@@ -107,10 +104,18 @@ class PhotoAlbum extends StatelessWidget {
       width: (MediaQuery.sizeOf(context).width * 0.68).clamp(0.0, 370.0),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(13),
-        child: GridView.count(
-          shrinkWrap: true, primary: false, physics: const NeverScrollableScrollPhysics(),
-          crossAxisCount: 2, crossAxisSpacing: 3, mainAxisSpacing: 3,
-          children: [for (var i = 0; i < count && i < 4; i++) tile(i, more: i == 3 && count > 4)],
+        child: AspectRatio(
+          aspectRatio: count == 2 ? 1.55 : 1,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: count < 4 ? tile(0) : Column(children: [
+              Expanded(child: tile(0)), const SizedBox(height: 3), Expanded(child: tile(2)),
+            ])),
+            const SizedBox(width: 3),
+            Expanded(child: count == 2 ? tile(1) : Column(children: [
+              Expanded(child: tile(1)), const SizedBox(height: 3),
+              Expanded(child: tile(count == 3 ? 2 : 3, more: count > 4)),
+            ])),
+          ]),
         ),
       ),
     );
@@ -118,12 +123,13 @@ class PhotoAlbum extends StatelessWidget {
 }
 
 class _Visual extends StatefulWidget {
-  const _Visual({super.key, required this.attachment, required this.pending, required this.video, this.tile = false, this.radius});
+  const _Visual({super.key, required this.attachment, required this.pending, required this.video, this.tile = false, this.radius, this.onOpen});
   final Json attachment;
   final bool pending;
   final bool video;
   final bool tile;
   final double? radius;
+  final VoidCallback? onOpen;
   @override
   State<_Visual> createState() => _VisualState();
 }
@@ -184,7 +190,7 @@ class _VisualState extends State<_Visual> {
     final ratio = (w / h).clamp(0.6, 1.8);
     final thumb = Media.thumbBytes(a['thumb'] as String?);
     return GestureDetector(
-      onTap: widget.pending || widget.tile ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaViewer(attachment: a, video: widget.video))),
+      onTap: widget.pending || widget.tile ? null : widget.onOpen,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(widget.tile ? 0 : widget.radius ?? 13),
         child: SizedBox(
@@ -242,16 +248,129 @@ class _VisualState extends State<_Visual> {
   }
 }
 
+bool visualIsVideo(ChatMessage message, Json attachment) =>
+    message.kind == 'video' || (attachment['mime'] as String? ?? '').startsWith('video/');
+
+void openChatMedia(BuildContext context, ChatMessage message, Json attachment) {
+  final chat = context.read<Chat>();
+  final prefs = context.read<Prefs>();
+  Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => ChangeNotifierProvider.value(value: chat, child: ChangeNotifierProvider.value(
+      value: prefs, child: _ChatMediaGallery(message: message, attachment: attachment),
+    )),
+  ));
+}
+
+class _ChatMediaGallery extends StatefulWidget {
+  const _ChatMediaGallery({required this.message, required this.attachment});
+  final ChatMessage message;
+  final Json attachment;
+
+  @override
+  State<_ChatMediaGallery> createState() => _ChatMediaGalleryState();
+}
+
+class _ChatMediaGalleryState extends State<_ChatMediaGallery> {
+  late String selected = _key(widget.message, widget.attachment);
+  bool loading = false;
+  bool failed = false;
+
+  String _key(ChatMessage message, Json item) => '${message.id}/${item['mediaId']}';
+
+  Future<void> older(Chat chat, String id) async {
+    setState(() { loading = true; failed = false; });
+    try {
+      await chat.loadOlder(id);
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chat = context.watch<Chat>();
+    final t = context.watch<Prefs>().t;
+    final thread = chat.threads[widget.message.conversationId];
+    final entries = <(ChatMessage, Json)>[
+      for (final m in thread?.items ?? [widget.message])
+        if (!m.deleted && (m.kind == 'image' || m.kind == 'video'))
+          for (final a in m.attachments)
+            if ((a['key'] as String? ?? '').isNotEmpty) (m, a),
+    ];
+    if (entries.isEmpty) entries.add((widget.message, widget.attachment));
+    final located = entries.indexWhere((entry) => _key(entry.$1, entry.$2) == selected);
+    final index = located < 0 ? 0 : located;
+    final (message, item) = entries[index];
+    final previous = t('আগের মিডিয়া', 'Previous media');
+    final next = t('পরের মিডিয়া', 'Next media');
+    void move(int to) {
+      if (to >= 0 && to < entries.length) {
+        final entry = entries[to];
+        setState(() => selected = _key(entry.$1, entry.$2));
+      }
+    }
+    return MediaViewer(
+      key: ValueKey(_key(message, item)),
+      attachment: item,
+      video: visualIsVideo(message, item),
+      title: '${index + 1} / ${entries.length}',
+      previous: index > 0 ? () => move(index - 1) : null,
+      next: index + 1 < entries.length ? () => move(index + 1) : null,
+      previousLabel: previous,
+      nextLabel: next,
+      footer: SizedBox(height: 64, child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        children: [
+          if (thread?.hasMore == true)
+            TextButton(onPressed: loading ? null : () => older(chat, widget.message.conversationId),
+              child: Text(loading ? t('লোড হচ্ছে…', 'Loading…') : failed ? t('আবার চেষ্টা', 'Retry') : t('পুরোনো মিডিয়া', 'Older media'))),
+          for (var i = (index - 8).clamp(0, entries.length); i < (index + 9).clamp(0, entries.length); i++)
+            Padding(padding: const EdgeInsets.only(right: 5), child: OutlinedButton(
+              style: OutlinedButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(48, 44),
+                side: BorderSide(color: i == index ? const Color(0xffffb42f) : Colors.white30)),
+              onPressed: () => move(i),
+              child: _GalleryThumbnail(ref: entries[i].$2, video: visualIsVideo(entries[i].$1, entries[i].$2)),
+            )),
+        ],
+      )),
+    );
+  }
+}
+
+class _GalleryThumbnail extends StatelessWidget {
+  const _GalleryThumbnail({required this.ref, required this.video});
+  final Json ref;
+  final bool video;
+  @override
+  Widget build(BuildContext context) {
+    final bytes = Media.thumbBytes(ref['thumb'] as String?);
+    return SizedBox(width: 46, height: 46, child: bytes == null
+        ? Icon(video ? LucideIcons.video : LucideIcons.image, color: Colors.white70, size: 18)
+        : Image.memory(bytes, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(LucideIcons.image, color: Colors.white70)));
+  }
+}
+
 /// Full-screen photo or video.
 class MediaViewer extends StatefulWidget {
-  const MediaViewer({super.key, required this.attachment, required this.video});
+  const MediaViewer({super.key, required this.attachment, required this.video, this.title, this.footer,
+    this.previous, this.next, this.previousLabel = 'Previous media', this.nextLabel = 'Next media'});
   final Json attachment;
   final bool video;
+  final String? title;
+  final Widget? footer;
+  final VoidCallback? previous, next;
+  final String previousLabel, nextLabel;
   @override
   State<MediaViewer> createState() => _MediaViewerState();
 }
 
 class _MediaViewerState extends State<MediaViewer> {
+  final zoom = TransformationController();
+  final pointers = <int>{};
+  Offset? swipeStart;
   File? file;
   VideoPlayerController? player;
   bool failed = false;
@@ -259,26 +378,48 @@ class _MediaViewerState extends State<MediaViewer> {
   @override
   void initState() {
     super.initState();
-    Media.open(widget.attachment).then((f) async {
+    _load();
+  }
+
+  Future<void> _load() async {
+    VideoPlayerController? pending;
+    try {
+      final f = await Media.open(widget.attachment);
       if (!mounted) return;
       if (widget.video) {
         final c = VideoPlayerController.file(f);
+        pending = c;
         await c.initialize();
+        if (!mounted) return;
         await c.play();
-        if (!mounted) return c.dispose();
+        if (!mounted) return;
         setState(() => player = c);
+        pending = null;
       } else {
         setState(() => file = f);
       }
-    }).catchError((Object _) {
+    } catch (_) {
       if (mounted) setState(() => failed = true);
-    });
+    } finally {
+      await pending?.dispose();
+    }
   }
 
   @override
   void dispose() {
+    zoom.dispose();
     player?.dispose();
     super.dispose();
+  }
+
+  void _swipePhoto(PointerUpEvent event) {
+    pointers.remove(event.pointer);
+    final start = swipeStart;
+    swipeStart = null;
+    if (start == null || zoom.value.getMaxScaleOnAxis() > 1.01) return;
+    final delta = event.position - start;
+    if (delta.dx.abs() < 55 || delta.dx.abs() < delta.dy.abs() * 1.4) return;
+    (delta.dx < 0 ? widget.next : widget.previous)?.call();
   }
 
   @override
@@ -286,15 +427,41 @@ class _MediaViewerState extends State<MediaViewer> {
     final c = player;
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white,
+        title: widget.title == null ? null : Text(widget.title!)),
       body: SafeArea(top: false, child: Center(
         child: failed
             ? const Icon(LucideIcons.imageOff, color: Colors.white54, size: 48)
             : file != null
-                ? InteractiveViewer(maxScale: 5, child: Image.file(file!))
+                ? Listener(
+                    onPointerDown: (event) {
+                      pointers.add(event.pointer);
+                      swipeStart = pointers.length == 1 ? event.position : null;
+                    },
+                    onPointerUp: _swipePhoto,
+                    onPointerCancel: (event) {
+                      pointers.remove(event.pointer);
+                      swipeStart = null;
+                    },
+                    behavior: HitTestBehavior.opaque,
+                    child: InteractiveViewer(transformationController: zoom, maxScale: 5, child: Image.file(file!)),
+                  )
                 : c != null
-                    ? _VideoPlayerView(controller: c)
+                    ? _VideoPlayerView(controller: c, previous: widget.previous, next: widget.next)
                     : const CircularProgressIndicator(color: Colors.white),
+      )),
+      bottomNavigationBar: widget.footer == null ? null : SafeArea(top: false, child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            IconButton(tooltip: widget.previousLabel, color: Colors.white,
+              disabledColor: Colors.white30, icon: const Icon(LucideIcons.chevronLeft), onPressed: widget.previous),
+            const SizedBox(width: 16),
+            IconButton(tooltip: widget.nextLabel, color: Colors.white,
+              disabledColor: Colors.white30, icon: const Icon(LucideIcons.chevronRight), onPressed: widget.next),
+          ]),
+          widget.footer!,
+        ],
       )),
     );
   }
@@ -589,8 +756,9 @@ const _shade = [Shadow(color: Color(0x99000000), blurRadius: 4)];
 
 /// Full-screen video: tap to pause or play; underneath, the time played, a seek bar in Talkie's colour and the length.
 class _VideoPlayerView extends StatelessWidget {
-  const _VideoPlayerView({required this.controller});
+  const _VideoPlayerView({required this.controller, this.previous, this.next});
   final VideoPlayerController controller;
+  final VoidCallback? previous, next;
 
   String _clock(Duration d) {
     final s = d.inSeconds;
@@ -611,6 +779,10 @@ class _VideoPlayerView extends StatelessWidget {
         return Stack(fit: StackFit.expand, children: [
           GestureDetector(
             behavior: HitTestBehavior.opaque,
+            onHorizontalDragEnd: previous == null && next == null ? null : (details) {
+              final velocity = details.primaryVelocity ?? 0;
+              if (velocity.abs() >= 200) (velocity < 0 ? next : previous)?.call();
+            },
             onTap: () async {
               if (v.isPlaying) return c.pause();
               if (v.isCompleted || (total > 0 && at >= total - 150)) await c.seekTo(Duration.zero);

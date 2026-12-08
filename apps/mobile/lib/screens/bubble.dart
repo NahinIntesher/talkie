@@ -86,13 +86,15 @@ class _MessageBubbleState extends State<MessageBubble> {
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (overlayTime)
           Stack(children: [
-            if (m.attachments.length > 1) PhotoAlbum(attachments: m.attachments)
+            if (m.attachments.length > 1) PhotoAlbum(message: m, attachments: m.attachments)
             else AttachmentView(message: m, attachment: m.attachments.single, mine: mine, radius: bare ? 0 : null),
             Positioned(right: 10, bottom: 6, left: 10, child: IgnorePointer(child: Align(
               alignment: Alignment.centerRight,
               child: time,
             ))),
           ])
+        else if (media && m.attachments.length > 1)
+          PhotoAlbum(message: m, attachments: m.attachments)
         else
           for (final a in m.attachments) Padding(padding: EdgeInsets.only(bottom: (m.text ?? '').isNotEmpty ? 6 : 0), child: AttachmentView(message: m, attachment: a, mine: gold)),
         if (m.poll != null) PollView(message: m, mine: mine),
@@ -224,7 +226,6 @@ class _RenderTailedMedia extends RenderProxyBox {
     const r = Radius.circular(18);
     final rect = Offset.zero & size;
     final body = RRect.fromRectAndCorners(rect, topLeft: _mine ? r : Radius.zero, topRight: _mine ? Radius.zero : r, bottomLeft: r, bottomRight: r);
-    context.pushClipRRect(needsCompositing, offset, rect, body, (c, o) => c.paintChild(child, o));
     final edge = _mine ? size.width : 0.0;
     final sign = _mine ? 1.0 : -1.0;
     final tip = Path()
@@ -234,13 +235,9 @@ class _RenderTailedMedia extends RenderProxyBox {
       ..quadraticBezierTo(edge + sign * 2, 5.5, edge, 10)
       ..lineTo(edge - sign * 1, 10)
       ..close();
-    // The strip just inside the edge, mirrored outward, fills the tail with the picture.
-    final mirror = Matrix4.identity()
-      ..translateByDouble(2 * edge, 0, 0, 1)
-      ..scaleByDouble(-1, 1, 1, 1);
-    context.pushClipPath(needsCompositing, offset, tip.getBounds(), tip, (c, o) {
-      c.pushTransform(needsCompositing, o, mirror, (c2, o2) => c2.paintChild(child, o2));
-    });
+    // Composited descendants can only be attached once. Paint the media once.
+    context.canvas.drawPath(tip.shift(offset), Paint()..color = const Color(0xff242a30));
+    context.pushClipRRect(needsCompositing, offset, rect, body, super.paint);
   }
 }
 

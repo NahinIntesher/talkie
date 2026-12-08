@@ -550,7 +550,8 @@ async function sendPreparedFiles(conversationId: string, files: Awaited<ReturnTy
   signal.throwIfAborted();
   for (const file of files) primeAttachment(file.preview, file.upload);
   const attachments: AttachmentRef[] = [];
-  await sendMessage(conversationId, files[0]!.kind, { v: 1, ...(options.caption ? { text: options.caption } : {}), attachments: files.map((file) => file.preview) }, {
+  const kind = files.length > 1 && files.some((file) => file.kind === 'image') ? 'image' : files[0]!.kind;
+  await sendMessage(conversationId, kind, { v: 1, ...(options.caption ? { text: options.caption } : {}), attachments: files.map((file) => file.preview) }, {
     replyToId: options.replyToId,
     signal,
     prepare: async (localId) => {
@@ -583,8 +584,8 @@ export async function sendFiles(conversationId: string, files: File[], options: 
   for (let start = 0; start < files.length;) {
     if (signal.aborted) return;
     let end = start + 1;
-    if (kindOf(files[start]!) === 'image') {
-      while (end < files.length && end - start < 10 && kindOf(files[end]!) === 'image') end++;
+    if (['image', 'video'].includes(kindOf(files[start]!))) {
+      while (end < files.length && end - start < 10 && ['image', 'video'].includes(kindOf(files[end]!))) end++;
     }
     try {
       const prepared = [];

@@ -5,7 +5,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
 import { AlertCircle, Ban, ChevronDown, Clock, Copy, Forward, Info, Lock, MessageCircle, Pencil, Pin, PinOff, Reply, SmilePlus, SquareCheck, Star, StarOff, Trash2 } from 'lucide-react';
 import { DELETE_FOR_EVERYONE_WINDOW_MS, EDIT_WINDOW_MS, type AttachmentRef, type PollBody } from '@talkie/contracts';
-import { DocumentAttachment, ImageAttachment, PhotoAlbum, PollView, VideoAttachment, VoiceAttachment } from './attachments';
+import { DocumentAttachment, ImageAttachment, MediaGallery, PhotoAlbum, PollView, VideoAttachment, VoiceAttachment } from './attachments';
+import { cachedAttachment } from '@/lib/chat/media';
 import { CallLine } from './call-line';
 import { ReactorsDialog } from './reactors';
 import { useI18n } from '@/lib/i18n';
@@ -90,6 +91,7 @@ export const MessageBubble = memo(function MessageBubble({
   const [picker, setPicker] = useState(false);
   const [reactors, setReactors] = useState(false);
   const [upward, setUpward] = useState(false);
+  const [gallery, setGallery] = useState<AttachmentRef | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -120,6 +122,9 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   const deleted = !!message.deletedAt;
+  const openMedia = (item: AttachmentRef) => {
+    if (!item.mediaId.startsWith('local-') || cachedAttachment(item)) setGallery(item);
+  };
   const text = message.body?.text ?? '';
   const attachments = message.body?.attachments as AttachmentRef[] | undefined;
   const poll = message.body?.poll as PollBody | undefined;
@@ -219,9 +224,12 @@ export const MessageBubble = memo(function MessageBubble({
           ) : message.body ? (
             <>
               {media && attachments ? <div className={clsx('relative overflow-hidden', bare ? 'rounded-[1.125rem]' : 'rounded-[0.875rem]', bare && firstOfRun && !named && (gold ? 'chat-media-tail-out' : 'chat-media-tail-in'))}>
-                {message.kind === 'video'
-                  ? <VideoAttachment attachment={attachments[0]!} uploading={uploading} />
-                  : attachments.length > 1 ? <PhotoAlbum attachments={attachments} uploading={uploading} /> : <ImageAttachment attachment={attachments[0]!} uploading={uploading} />}
+                {attachments.length > 1
+                  ? <PhotoAlbum attachments={attachments} uploading={uploading} kind={message.kind} onOpen={openMedia} />
+                  : message.kind === 'video'
+                    ? <VideoAttachment attachment={attachments[0]!} uploading={uploading} onOpen={() => openMedia(attachments[0]!)} />
+                    : <ImageAttachment attachment={attachments[0]!} uploading={uploading} onOpen={() => openMedia(attachments[0]!)} />}
+                {gallery && <MediaGallery conversationId={conversationId} messageId={message.id} kind={message.kind} attachment={gallery} onClose={() => setGallery(null)} />}
                 {photo && <span className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-b from-transparent to-black/45" aria-hidden />}
                 {photo && time}
               </div> : attachments?.map((attachment) =>

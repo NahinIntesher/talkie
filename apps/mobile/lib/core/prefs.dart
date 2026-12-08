@@ -9,11 +9,37 @@ class Prefs extends ChangeNotifier {
   String locale = 'bn';
   ThemeMode theme = ThemeMode.system;
   Map<String, dynamic> _chatThemes = {};
+  static const englishFonts = ['Quicksand', 'Inter', 'Roboto', 'Work Sans', 'Source Sans 3'];
+  static const banglaFonts = ['Baloo Da 2', 'Hind Siliguri', 'Noto Sans Bengali', 'Noto Serif Bengali', 'Anek Bangla'];
+  String? _englishFont, _banglaFont;
+  List<String> get fonts => bn ? banglaFonts : englishFonts;
+  String? get font => bn ? _banglaFont : _englishFont;
+
+  Future<void> setFont(String? name) async {
+    if (name != null && !fonts.contains(name)) return;
+    final bangla = bn;
+    if (bangla) {
+      _banglaFont = name;
+    } else {
+      _englishFont = name;
+    }
+    notifyListeners();
+    final key = 'talkie.font.${bangla ? 'bn' : 'en'}';
+    if (name == null) {
+      await _storage.delete(key: key);
+    } else {
+      await _storage.write(key: key, value: name);
+    }
+  }
 
   bool get bn => locale == 'bn';
 
   Future<void> load() async {
     locale = await _storage.read(key: 'talkie.locale') ?? 'bn';
+    final enFont = await _storage.read(key: 'talkie.font.en');
+    final bnFont = await _storage.read(key: 'talkie.font.bn');
+    _englishFont = englishFonts.contains(enFont) ? enFont : null;
+    _banglaFont = banglaFonts.contains(bnFont) ? bnFont : null;
     final stored = await _storage.read(key: 'talkie.theme');
     theme = ThemeMode.values.firstWhere((m) => m.name == stored, orElse: () => ThemeMode.system);
     try {

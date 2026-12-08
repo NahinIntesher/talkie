@@ -128,7 +128,8 @@ async function connect(grant: MediaGrant, callKey: string, video: boolean): Prom
     dynacast: true,
     e2ee: { keyProvider, worker: new Worker('/livekit-e2ee-worker.mjs', { type: 'module' }) },
     audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    videoCaptureDefaults: { resolution: { width: 1280, height: 720, frameRate: 30 } },
+    videoCaptureDefaults: { resolution: { width: 1920, height: 1080, frameRate: 30 } },
+    publishDefaults: { audioPreset: { maxBitrate: 48_000, priority: 'high' }, red: true },
   });
   await keyProvider.setKey(callKey);
   const events = [

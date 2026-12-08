@@ -392,7 +392,7 @@ class Chat extends ChangeNotifier {
     }();
   }
 
-  Future<Json?> reload(String conversationId) async {
+  Future<Json?> reload(String conversationId, {bool throwOnFailure = false}) async {
     try {
       final data = await retryTemporary(() => api.get('/chat/conversations/$conversationId')) as Json;
       await _storeSummaries([data['conversation'] as Json]);
@@ -407,7 +407,9 @@ class Chat extends ChangeNotifier {
         conversations.remove(conversationId);
         if (activeId == conversationId) activeId = null;
         _changed();
+        return null;
       }
+      if (throwOnFailure) rethrow;
       return null;
     }
   }
@@ -415,16 +417,20 @@ class Chat extends ChangeNotifier {
   Future<void> open(String? conversationId, {bool floating = false}) async {
     activeId = conversationId;
     if (conversationId == null) return;
-    final summary = reload(conversationId);
+    final summary = reload(conversationId, throwOnFailure: !conversations.containsKey(conversationId));
     final thread = threads[conversationId];
     if (thread?.loaded != true && conversations.containsKey(conversationId) && await _showCachedThread(conversationId)) {
-      unawaited(summary);
+      unawaited(summary.catchError((_) => null));
       unawaited(loadOlder(conversationId, initial: true).catchError((_) {}));
     } else if (thread?.loaded != true) {
       await Future.wait([summary, loadOlder(conversationId, initial: true)]);
     } else {
       unawaited(_loadNewer(conversationId));
-      if (!conversations.containsKey(conversationId)) await summary;
+      if (!conversations.containsKey(conversationId)) {
+        await summary;
+      } else {
+        unawaited(summary.catchError((_) => null));
+      }
     }
     if (!conversations.containsKey(conversationId)) throw ApiError(0, 'unavailable', 'Could not load this chat.');
     markRead(conversationId);

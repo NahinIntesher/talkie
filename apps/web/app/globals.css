@@ -126,7 +126,7 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-warning: var(--warning);
-  --font-sans: var(--font-latin), var(--font-bangla), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--app-font, system-ui), system-ui, sans-serif;
   --radius-xl: 14px;
   --radius-2xl: 18px;
   --radius-3xl: 26px;

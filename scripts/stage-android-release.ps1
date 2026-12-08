@@ -30,6 +30,11 @@ $sha256 = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInva
 if ($version -lt $current.version -or ($version -eq $current.version -and $sha256 -ne $current.sha256)) {
     throw "Android build $version cannot replace published build $($current.version). Set a higher version code."
 }
+if ($version -gt $current.version -and $current.versionName -and $versionName) {
+    if ($versionName -notmatch '^\d+\.\d+\.\d+$' -or [version]$versionName -le [version]$current.versionName) {
+        throw "Version $versionName must be higher than the published $($current.versionName). Build with scripts/build-android.ps1."
+    }
+}
 
 $signer = Join-Path $tools 'apksigner.bat'
 $new = & $signer verify --print-certs $source

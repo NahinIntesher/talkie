@@ -16,8 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 0.1.0+4050
-
+version: 0.1.1+4051
 environment:
   sdk: ^3.13.7
 
@@ -91,6 +90,28 @@ flutter:
     - assets/chat-wallpapers/
     - assets/sounds/
     - assets/lottie/
+    - assets/fonts/
+  fonts:
+    - family: Quicksand
+      fonts: [{asset: assets/fonts/Quicksand.ttf}]
+    - family: Inter
+      fonts: [{asset: assets/fonts/Inter.ttf}]
+    - family: Roboto
+      fonts: [{asset: assets/fonts/Roboto.ttf}]
+    - family: Work Sans
+      fonts: [{asset: assets/fonts/WorkSans.ttf}]
+    - family: Source Sans 3
+      fonts: [{asset: assets/fonts/SourceSans3.ttf}]
+    - family: Baloo Da 2
+      fonts: [{asset: assets/fonts/BalooDa2.ttf}]
+    - family: Hind Siliguri
+      fonts: [{asset: assets/fonts/HindSiliguri.ttf}]
+    - family: Noto Sans Bengali
+      fonts: [{asset: assets/fonts/NotoSansBengali.ttf}]
+    - family: Noto Serif Bengali
+      fonts: [{asset: assets/fonts/NotoSerifBengali.ttf}]
+    - family: Anek Bangla
+      fonts: [{asset: assets/fonts/AnekBangla.ttf}]
   # assets:
   #   - images/a_dot_burr.jpeg
   #   - images/a_dot_ham.jpeg

@@ -1,14 +1,20 @@
 import type { Metadata, Viewport } from 'next';
 import { cookies } from 'next/headers';
-import { Baloo_Da_2, Quicksand } from 'next/font/google';
+import { Anek_Bangla, Baloo_Da_2, Hind_Siliguri, Inter, Noto_Sans_Bengali, Noto_Serif_Bengali, Quicksand, Roboto, Source_Sans_3, Work_Sans } from 'next/font/google';
 import { Providers } from './providers';
 import { themeScript } from '@/lib/theme';
 import './globals.css';
 
-// English in Quicksand, Bangla in Baloo Da 2. Baloo is loaded for the Bengali range only, so every Latin letter, digit
-// and symbol stays in Quicksand while Bangla letters fall through to Baloo, in either app language.
-const latin = Quicksand({ subsets: ['latin'], variable: '--font-latin', display: 'swap' });
-const bangla = Baloo_Da_2({ subsets: ['bengali'], variable: '--font-bangla', display: 'swap' });
+const quicksand = Quicksand({ subsets: ['latin'], variable: '--font-quicksand', preload: false });
+const inter = Inter({ subsets: ['latin'], variable: '--font-inter', preload: false });
+const roboto = Roboto({ subsets: ['latin'], variable: '--font-roboto', preload: false });
+const workSans = Work_Sans({ subsets: ['latin'], variable: '--font-work-sans', preload: false });
+const sourceSans = Source_Sans_3({ subsets: ['latin'], variable: '--font-source-sans', preload: false });
+const baloo = Baloo_Da_2({ subsets: ['bengali'], variable: '--font-baloo', preload: false });
+const hind = Hind_Siliguri({ subsets: ['bengali'], weight: ['400', '600', '700'], variable: '--font-hind', preload: false });
+const notoSans = Noto_Sans_Bengali({ subsets: ['bengali'], variable: '--font-noto-sans-bn', preload: false });
+const notoSerif = Noto_Serif_Bengali({ subsets: ['bengali'], variable: '--font-noto-serif-bn', preload: false });
+const anek = Anek_Bangla({ subsets: ['bengali'], variable: '--font-anek', preload: false });
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://talkie.kodofact.com'),
@@ -37,7 +43,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const stored = (await cookies()).get('talkie_locale')?.value;
   const locale = stored === 'en' ? 'en' : 'bn';
   return (
-    <html lang={locale} className={`${latin.variable} ${bangla.variable}`} suppressHydrationWarning>
+    <html lang={locale} className={[quicksand, inter, roboto, workSans, sourceSans, baloo, hind, notoSans, notoSerif, anek].map((font) => font.variable).join(' ')} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>

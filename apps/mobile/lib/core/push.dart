@@ -48,7 +48,7 @@ class Push {
   String? _unsentToken;
 
   /// The chat to open after the person tapped a message notification.
-  final ValueNotifier<String?> openConversation = ValueNotifier(null);
+  final ValueNotifier<({String conversation, String? message})?> openConversation = ValueNotifier(null);
 
   bool get available => _ready;
 
@@ -87,13 +87,21 @@ class Push {
 
   Future<void> _openPayload(String? payload) async {
     if (payload == null) return;
-    if (payload.startsWith('{')) {
+    if (validBubbleId(payload)) {
+      openConversation.value = (conversation: payload, message: null);
+      return;
+    }
+    try {
       final item = jsonDecode(payload);
-      if (item['type'] == 'call') return;
+      if (item is! Map<String, dynamic> || item['type'] == 'call') return;
       final stored = await _storage.read(key: 'talkie.device');
       if (stored == null || item['deviceId'] != null && jsonDecode(stored)['deviceId'] != item['deviceId']) return;
-      openConversation.value = item['conversationId'] as String?;
-    } else { openConversation.value = payload; }
+      final id = item['conversationId'];
+      final message = item['messageId'];
+      if (id is String && validBubbleId(id)) {
+        openConversation.value = (conversation: id, message: message is String && validBubbleId(message) ? message : null);
+      }
+    } catch (_) { /* Ignore malformed or obsolete notification payloads. */ }
   }
 
   Future<void> _configureLocalNotifications(bool bangla) async {
@@ -211,6 +219,7 @@ class Push {
         avatarUrl: message.data['avatarUrl'] as String?,
         senderName: message.data['sn'] as String? ?? message.data['senderName'] as String?,
         group: message.data['g'] == '1',
+        messageId: message.data['messageId'] as String?,
         stack: true,
         background: background,
         when: message.sentTime?.millisecondsSinceEpoch,
@@ -319,7 +328,7 @@ class Push {
 
   Future<bool> _postChat({required String conversation, required String? device, required String? user,
     required String title, required String? body, required String? locale, String? avatarUrl, String? senderName, bool expand = false,
-    bool group = false, bool stack = false, bool background = false, int? when}) async {
+    bool group = false, bool stack = false, bool background = false, int? when, String? messageId}) async {
     if (title.trim().isEmpty) title = 'Talkie';
     final state = await bubbleStatus(device);
     final bubble = state.enabled && state.supported;
@@ -339,7 +348,7 @@ class Push {
     Person person(String name) => people[name] ??= Person(name: name, icon: avatar == null || name != who ? null : ByteArrayAndroidIcon(avatar));
     await _notifications.show(
       id: id, title: title, body: group && senderName != null ? '$senderName: ${body ?? ''}' : body,
-      payload: jsonEncode({'conversationId': conversation, 'userId': user, 'deviceId': device, 'locale': locale}),
+      payload: jsonEncode({'conversationId': conversation, 'messageId': messageId, 'userId': user, 'deviceId': device, 'locale': locale}),
       notificationDetails: NotificationDetails(android: AndroidNotificationDetails(
         _messages.id, _messages.name, importance: Importance.high, priority: Priority.high, tag: conversation,
         category: AndroidNotificationCategory.message,

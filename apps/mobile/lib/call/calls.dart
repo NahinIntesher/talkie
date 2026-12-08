@@ -161,8 +161,12 @@ class Calls extends ChangeNotifier {
         adaptiveStream: true,
         dynacast: true,
         encryption: E2EEOptions(keyProvider: keyProvider),
-        defaultCameraCaptureOptions: const CameraCaptureOptions(params: VideoParametersPresets.h720_169),
+        defaultCameraCaptureOptions: const CameraCaptureOptions(params: VideoParametersPresets.h1080_169),
         defaultAudioCaptureOptions: const AudioCaptureOptions(echoCancellation: true, noiseSuppression: true, autoGainControl: true),
+        defaultAudioPublishOptions: const AudioPublishOptions(
+          encoding: AudioEncoding(maxBitrate: 48000, bitratePriority: Priority.high),
+          red: true,
+        ),
       ),
     );
     _listener = r.createListener()

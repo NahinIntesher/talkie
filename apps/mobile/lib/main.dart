@@ -71,8 +71,8 @@ class TalkieApp extends StatelessWidget {
       title: 'Talkie',
       debugShowCheckedModeBanner: false,
       themeMode: prefs.theme,
-      theme: buildTheme(Brightness.light, bangla: prefs.bn),
-      darkTheme: buildTheme(Brightness.dark, bangla: prefs.bn),
+      theme: buildTheme(Brightness.light, bangla: prefs.bn, font: prefs.font),
+      darkTheme: buildTheme(Brightness.dark, bangla: prefs.bn, font: prefs.font),
       locale: Locale(prefs.locale),
       home: switch (session.status) {
         SessionStatus.loading => const _Splash(),

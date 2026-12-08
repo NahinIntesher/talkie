@@ -16,7 +16,8 @@ self.addEventListener('push', (event) => {
   }
   const notification = payload.notification || {};
   const data = payload.data || {};
-  const link = data.type === 'message' && /^[1-9]\d{0,19}$/.test(data.conversationId) ? '/app?c=' + data.conversationId : '/app';
+  const message = /^[1-9]\d{0,19}$/.test(data.messageId) ? '&m=' + data.messageId : '';
+  const link = data.type === 'message' && /^[1-9]\d{0,19}$/.test(data.conversationId) ? '/app?c=' + data.conversationId + message : '/app';
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

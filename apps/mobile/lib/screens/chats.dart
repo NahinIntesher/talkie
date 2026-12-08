@@ -22,8 +22,10 @@ import 'starred.dart';
 import 'thread.dart';
 import 'empty_state.dart';
 
-void openThread(BuildContext context, String conversationId) {
-  Navigator.of(context).push(MaterialPageRoute(builder: (_) => ThreadScreen(conversationId: conversationId)));
+void openThread(BuildContext context, String conversationId, {String? focusMessageId}) {
+  Navigator.of(context).push(MaterialPageRoute(
+    builder: (_) => ThreadScreen(conversationId: conversationId, focusMessageId: focusMessageId),
+  ));
 }
 
 class ChatsScreen extends StatefulWidget {

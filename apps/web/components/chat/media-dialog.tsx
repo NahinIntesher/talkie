@@ -11,7 +11,7 @@ import { useI18n } from '@/lib/i18n';
 import { nameOf, useChat, type ChatMessage } from '@/lib/chat/store';
 import { dayLabel } from '@/lib/chat/strings';
 import { loadOlder } from '@/lib/chat/engine';
-import { DocumentAttachment, ImageAttachment, VideoAttachment } from './attachments';
+import { attachmentIsVideo, DocumentAttachment, ImageAttachment, MediaGallery, VideoAttachment } from './attachments';
 
 const linkPattern = /https?:\/\/[^\s<>()]+[^\s<>().,!?;:]/gi;
 type Tab = 'media' | 'docs' | 'links';
@@ -24,6 +24,7 @@ export function MediaDialog({ conversationId, open, onClose }: { conversationId:
   const thread = state.threads[conversationId];
   const [tab, setTab] = useState<Tab>('media');
   const [loading, setLoading] = useState(false);
+  const [gallery, setGallery] = useState<{ m: ChatMessage; a: AttachmentRef } | null>(null);
   const items = [...(thread?.items ?? [])].reverse().filter((m: ChatMessage) => !m.deletedAt && m.body);
   const media = items.flatMap((m) => (m.kind === 'image' || m.kind === 'video') ? ((m.body?.attachments as AttachmentRef[] | undefined) ?? []).map((a) => ({ m, a })) : []);
   const docs = items.flatMap((m) => m.kind === 'document' ? ((m.body?.attachments as AttachmentRef[] | undefined) ?? []).map((a) => ({ m, a })) : []);
@@ -40,7 +41,8 @@ export function MediaDialog({ conversationId, open, onClose }: { conversationId:
   );
 
   return (
-    <Dialog open={open} onClose={onClose} title={bn ? 'মিডিয়া, লিংক ও ডকস' : 'Media, links and docs'} wide>
+    <>
+    <Dialog open={open && !gallery} onClose={onClose} title={bn ? 'মিডিয়া, লিংক ও ডকস' : 'Media, links and docs'} wide>
       <div role="tablist" className="mx-5 mb-3 grid grid-cols-3 rounded-xl bg-surface-2 p-1">
         {tabs.map(([key, label]) => (
           <button key={key} role="tab" aria-selected={tab === key} type="button" onClick={() => setTab(key)}
@@ -52,12 +54,12 @@ export function MediaDialog({ conversationId, open, onClose }: { conversationId:
       <div className="scrollbar-thin max-h-[62dvh] min-h-64 overflow-y-auto px-5 pb-5">
         {tab === 'media' && (media.length ? (
           <div className="grid grid-cols-3 gap-1 sm:grid-cols-4">
-            {media.map(({ m, a }) => m.kind === 'video'
-              ? <div key={a.mediaId} className="relative aspect-square overflow-hidden rounded-md bg-surface-3 [&>*]:!size-full [&_video]:object-cover">
-                  <VideoAttachment attachment={a} uploading={null} />
+            {media.map(({ m, a }) => attachmentIsVideo(m.kind, a)
+              ? <div key={`${m.id}/${a.mediaId}`} className="relative aspect-square overflow-hidden rounded-md bg-surface-3">
+                  <VideoAttachment attachment={a} uploading={null} tile onOpen={() => setGallery({ m, a })} />
                   <Play className="pointer-events-none absolute bottom-1.5 left-1.5 size-4 fill-white text-white drop-shadow" aria-hidden />
                 </div>
-              : <div key={a.mediaId} className="overflow-hidden rounded-md"><ImageAttachment attachment={a} uploading={null} tile /></div>)}
+              : <div key={`${m.id}/${a.mediaId}`} className="aspect-square overflow-hidden rounded-md"><ImageAttachment attachment={a} uploading={null} tile onOpen={() => setGallery({ m, a })} /></div>)}
           </div>
         ) : <EmptyState kind="media" compact title={bn ? 'কোনো ছবি বা ভিডিও নেই' : 'No photos or videos'} />)}
         {tab === 'docs' && (docs.length ? (
@@ -93,5 +95,7 @@ export function MediaDialog({ conversationId, open, onClose }: { conversationId:
         {footer}
       </div>
     </Dialog>
+    {open && gallery && <MediaGallery conversationId={conversationId} messageId={gallery.m.id} attachment={gallery.a} kind={gallery.m.kind} onClose={() => setGallery(null)} />}
+    </>
   );
 }

@@ -4,12 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Check, Download, FileArchive, FileAudio, FileSpreadsheet, FileText, FileVideo, File as FileIcon, Loader2, Pause, Play, RotateCw, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Download, FileArchive, FileAudio, FileSpreadsheet, FileText, FileVideo, File as FileIcon, Loader2, Pause, Play, RotateCw, X } from 'lucide-react';
 import type { AttachmentRef, PollBody } from '@talkie/contracts';
 import { Avatar } from '@/components/ui/primitives';
 import { useI18n } from '@/lib/i18n';
 import { cachedAttachment, embeddedThumb, formatBytes, formatDuration, openAttachment } from '@/lib/chat/media';
-import { nameOf, useChat } from '@/lib/chat/store';
+import { nameOf, useChat, type ChatMessage } from '@/lib/chat/store';
 import { chatStrings, fill } from '@/lib/chat/strings';
 import * as engine from '@/lib/chat/engine';
 import { Dialog } from '@/components/ui/overlay';
@@ -59,7 +59,7 @@ function ProgressRing({ value, size = 48, label }: { value: number | null; size?
 
 // ───────── Photo ─────────
 
-export function ImageAttachment({ attachment, uploading, tile = false, more = 0, onOpenAlbum }: { attachment: AttachmentRef; uploading: number | null; tile?: boolean; more?: number; onOpenAlbum?: () => void }) {
+export function ImageAttachment({ attachment, uploading, tile = false, more = 0, onOpen }: { attachment: AttachmentRef; uploading: number | null; tile?: boolean; more?: number; onOpen?: () => void }) {
   const { locale } = useI18n();
   const s = chatStrings(locale);
   const auto = attachment.size < 15 * 1024 * 1024;
@@ -71,10 +71,10 @@ export function ImageAttachment({ attachment, uploading, tile = false, more = 0,
   return (
     <>
       <button
-        onClick={() => { if (onOpenAlbum) return onOpenAlbum(); setOpen(true); if (!url) load(); }}
-        className={clsx('relative block overflow-hidden bg-surface-3', tile ? 'aspect-square w-full' : 'max-w-full')}
+        onClick={() => { if (onOpen) return onOpen(); setOpen(true); if (!url) load(); }}
+        className={clsx('relative block overflow-hidden bg-surface-3', tile ? 'size-full' : 'max-w-full')}
         style={tile ? undefined : { width: `min(${width}px, 62vw)`, aspectRatio: String(Math.max(0.5, Math.min(2.2, ratio))) }}
-        aria-label={onOpenAlbum ? (locale === 'bn' ? 'সব ছবি দেখুন' : 'View all photos') : s.photo}
+        aria-label={more ? (locale === 'bn' ? 'সব মিডিয়া দেখুন' : 'View all media') : s.photo}
       >
         {thumb && !url && <img src={thumb} alt="" className="absolute inset-0 size-full object-cover" />}
         {url && <motion.img initial={{ opacity: 0 }} animate={{ opacity: 1 }} src={url} alt="" className="absolute inset-0 size-full object-cover" />}
@@ -91,31 +91,28 @@ export function ImageAttachment({ attachment, uploading, tile = false, more = 0,
   );
 }
 
-export function PhotoAlbum({ attachments, uploading }: { attachments: AttachmentRef[]; uploading: number | null }) {
-  const { locale } = useI18n();
-  const [open, setOpen] = useState(false);
-  const title = locale === 'bn' ? 'সব ছবি দেখুন' : 'View all photos';
+export function attachmentIsVideo(kind: ChatMessage['kind'], attachment: AttachmentRef) {
+  return kind === 'video' || /^video\//.test(attachment.mime);
+}
+
+export function PhotoAlbum({ attachments, uploading, kind, onOpen }: { attachments: AttachmentRef[]; uploading: number | null; kind: ChatMessage['kind']; onOpen: (item: AttachmentRef) => void }) {
   return (
-    <>
-      <div className="grid w-[min(65vw,340px)] max-w-full grid-cols-2 gap-[3px] overflow-hidden">
+      <div className={clsx('grid w-[min(65vw,340px)] max-w-full grid-cols-2 auto-rows-fr gap-[3px] overflow-hidden',
+        attachments.length === 2 ? 'aspect-[1.55]' : 'aspect-square')}>
         {attachments.slice(0, 4).map((attachment, index) => {
-          const overflow = index === 3 && attachments.length > 4;
-          return <ImageAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} tile
-            more={overflow ? attachments.length - 3 : 0} onOpenAlbum={overflow ? () => setOpen(true) : undefined} />;
+          const more = index === 3 && attachments.length > 4 ? attachments.length - 3 : 0;
+          const Tile = attachmentIsVideo(kind, attachment) ? VideoAttachment : ImageAttachment;
+          return <div key={attachment.mediaId} className={clsx('min-h-0 min-w-0', attachments.length === 3 && index === 0 && 'row-span-2')}>
+            <Tile attachment={attachment} uploading={uploading} tile more={more} onOpen={() => onOpen(attachment)} />
+          </div>;
         })}
       </div>
-      {open && <Dialog open onClose={() => setOpen(false)} title={title}>
-        <div className="grid max-h-[65dvh] grid-cols-2 gap-1 overflow-y-auto px-4 pb-4">
-          {attachments.map((attachment) => <ImageAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} tile />)}
-        </div>
-      </Dialog>}
-    </>
   );
 }
 
 // ───────── Video ─────────
 
-export function VideoAttachment({ attachment, uploading }: { attachment: AttachmentRef; uploading: number | null }) {
+export function VideoAttachment({ attachment, uploading, tile = false, more = 0, onOpen }: { attachment: AttachmentRef; uploading: number | null; tile?: boolean; more?: number; onOpen?: () => void }) {
   const { locale } = useI18n();
   const s = chatStrings(locale);
   const { url, progress, failed, load } = useAttachment(attachment, false);
@@ -123,15 +120,12 @@ export function VideoAttachment({ attachment, uploading }: { attachment: Attachm
   const thumb = embeddedThumb(attachment.thumb);
   const ratio = attachment.width && attachment.height ? attachment.width / attachment.height : 16 / 9;
   const width = Math.min(320, ratio >= 1 ? 320 : 320 * ratio);
-  useEffect(() => {
-    if (url && progress === null && !open && !uploading) setOpen((wasRequested) => wasRequested);
-  }, [url, progress, open, uploading]);
   return (
     <>
       <button
-        onClick={() => (url ? setOpen(true) : (load(), setOpen(true)))}
-        className="relative block max-w-full overflow-hidden bg-black"
-        style={{ width: `min(${width}px, 62vw)`, aspectRatio: String(Math.max(0.5, Math.min(2.2, ratio))) }}
+        onClick={() => { if (onOpen) return onOpen(); if (!url) load(); setOpen(true); }}
+        className={clsx('relative block max-w-full overflow-hidden bg-black', tile && 'size-full')}
+        style={tile ? undefined : { width: `min(${width}px, 62vw)`, aspectRatio: String(Math.max(0.5, Math.min(2.2, ratio))) }}
         aria-label={s.video}
       >
         {thumb && <img src={thumb} alt="" className="absolute inset-0 size-full object-cover" />}
@@ -146,6 +140,7 @@ export function VideoAttachment({ attachment, uploading }: { attachment: Attachm
             </span>
           )}
         </span>
+        {more > 0 && <span className="absolute inset-0 z-20 grid place-items-center bg-black/50 text-2xl font-bold text-white">+{more}</span>}
         <span className="absolute bottom-1.5 left-2.5 z-10 flex items-center gap-1 text-[0.72rem] font-semibold text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.6)]">
           <FileVideo className="size-3.5" aria-hidden />
           {attachment.durationMs ? formatDuration(attachment.durationMs) : formatBytes(attachment.size, locale)}
@@ -397,13 +392,64 @@ export function PollView({ poll, conversationId, messageId, votes: raw, mine }: 
 
 // ───────── Lightbox ─────────
 
-export function Lightbox({ open, onClose, url, name, kind }: { open: boolean; onClose: () => void; url: string; name: string; kind: 'image' | 'video' }) {
+type GalleryNavigation = { previous?: () => void; next?: () => void; footer?: React.ReactNode };
+
+export function MediaGallery({ conversationId, messageId, attachment, kind, onClose }: {
+  conversationId: string; messageId: string; attachment: AttachmentRef; kind: ChatMessage['kind']; onClose: () => void;
+}) {
+  const { locale } = useI18n();
+  const thread = useChat((state) => state.threads[conversationId]);
+  const initial = `${messageId}/${attachment.mediaId}`;
+  const [selected, setSelected] = useState(initial);
+  const entries = (thread?.items ?? []).flatMap((m) =>
+    !m.deletedAt && (m.kind === 'image' || m.kind === 'video')
+      ? ((m.body?.attachments as AttachmentRef[] | undefined) ?? []).filter((a) => !a.mediaId.startsWith('local-'))
+        .map((ref) => ({ id: `${m.id}/${ref.mediaId}`, ref, kind: m.kind }))
+      : []);
+  if (!entries.some(({ id }) => id === initial)) entries.push({ id: initial, ref: attachment, kind });
+  const index = Math.max(0, entries.findIndex((entry) => entry.id === selected));
+  const entry = entries[index]!;
+  const label = (en: string, bn: string) => locale === 'bn' ? bn : en;
+  return <GalleryItem key={entry.id} attachment={entry.ref} video={attachmentIsVideo(entry.kind, entry.ref)} onClose={onClose}
+    previous={index > 0 ? () => setSelected(entries[index - 1]!.id) : undefined}
+    next={index + 1 < entries.length ? () => setSelected(entries[index + 1]!.id) : undefined}
+    footer={<div className="flex items-center gap-2 overflow-x-auto px-3 pb-2">
+      {thread?.hasMore && <button type="button" disabled={thread.loadingPage} onClick={() => void engine.loadOlder(conversationId)} className="shrink-0 rounded-lg bg-white/10 px-3 py-2 text-sm text-white">
+        {thread.loadingPage ? label('Loading…', 'লোড হচ্ছে…') : thread.pageFailed ? label('Retry', 'আবার চেষ্টা') : label('Older media', 'পুরোনো মিডিয়া')}
+      </button>}
+      <span className="shrink-0 text-xs text-white/80">{index + 1} / {entries.length}</span>
+      {entries.slice(Math.max(0, index - 8), index + 9).map(({ id, ref, kind: type }) => {
+        const thumb = embeddedThumb(ref.thumb);
+        return <button key={id} type="button" aria-label={ref.name} aria-current={id === entry.id}
+          onClick={() => setSelected(id)} className={clsx('grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg border text-white', id === entry.id ? 'border-amber-400' : 'border-white/30')}>
+          {thumb ? <img src={thumb} alt="" className="size-full object-cover" /> : attachmentIsVideo(type, ref) ? <Play className="size-4" /> : <FileIcon className="size-4" />}
+        </button>;
+      })}
+    </div>} />;
+}
+
+function GalleryItem({ attachment, video, onClose, ...nav }: GalleryNavigation & { attachment: AttachmentRef; video: boolean; onClose: () => void }) {
+  const { url, failed, load } = useAttachment(attachment, true);
+  const { locale } = useI18n();
+  return <Lightbox open onClose={onClose} url={url} name={attachment.name} kind={video ? 'video' : 'image'} {...nav}
+    placeholder={failed ? <button type="button" className="rounded-lg bg-white/10 px-4 py-2 text-white" onClick={load}>{locale === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry loading media'}</button>
+      : <Loader2 className="size-7 animate-spin text-white" role="status" aria-label={locale === 'bn' ? 'লোড হচ্ছে' : 'Loading media'} />} />;
+}
+
+export function Lightbox({ open, onClose, url, name, kind, previous, next, footer, placeholder }: GalleryNavigation & { open: boolean; onClose: () => void; url: string | null; name: string; kind: 'image' | 'video'; placeholder?: React.ReactNode }) {
+  const { locale } = useI18n();
+  const gesture = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
     if (!open) return;
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLVideoElement) return;
+      if (event.key === 'ArrowLeft') previous?.();
+      if (event.key === 'ArrowRight') next?.();
+    };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, previous, next]);
   if (typeof document === 'undefined') return null;
   return createPortal(
     <AnimatePresence>
@@ -412,21 +458,34 @@ export function Lightbox({ open, onClose, url, name, kind }: { open: boolean; on
           <div className="flex shrink-0 items-center justify-between p-3 text-white">
             <span className="truncate px-2 text-sm font-medium">{name}</span>
             <div className="flex gap-1">
-              <a href={url} download={name} className="inline-flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Download">
+              {url && <a href={url} download={name} className="inline-flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Download">
                 <Download className="size-5" />
-              </a>
+              </a>}
               <button onClick={onClose} className="inline-flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Close">
                 <X className="size-5" />
               </button>
             </div>
           </div>
-          <div className="flex min-h-0 flex-1 items-center justify-center p-4" onClick={onClose}>
-            {kind === 'image' ? (
+          <div className="relative flex min-h-0 flex-1 items-center justify-center p-4"
+            onTouchStart={(event) => { const touch = event.touches[0]; if (event.touches.length === 1 && touch && !(event.target instanceof HTMLVideoElement)) gesture.current = { x: touch.clientX, y: touch.clientY }; }}
+            onTouchCancel={() => { gesture.current = null; }}
+            onTouchEnd={(event) => {
+              const start = gesture.current, end = event.changedTouches[0];
+              gesture.current = null;
+              if (!start || !end || Math.abs(end.clientY - start.y) > 65) return;
+              const distance = end.clientX - start.x;
+              if (distance > 60) previous?.();
+              if (distance < -60) next?.();
+            }}>
+            {!url ? placeholder : kind === 'image' ? (
               <motion.img initial={{ scale: 0.94 }} animate={{ scale: 1 }} src={url} alt={name} className="max-h-full max-w-full rounded-lg object-contain shadow-2xl" onClick={(e) => e.stopPropagation()} />
             ) : (
               <video src={url} controls autoPlay playsInline className="max-h-full max-w-full rounded-lg shadow-2xl" onClick={(e) => e.stopPropagation()} />
             )}
+            {previous && <button type="button" aria-label={locale === 'bn' ? 'আগের মিডিয়া' : 'Previous media'} onClick={previous} className="absolute left-2 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-black/70 text-white"><ChevronLeft /></button>}
+            {next && <button type="button" aria-label={locale === 'bn' ? 'পরের মিডিয়া' : 'Next media'} onClick={next} className="absolute right-2 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-black/70 text-white"><ChevronRight /></button>}
           </div>
+          {footer}
         </motion.div>
       )}
     </AnimatePresence>,

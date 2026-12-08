@@ -4,12 +4,38 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 
 export type ThemeChoice = 'light' | 'dark' | 'system';
 const STORAGE_KEY = 'talkie.theme';
+export const appFonts = {
+  en: { quicksand: 'Quicksand', inter: 'Inter', roboto: 'Roboto', 'work-sans': 'Work Sans', 'source-sans': 'Source Sans 3' },
+  bn: { baloo: 'Baloo Da 2', hind: 'Hind Siliguri', 'noto-sans-bn': 'Noto Sans Bengali', 'noto-serif-bn': 'Noto Serif Bengali', anek: 'Anek Bangla' },
+} as const;
+
+export function getAppFont(language: 'bn' | 'en') {
+  try {
+    const saved = localStorage.getItem(`talkie.font.${language}`) ?? '';
+    return Object.hasOwn(appFonts[language], saved) ? saved : 'system';
+  } catch { return 'system'; }
+}
+
+export function applyAppFont(language: 'bn' | 'en') {
+  const font = getAppFont(language);
+  if (font === 'system') document.documentElement.style.removeProperty('--app-font');
+  else document.documentElement.style.setProperty('--app-font', `var(--font-${font})`);
+}
+
+export function setAppFont(language: 'bn' | 'en', font: string) {
+  if (font !== 'system' && !Object.hasOwn(appFonts[language], font)) return;
+  try { localStorage.setItem(`talkie.font.${language}`, font); } catch {}
+  applyAppFont(language);
+}
 
 /** Runs before React hydrates so the first paint already has the right theme (no flash). */
 export const themeScript = `(() => { try {
   var c = localStorage.getItem('${STORAGE_KEY}') || 'system';
   var dark = c === 'dark' || (c === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  var language = document.documentElement.lang === 'bn' ? 'bn' : 'en';
+  var font = localStorage.getItem('talkie.font.' + language);
+  if (font && /^[a-z-]+$/.test(font)) document.documentElement.style.setProperty('--app-font', 'var(--font-' + font + ', system-ui)');
 } catch (e) { document.documentElement.dataset.theme = 'light'; } })();`;
 
 interface Theme {

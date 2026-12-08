@@ -79,6 +79,37 @@ void main() {
     });
   }
 
+  for (final count in [2, 3]) {
+    testWidgets('a $count-item mixed album fills both columns', (tester) async {
+      final prefs = Prefs()..locale = 'en';
+      final album = ChatMessage(id: '12', conversationId: '10', senderId: '2',
+        senderDeviceId: '3', kind: 'image', createdAt: '2026-12-03T10:01:00Z', body: {
+          'attachments': [
+            for (var i = 0; i < count; i++)
+              {'mediaId': 'local-$i', 'name': 'Media $i', 'mime': i == 1 ? 'video/mp4' : 'image/jpeg'},
+          ],
+        });
+      await tester.pumpWidget(ChangeNotifierProvider<Prefs>.value(value: prefs, child: MaterialApp(
+        home: Scaffold(body: Center(child: PhotoAlbum(message: album, attachments: album.attachments))),
+      )));
+      final grid = tester.getRect(find.byType(PhotoAlbum));
+      final left = tester.getRect(find.byKey(const ValueKey<dynamic>('local-0')));
+      final right = tester.getRect(find.byKey(const ValueKey<dynamic>('local-1')));
+      expect(left.height, grid.height);
+      expect(right.left, greaterThan(left.right));
+      expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+      if (count == 3) {
+        final bottom = tester.getRect(find.byKey(const ValueKey<dynamic>('local-2')));
+        expect(bottom.left, right.left);
+        expect(bottom.bottom, grid.bottom);
+        expect(right.height, bottom.height);
+      } else {
+        expect(right.height, grid.height);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('direction marks are part of the first direct message outline', (tester) async {
     final chat = _TestChat();
     chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2'});

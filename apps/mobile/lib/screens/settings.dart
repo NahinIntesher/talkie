@@ -97,21 +97,18 @@ class SettingsScreen extends StatelessWidget {
               api.patch('/users/me', {'locale': v}).catchError((_) => null);
             }),
           ),
+          _Row(icon: LucideIcons.type, label: t('অ্যাপের ফন্ট', 'App font'),
+            value: prefs.font ?? t('ডিভাইসের ফন্ট', 'Device font'),
+            onTap: () => _choose<String>(context, t('অ্যাপের ফন্ট', 'App font'), prefs.font ?? 'system',
+              {'system': t('ডিভাইসের ফন্ট', 'Device font'), for (final font in prefs.fonts) font: font},
+              (font) => prefs.setFont(font == 'system' ? null : font))),
         ]),
         _Section(children: [
           _Row(tone: const Color(0xFF10B981), icon: LucideIcons.shieldCheck, label: t('প্রাইভেসি', 'Privacy'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PrivacyScreen()))),
           _Row(tone: const Color(0xFF14B8A6), icon: LucideIcons.monitorSmartphone, label: t('ডিভাইস', 'Devices'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen()))),
           _Row(tone: const Color(0xFF6366F1), icon: LucideIcons.history, label: t('চ্যাট ব্যাকআপ ও রিকভারি', 'Chat backup and recovery'), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen(historyFirst: true)))),
-          _Row(tone: const Color(0xFFF59E0B), icon: LucideIcons.bell, label: t('নোটিফিকেশন সেটিংস', 'Notification settings'), onTap: () async {
-            final status = await Permission.notification.status;
-            if (status.isDenied && (await Permission.notification.request()).isGranted) return;
-            if (!context.mounted) return;
-            if (bubblePlatform) {
-              await bubbleChannel.invokeMethod<void>('notificationSettings').catchError((Object _) async { await openAppSettings(); });
-            } else {
-              await openAppSettings();
-            }
-          }),
+          _Row(tone: const Color(0xFFF59E0B), icon: LucideIcons.bell, label: t('নোটিফিকেশন', 'Notifications'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _NotificationSettings()))),
           _Row(tone: const Color(0xFF0EA5E9), icon: LucideIcons.phoneIncoming, label: t('পুরো স্ক্রিনে কল', 'Full-screen calls'), onTap: () async {
             final on = await allowFullScreenCalls();
             if (context.mounted) {
@@ -174,6 +171,91 @@ class SettingsScreen extends StatelessWidget {
           ]),
         ),
       ),
+    );
+  }
+}
+
+class _NotificationSettings extends StatefulWidget {
+  const _NotificationSettings();
+
+  @override
+  State<_NotificationSettings> createState() => _NotificationSettingsState();
+}
+
+class _NotificationSettingsState extends State<_NotificationSettings> {
+  static const defaults = {'messages': true, 'groups': true, 'calls': true, 'showPreview': true};
+  Map<String, bool>? _values;
+  bool _loading = false, _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final data = await api.get('/notify/preferences');
+      if (mounted) setState(() => _values = {for (final key in defaults.keys) key: data[key] == true});
+    } catch (_) {
+      if (mounted) setState(() => _values = null);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _save(Map<String, bool> next) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await api.put('/notify/preferences', next);
+      if (mounted) setState(() => _values = next);
+    } catch (_) {
+      if (mounted) showMessage(context, context.read<Prefs>().t('সেটিংস সেভ হয়নি। আবার চেষ্টা করুন।', 'Could not save settings. Try again.'), error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _system() async {
+    final status = await Permission.notification.status;
+    if (status.isDenied && (await Permission.notification.request()).isGranted) return;
+    if (bubblePlatform) {
+      await bubbleChannel.invokeMethod<void>('notificationSettings').catchError((Object _) async { await openAppSettings(); });
+    } else {
+      await openAppSettings();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.watch<Prefs>().t;
+    final values = _values;
+    return Scaffold(
+      appBar: AppBar(title: PageTitle(t('নোটিফিকেশন', 'Notifications'))),
+      body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.only(top: 8, bottom: 16), children: [
+        if (_loading) const Center(child: CircularProgressIndicator())
+        else if (values == null) Center(child: TextButton(onPressed: _load, child: Text(t('আবার চেষ্টা করুন', 'Try again'))))
+        else ...[
+          _Section(children: [
+            for (final (key, label, subtitle) in [
+              ('messages', t('ব্যক্তিগত মেসেজ', 'Direct messages'), t('ব্যক্তিগত চ্যাটের এলার্ট', 'Alerts for one-to-one chats')),
+              ('groups', t('গ্রুপ মেসেজ', 'Group messages'), t('গ্রুপ চ্যাটের এলার্ট', 'Alerts for group chats')),
+              ('calls', t('কল', 'Calls'), t('ইনকামিং কলের এলার্ট', 'Incoming call alerts')),
+              ('showPreview', t('মেসেজ প্রিভিউ', 'Message previews'), t('নোটিফিকেশনে নাম ও মেসেজ দেখান', 'Show sender and message in notifications')),
+            ])
+              SwitchListTile(title: Text(label), subtitle: Text(subtitle), value: values[key]!,
+                onChanged: _saving ? null : (value) => _save({...values, key: value})),
+          ]),
+          _Section(children: [
+            _Row(icon: LucideIcons.volume2, label: t('ডিভাইসের সাউন্ড ও ব্যানার', 'Device sound and banners'),
+              value: t('সাউন্ড, ভাইব্রেশন ও ব্যাজ', 'Sound, vibration, and badges'), onTap: _system),
+            _Row(icon: LucideIcons.rotateCcw, label: t('ডিফল্ট সেটিংস ফিরিয়ে আনুন', 'Reset notification preferences'),
+              onTap: _saving ? null : () => _save(defaults)),
+          ]),
+        ],
+      ])),
     );
   }
 }

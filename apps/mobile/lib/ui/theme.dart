@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 /// The same palette as the web app (apps/web/app/globals.css). Brand colour: Talkie gold.
 /// [brand] is the text/icon shade (deep gold on light, bright gold on dark); [gradient] is the bright gold fill,
@@ -80,18 +79,10 @@ extension PaletteOf on BuildContext {
   Palette get palette => Theme.of(this).brightness == Brightness.dark ? Palette.dark : Palette.light;
 }
 
-/// English text in Quicksand, Bangla in Baloo Da 2: Quicksand has no Bangla letters, so they fall through to Baloo.
-ThemeData buildTheme(Brightness brightness, {required bool bangla}) {
+ThemeData buildTheme(Brightness brightness, {required bool bangla, String? font}) {
   final p = brightness == Brightness.dark ? Palette.dark : Palette.light;
-  final primary = GoogleFonts.quicksand().fontFamily!;
-  final fallback = [GoogleFonts.balooDa2().fontFamily!];
-  // google_fonts only fetches the weights asked for by name; without this, bold text falls back to the regular file.
-  for (final weight in const [FontWeight.w500, FontWeight.w600, FontWeight.w700, FontWeight.w800]) {
-    GoogleFonts.quicksand(fontWeight: weight);
-    GoogleFonts.balooDa2(fontWeight: weight);
-  }
-  final base = ThemeData(brightness: brightness, useMaterial3: true, fontFamily: primary, fontFamilyFallback: fallback);
-  final text = base.textTheme.apply(bodyColor: p.text, displayColor: p.text, fontFamily: primary, fontFamilyFallback: fallback);
+  final base = ThemeData(brightness: brightness, useMaterial3: true, fontFamily: font);
+  final text = base.textTheme.apply(bodyColor: p.text, displayColor: p.text);
   return base.copyWith(
     scaffoldBackgroundColor: p.bg,
     colorScheme: ColorScheme.fromSeed(seedColor: p.brand, brightness: brightness).copyWith(primary: p.brand, surface: p.surface, error: p.danger),

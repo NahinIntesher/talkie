@@ -8,7 +8,11 @@ import { sendText } from '@/lib/chat/engine';
 import { useChat } from '@/lib/chat/store';
 import { useToast } from '@/components/ui/toast';
 
-interface Notice { conversationId: string; title: string; body: string; deviceId: string; userId: string }
+interface Notice { conversationId: string; messageId?: string; title: string; body: string; deviceId: string; userId: string }
+
+function chatLink({ conversationId, messageId }: Notice) {
+  return `/app?c=${conversationId}${messageId && /^[1-9]\d{0,19}$/.test(messageId) ? `&m=${messageId}` : ''}`;
+}
 
 export function MessageBanner() {
   const router = useRouter();
@@ -25,7 +29,7 @@ export function MessageBanner() {
       const data = event.data;
       const me = useChat.getState().me;
       if (!me || data?.userId !== me.userId || data.deviceId !== me.deviceId || !/^[1-9]\d{0,19}$/.test(data.conversationId)) return;
-      if (data.action === 'open') { router.push(`/app?c=${data.conversationId}`); return; }
+      if (data.action === 'open') { router.push(chatLink(data)); return; }
       if (data.action !== 'reply' && (editing || data.conversationId === useChat.getState().activeId && location.pathname === '/app')) return;
       setNotice(data);
       setEditing(data.action === 'reply');
@@ -44,7 +48,7 @@ export function MessageBanner() {
   return <aside aria-live="polite" className="fixed inset-x-3 top-3 z-[115] mx-auto max-w-sm rounded-2xl border border-border bg-surface p-4 text-text shadow-float sm:right-4 sm:left-auto">
     <div className="flex items-center gap-3">
       <MessageCircle className="size-5 text-brand" />
-      <button className="min-w-0 flex-1 text-left" onClick={() => { router.push(`/app?c=${notice.conversationId}`); setNotice(null); }}>
+      <button className="min-w-0 flex-1 text-left" onClick={() => { router.push(chatLink(notice)); setNotice(null); }}>
         <strong className="block truncate">{notice.title}</strong><span className="text-sm text-muted">{notice.body}</span>
       </button>
       <button aria-label={locale === 'bn' ? 'বন্ধ করুন' : 'Dismiss'} onClick={() => setNotice(null)}><X className="size-5" /></button>

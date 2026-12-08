@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
-import { ArrowLeft, Camera, ChevronRight, CircleDashed, Clock, Globe, Info, Laptop, Loader2, LogOut, Monitor, Moon, Palette, Shield, Smartphone, Sun, Trash2, User, Users, Wifi } from 'lucide-react';
+import { ArrowLeft, Bell, Camera, ChevronRight, CircleDashed, Clock, Globe, Info, Laptop, Loader2, LogOut, Monitor, Moon, Palette, Shield, Smartphone, Sun, Trash2, User, Users, Wifi } from 'lucide-react';
 import { uploadPhoto } from '@/lib/chat/media';
 import { historyApprovalCode, historyTransferCode, transferHistory, recoverHistory, pinStatus, restoreWithPin, setupPin, unlockPin, RecoveryKeyNeeded, type PinStatus } from '@/lib/chat/history';
 import { ready, newRecoveryCode } from '@talkie/e2ee';
@@ -15,13 +15,14 @@ import { useToast } from '@/components/ui/toast';
 import { api, ApiError } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
-import { useTheme } from '@/lib/theme';
+import { appFonts, getAppFont, setAppFont, useTheme } from '@/lib/theme';
+import { registerWebPush } from '@/lib/push';
 import { ChatThemePicker } from '@/components/chat/chat-theme';
 
-type Section = 'profile' | 'privacy' | 'devices' | 'appearance';
+type Section = 'profile' | 'privacy' | 'devices' | 'appearance' | 'notifications';
 
 export default function SettingsPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [section, setSection] = useState<Section>('profile');
   // Phones show the list first and one section at a time; wider screens show both side by side.
   const [opened, setOpened] = useState(false);
@@ -52,6 +53,7 @@ export default function SettingsPage() {
     { id: 'privacy', label: t.settings.privacy, icon: Shield, tone: 'bg-[#10b981]' },
     { id: 'devices', label: t.settings.devices, icon: Laptop, tone: 'bg-[#14b8a6]' },
     { id: 'appearance', label: t.settings.appearance, icon: Palette, tone: 'bg-[#8b5cf6]' },
+    { id: 'notifications', label: locale === 'bn' ? 'নোটিফিকেশন' : 'Notifications', icon: Bell, tone: 'bg-[#b45309]' },
   ];
   return (
     <div className="flex h-full flex-col md:flex-row">
@@ -107,6 +109,7 @@ export default function SettingsPage() {
             </div>
           )}
           {section === 'appearance' && <AppearanceSection />}
+          {section === 'notifications' && <NotificationSection />}
         </motion.div>
       </main>
     </div>
@@ -614,6 +617,8 @@ function AppearanceSection() {
   const { t, locale, setLocale } = useI18n();
   const { choice, setChoice } = useTheme();
   const { user } = useSession();
+  const [font, setFont] = useState('system');
+  useEffect(() => setFont(getAppFont(locale)), [locale]);
   return (
     <div className="space-y-6">
       <Panel title={t.settings.theme}>
@@ -641,6 +646,18 @@ function AppearanceSection() {
         </div>
       </Panel>
       {user && <Panel title={locale === 'bn' ? 'ডিফল্ট চ্যাট থিম' : 'Default chat theme'}><ChatThemePicker user={user.id} /></Panel>}
+      <Panel title={locale === 'bn' ? 'অ্যাপের ফন্ট' : 'App font'}>
+        <label className="flex flex-wrap items-center justify-between gap-3 font-semibold">
+          <span>{locale === 'bn' ? 'বাংলা ফন্ট' : 'English font'}</span>
+          <select className="rounded-xl border border-border bg-surface-2 px-3 py-2.5" value={font} onChange={(event) => {
+            setAppFont(locale, event.target.value);
+            setFont(event.target.value);
+          }}>
+            <option value="system">{locale === 'bn' ? 'ডিভাইসের ফন্ট' : 'Device font'}</option>
+            {Object.entries(appFonts[locale]).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+          </select>
+        </label>
+      </Panel>
       <Panel title={t.settings.language}>
         <div className="flex items-center justify-between gap-4">
           <span className="flex items-center gap-2 font-semibold"><Globe className="size-5 text-muted" aria-hidden />{t.settings.language}</span>
@@ -649,6 +666,65 @@ function AppearanceSection() {
       </Panel>
     </div>
   );
+}
+
+const notificationDefaults = { messages: true, groups: true, calls: true, showPreview: true };
+
+function NotificationSection() {
+  const { locale } = useI18n();
+  const toast = useToast();
+  const t = (bn: string, en: string) => locale === 'bn' ? bn : en;
+  const [prefs, setPrefs] = useState<typeof notificationDefaults | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<typeof notificationDefaults>('/notify/preferences', { signal: controller.signal }).then(
+      (value) => { if (!controller.signal.aborted) setPrefs(value); },
+      () => { if (!controller.signal.aborted) setPrefs(null); },
+    ).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [attempt]);
+  const save = async (value: typeof notificationDefaults) => {
+    setSaving(true);
+    try {
+      await api('/notify/preferences', { method: 'PUT', body: value });
+      setPrefs(value);
+    } catch {
+      toast(t('সেটিংস সেভ হয়নি।', 'Could not save settings.'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+  return <div className="space-y-6">
+    <Panel title={t('নোটিফিকেশন', 'Notifications')}>
+      {loading ? <p role="status">{t('লোড হচ্ছে…', 'Loading…')}</p>
+        : !prefs ? <Button onClick={() => { setLoading(true); setAttempt(attempt + 1); }}>{t('আবার চেষ্টা', 'Retry')}</Button>
+        : <div inert={saving} className="divide-y divide-border">
+          {([
+            ['messages', t('ব্যক্তিগত মেসেজ', 'Direct messages')],
+            ['groups', t('গ্রুপ মেসেজ', 'Group messages')],
+            ['calls', t('কল', 'Calls')],
+            ['showPreview', t('মেসেজ প্রিভিউ', 'Message previews')],
+          ] as const).map(([key, label]) => <div key={key} className="flex items-center justify-between gap-4 py-3">
+            <span className="font-semibold">{label}</span>
+            <Switch checked={prefs[key]} label={label} onChange={(enabled) => void save({ ...prefs, [key]: enabled })} />
+          </div>)}
+          <Button variant="ghost" onClick={() => void save(notificationDefaults)}>{t('ডিফল্ট ফিরিয়ে আনুন', 'Reset preferences')}</Button>
+        </div>}
+    </Panel>
+    <Panel title={t('ব্রাউজারের অনুমতি', 'Browser permission')}>
+      <Button variant="outline" onClick={async () => {
+        if (typeof Notification !== 'undefined' && (await Notification.requestPermission()) === 'granted') {
+          await registerWebPush();
+          toast(t('ব্রাউজারে নোটিফিকেশন অনুমোদিত', 'Browser notifications are allowed'), 'success');
+        } else {
+          toast(t('ব্রাউজার সেটিংসে Talkie-এর নোটিফিকেশন অনুমতি দেখুন', 'Check Talkie’s notification permission in browser settings'));
+        }
+      }}>{t('ব্রাউজারে নোটিফিকেশন চালু করুন', 'Allow browser notifications')}</Button>
+    </Panel>
+  </div>;
 }
 
 function Skeleton({ rows }: { rows: number }) {

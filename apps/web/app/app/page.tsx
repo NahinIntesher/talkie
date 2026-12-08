@@ -11,8 +11,9 @@ import { Thread } from '@/components/chat/thread';
 import { InfoPanel } from '@/components/chat/info-panel';
 import { NewChatDialog } from '@/components/chat/new-chat-dialog';
 import { useI18n } from '@/lib/i18n';
-import { useChat } from '@/lib/chat/store';
+import { useSession } from '@/lib/session';
 import { openConversation } from '@/lib/chat/engine';
+import { useChat } from '@/lib/chat/store';
 import { registerWebPush } from '@/lib/push';
 
 export default function ChatsPage() {
@@ -27,8 +28,11 @@ function ChatScreen() {
   const { t, locale } = useI18n();
   const router = useRouter();
   const params = useSearchParams();
-  const activeId = params.get('c');
-  const ready = useChat((state) => state.ready);
+  const requestedId = params.get('c');
+  const activeId = requestedId && /^[1-9]\d{0,19}$/.test(requestedId) ? requestedId : null;
+  const { user } = useSession();
+  const userId = user?.id;
+  const deviceId = useChat((state) => state.me?.deviceId);
   const [infoOpen, setInfoOpen] = useState(false);
   const [newChat, setNewChat] = useState<{ open: boolean; query?: string }>({ open: false });
   const [askNotify, setAskNotify] = useState(false);
@@ -36,9 +40,9 @@ function ChatScreen() {
   const select = useCallback((id: string | null) => router.push(id ? `/app?c=${id}` : '/app', { scroll: false }), [router]);
 
   useEffect(() => {
-    if (ready) void openConversation(activeId);
+    if (userId && deviceId) void openConversation(activeId);
     setInfoOpen(false);
-  }, [activeId, ready]);
+  }, [activeId, deviceId, userId]);
 
   useEffect(() => () => void openConversation(null), []);
 

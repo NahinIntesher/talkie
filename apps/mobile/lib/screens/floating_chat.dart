@@ -127,8 +127,8 @@ class _FloatingChatAppState extends State<FloatingChatApp>
         title: 'Talkie',
         debugShowCheckedModeBanner: false,
         themeMode: prefs.theme,
-        theme: buildTheme(Brightness.light, bangla: prefs.bn),
-        darkTheme: buildTheme(Brightness.dark, bangla: prefs.bn),
+        theme: buildTheme(Brightness.light, bangla: prefs.bn, font: prefs.font),
+        darkTheme: buildTheme(Brightness.dark, bangla: prefs.bn, font: prefs.font),
         home: chat == null
             ? Scaffold(
                 body: Center(
