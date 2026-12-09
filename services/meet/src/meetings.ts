@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { fail } from '@talkie/core';
@@ -159,16 +159,40 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
 
   // ───────── Create, list, read, update ─────────
 
+  const signDraft = (userId: string, draft: string) => createHmac('sha256', ctx.env.INTERNAL_TOKEN)
+    .update(`meeting-draft:${userId}:${draft}`).digest();
+
+  app.post('/meet/meetings/draft', { ...auth, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => {
+    const { userId } = caller(request);
+    const meetingCode = code();
+    const draft = `${ctx.ids.next()}.${meetingCode}.${Date.now() + 3_600_000}`;
+    return { code: meetingCode, token: `${draft}.${signDraft(userId, draft).toString('base64url')}` };
+  });
+
   app.post('/meet/meetings', { ...auth, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const me = caller(request);
     const input = contract.createMeeting.parse(request.body);
-    const id = ctx.ids.next();
+    let draftCode: string | undefined;
+    let id: string;
+    if (input.draftToken) {
+      const match = /^((\d+)\.([a-z]{3}-[a-z]{4}-[a-z]{3})\.(\d+))\.([\w-]{43})$/.exec(input.draftToken);
+      if (!match) return fail('conflict', 'This meeting draft is no longer valid. Open a new meeting link.');
+      const [, draft, draftId, meetingCode, expires, encodedSignature] = match;
+      const signature = Buffer.from(encodedSignature!, 'base64url');
+      if (signature.length !== 32 || Number(expires) <= Date.now() || !timingSafeEqual(signature, signDraft(me.userId, draft!))) {
+        return fail('conflict', 'This meeting draft is no longer valid. Open a new meeting link.');
+      }
+      id = draftId!;
+      draftCode = meetingCode!;
+    } else {
+      id = ctx.ids.next();
+    }
     for (let attempt = 0; ; attempt++) {
       try {
         await db.tx(async (tx) => {
           await tx.run('INSERT INTO meetings (id, code, title, description, host_id, scheduled_start_at, scheduled_end_at, access, instant) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
             id,
-            code(),
+            draftCode ?? code(),
             input.title,
             input.description,
             me.userId,
@@ -184,7 +208,13 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
         });
         break;
       } catch (error) {
-        if (!isDuplicate(error) || attempt > 3) throw error;
+        if (!isDuplicate(error)) throw error;
+        if (draftCode) {
+          const existing = await db.one<MeetingRow>('SELECT * FROM meetings WHERE id = ? AND code = ? AND host_id = ?', [id, draftCode, me.userId]);
+          if (existing && existing.status !== 'cancelled') return { meeting: await info(existing, me) };
+          fail('conflict', 'This meeting link is no longer available. Open a new meeting link.');
+        }
+        if (attempt > 3) throw error;
       }
     }
     ctx.relay.kick();

@@ -414,7 +414,7 @@ class _IncomingBanner extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
         child: Material(
-          color: const Color(0xFF111B21),
+          color: Palette.dark.surface,
           elevation: 12,
           shadowColor: Colors.black54,
           borderRadius: BorderRadius.circular(24),
@@ -473,7 +473,7 @@ class _IncomingScreen extends StatelessWidget {
     final calls = context.watch<Calls>();
     final chat = context.watch<Chat>();
     final call = calls.incoming;
-    if (call == null) return const ColoredBox(color: Color(0xFF111B21));
+    if (call == null) return ColoredBox(color: Palette.dark.surface);
     final video = call['media'] == 'video';
     final p = context.palette;
     final t = context.watch<Prefs>().t;
@@ -492,7 +492,7 @@ class _IncomingScreen extends StatelessWidget {
     );
     void minimise() => Navigator.maybePop(context);
     return Material(
-      color: const Color(0xFF0B141A),
+      color: Palette.dark.bg,
       child: Stack(fit: StackFit.expand, children: [
         CallBackdrop(conversationId: call['conversationId'] as String?),
         SafeArea(child: Column(children: [
@@ -550,7 +550,7 @@ class _Picture extends StatelessWidget {
         .firstOrNull
         ?.track;
     return Material(
-      color: const Color(0xFF111B21),
+      color: Palette.dark.surface,
       child: track != null
           ? VideoTrackRenderer(track, fit: VideoViewFit.contain)
           : Center(child: Avatar(name: name, size: 44)),
@@ -702,7 +702,7 @@ class _CallScreenState extends State<_CallScreen> {
               icon: icon,
               size: 54,
               color: fill ?? (on ? const Color(0xFFEEF3F6) : Colors.white.withValues(alpha: 0.12)),
-              iconColor: fill != null ? Colors.white : (on ? const Color(0xFF0B141A) : Colors.white),
+              iconColor: fill != null ? Colors.white : (on ? Palette.dark.bg : Colors.white),
               onTap: onTap,
             ),
             const SizedBox(height: 7),
@@ -941,7 +941,7 @@ class _PersonCard extends StatelessWidget {
           if (camera != null)
             VideoTrackRenderer(camera.track as VideoTrack, fit: VideoViewFit.cover)
           else
-            ColoredBox(color: const Color(0xFF1B2830), child: Center(child: Avatar(name: name, url: avatarUrl, size: 44))),
+            ColoredBox(color: Palette.dark.surface2, child: Center(child: Avatar(name: name, url: avatarUrl, size: 44))),
           Positioned(
             left: 0,
             right: 0,

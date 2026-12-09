@@ -553,7 +553,7 @@ class _ComposerState extends State<Composer> {
                               ),
                             ),
                           ),
-                          if (widget.editing == null) IconButton(tooltip: t('ফাইল', 'Attach'), visualDensity: VisualDensity.compact, icon: Icon(LucideIcons.paperclip, color: p.muted), onPressed: attachMenu),
+                          if (widget.editing == null) IconButton(tooltip: t('ফাইল', 'Attach'), visualDensity: VisualDensity.compact, icon: Transform.rotate(angle: -pi / 4, child: Icon(LucideIcons.paperclip, color: p.muted)), onPressed: attachMenu),
                           if (!hasText && widget.editing == null) IconButton(tooltip: t('ক্যামেরা', 'Camera'), visualDensity: VisualDensity.compact, icon: Icon(LucideIcons.camera, color: p.muted), onPressed: () => pickMedia(ImageSource.camera)),
                           const SizedBox(width: 4),
                         ]),

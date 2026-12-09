@@ -29,47 +29,49 @@ class Palette {
 
   /// Text and icons on the gold gradient fills.
   static const onBrand = Color(0xFF1F1300);
+  static const wordmark = Color(0xFFFFB800);
+  static const wordmarkEdge = Color(0xFF986000);
   static const fill = [Color(0xFFFCC93A), Color(0xFFF59E0B), Color(0xFFE08A0B)];
 
   static const light = Palette(
-    bg: Color(0xFFF6F7FB),
+    bg: Color(0xFFFFFFFF),
     surface: Color(0xFFFFFFFF),
-    surface2: Color(0xFFF1F3F9),
-    surface3: Color(0xFFE7EAF3),
-    border: Color(0xFFE3E6EF),
-    text: Color(0xFF0E1222),
-    muted: Color(0xFF4A5170),
-    subtle: Color(0xFF737A96),
+    surface2: Color(0xFFF1F3F8),
+    surface3: Color(0xFFE8EBF2),
+    border: Color(0xFFE6E8ED),
+    text: Color(0xFF202432),
+    muted: Color(0xFF586174),
+    subtle: Color(0xFF5F697C),
     brand: Color(0xFFB45309),
     brand2: Color(0xFFD97706),
     accent: Color(0xFFEA580C),
-    brandSoft: Color(0xFFFEF3C7),
+    brandSoft: Color(0xFFFFEFBB),
     success: Color(0xFF12A150),
     danger: Color(0xFFDC2645),
-    bubbleOut: Color(0xFFFBBF24),
-    bubbleOutText: Color(0xFF2A1700),
-    wallpaper: Color(0xFFECEEF6),
+    bubbleOut: Color(0xFFFFBC00),
+    bubbleOutText: Color(0xFF1C1200),
+    wallpaper: Color(0xFFF6EFE6),
   );
 
-  /// "Midnight": WhatsApp-like deep slate blues, easy on the eyes, with Talkie's gold as the only warm colour.
+  /// Neutral charcoal backgrounds shared with the web app.
   static const dark = Palette(
-    bg: Color(0xFF0B141A),
-    surface: Color(0xFF111B21),
-    surface2: Color(0xFF1B2830),
-    surface3: Color(0xFF24343E),
-    border: Color(0xFF1F2D35),
-    text: Color(0xFFE9EDEF),
-    muted: Color(0xFF9FB0BA),
-    subtle: Color(0xFF7A8D98),
+    bg: Color(0xFF0D1215),
+    surface: Color(0xFF101619),
+    surface2: Color(0xFF20272B),
+    surface3: Color(0xFF2A3338),
+    border: Color(0xFF242C30),
+    text: Color(0xFFEDF1F3),
+    muted: Color(0xFFA7B1B6),
+    subtle: Color(0xFF9AA5AA),
     brand: Color(0xFFFBBF24),
     brand2: Color(0xFFF59E0B),
     accent: Color(0xFFFB923C),
-    brandSoft: Color(0xFF2A2714),
+    brandSoft: Color(0xFF332910),
     success: Color(0xFF3FD08A),
     danger: Color(0xFFFF6F86),
-    bubbleOut: Color(0xFF4D3A12),
-    bubbleOutText: Color(0xFFFDF2D8),
-    wallpaper: Color(0xFF0A1217),
+    bubbleOut: Color(0xFF956C13),
+    bubbleOutText: Color(0xFFFFFFFF),
+    wallpaper: Color(0xFF0C1114),
   );
 
   LinearGradient get gradient => const LinearGradient(colors: fill, stops: [0, 0.55, 1.1], begin: Alignment.topLeft, end: Alignment.bottomRight);
@@ -85,7 +87,16 @@ ThemeData buildTheme(Brightness brightness, {required bool bangla, String? font}
   final text = base.textTheme.apply(bodyColor: p.text, displayColor: p.text);
   return base.copyWith(
     scaffoldBackgroundColor: p.bg,
-    colorScheme: ColorScheme.fromSeed(seedColor: p.brand, brightness: brightness).copyWith(primary: p.brand, surface: p.surface, error: p.danger),
+    colorScheme: ColorScheme.fromSeed(seedColor: p.brand, brightness: brightness).copyWith(
+      primary: p.brand,
+      surface: p.surface,
+      onSurface: p.text,
+      onSurfaceVariant: p.muted,
+      surfaceContainerLow: p.bg,
+      surfaceContainer: p.surface2,
+      surfaceContainerHigh: p.surface3,
+      error: p.danger,
+    ),
     textTheme: text.copyWith(
       headlineMedium: text.headlineMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: bangla ? 0 : -0.5),
       titleLarge: text.titleLarge?.copyWith(fontWeight: FontWeight.w600, letterSpacing: bangla ? 0 : -0.3),

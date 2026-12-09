@@ -358,7 +358,7 @@ function MiniCall({ title, status }: { title: string; status: string }) {
   const session = useLastSession();
   const remote = session.room ? [...session.room.remoteParticipants.values()][0] : undefined;
   return (
-    <motion.div drag dragMomentum={false} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="fixed right-4 bottom-24 z-[110] w-64 cursor-grab overflow-hidden rounded-3xl border border-white/10 bg-[#111b21] text-white shadow-2xl active:cursor-grabbing md:bottom-6">
+    <motion.div drag dragMomentum={false} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="fixed right-4 bottom-24 z-[110] w-64 cursor-grab overflow-hidden rounded-3xl border border-white/10 bg-[#101619] text-white shadow-2xl active:cursor-grabbing md:bottom-6">
       {remote && remote.isCameraEnabled ? <VideoTile participant={remote} name={title} className="aspect-video !rounded-none" compact /> : null}
       <div className="flex items-center gap-2 p-3">
         <div className="min-w-0 flex-1">

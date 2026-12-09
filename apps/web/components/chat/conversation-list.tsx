@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Archive, BellOff, Check, CheckCheck, ChevronDown, Clock, EllipsisVertical, MessageCirclePlus, Pin, Search, Star, Users, X } from 'lucide-react';
+import { Archive, BellOff, Check, ChevronDown, Clock, EllipsisVertical, MessageCirclePlus, Pin, Search, Star, Users, X } from 'lucide-react';
 import { Avatar, IconButton } from '@/components/ui/primitives';
 import { Menu } from '@/components/ui/overlay';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -89,7 +89,7 @@ export function ConversationList({
         <SelectionBar count={selected.length} items={actions.items(selected, { all: visibleIds })} onCancel={clearSelection} moreLabel={actions.moreLabel} cancelLabel={s.cancel} />
       ) : (
         <div className="flex h-[4.25rem] items-center justify-between px-5 pt-2">
-          <h1 className="text-2xl font-extrabold tracking-tight">{t.app.chats}</h1>
+          <h1 className="text-2xl font-bold tracking-tight"><span className="talkie-wordmark">Talkie</span><span className="sr-only"> · {t.app.chats}</span></h1>
           <div className="flex items-center gap-1">
             <ConnectionBadge />
             <IconButton label={locale === 'bn' ? 'তারকাচিহ্নিত বার্তা' : 'Starred messages'} onClick={() => setStarred(true)}>
@@ -368,13 +368,27 @@ const Row = memo(function Row({
   );
 });
 
-export function Ticks({ state, conversationId, messageId, className, readColor }: { state: ChatState; conversationId: string; messageId: string; className?: string; readColor?: string }) {
+export function Ticks({ state, conversationId, messageId, className, seenOutline }: {
+  state: ChatState;
+  conversationId: string;
+  messageId: string;
+  className?: string;
+  seenOutline?: string;
+}) {
+  const { locale } = useI18n();
   const receipts = state.receipts[conversationId];
   const reached = (mark?: string) => !!mark && mark !== '0' && BigInt(mark) >= BigInt(messageId);
   if (messageId.startsWith('local:')) return <Clock className={clsx('size-3.5 shrink-0', className)} aria-label="sending" />;
-  if (reached(receipts?.read)) return <CheckCheck className={clsx('size-4 shrink-0', !readColor && 'text-sky-500', className)} style={{ color: readColor }} aria-label="read" />;
-  if (reached(receipts?.delivered)) return <CheckCheck className={clsx('size-4 shrink-0', className)} aria-label="delivered" />;
-  return <Check className={clsx('size-4 shrink-0', className)} aria-label="sent" />;
+  const seen = reached(receipts?.read);
+  const delivered = reached(receipts?.delivered);
+  const label = seen ? (locale === 'bn' ? 'দেখেছেন' : 'Seen') : delivered ? (locale === 'bn' ? 'পৌঁছেছে' : 'Delivered') : (locale === 'bn' ? 'পাঠানো হয়েছে' : 'Sent');
+  const path = seen || delivered ? 'm3 12 4 4L17 6m-6 10L21 6' : 'm5 12 4 4L19 6';
+  return (
+    <svg className={clsx('size-4 shrink-0', className)} viewBox="0 0 24 24" fill="none" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={label}>
+      {seen && <path d={path} style={{ stroke: seenOutline ?? 'light-dark(#173748, transparent)' }} strokeWidth="4" />}
+      <path d={path} stroke={seen ? '#52f5ff' : 'currentColor'} strokeWidth="2" />
+    </svg>
+  );
 }
 
 function ConnectionBadge() {

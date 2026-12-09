@@ -11,6 +11,8 @@ import 'package:provider/provider.dart';
 import 'package:talkie/call/calls.dart';
 import 'package:talkie/core/app_updates.dart';
 import 'package:talkie/core/prefs.dart';
+import 'package:talkie/core/session.dart';
+import 'package:talkie/main.dart';
 import 'package:talkie/screens/app_update.dart';
 
 class _TestCalls extends ChangeNotifier implements Calls {
@@ -136,11 +138,13 @@ void main() {
             ChangeNotifierProvider<Calls>.value(value: calls),
           ],
           child: const MandatoryUpdateGate(
+            waitForInitialCheck: true,
             child: MaterialApp(home: Scaffold(body: Text('Chat route'))),
           ),
         ),
       );
-      expect(find.text('Checking for updates…'), findsOneWidget);
+      expect(find.byType(StartupSplash), findsOneWidget);
+      expect(find.text('Checking for updates…'), findsNothing);
       expect(find.text('Chat route'), findsNothing);
       firstResponse.complete(http.Response('{"version":4040}', 200));
       await tester.pumpAndSettle();
@@ -164,6 +168,32 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+
+  testWidgets('update check and session restore share the same startup splash', (tester) async {
+    final response = Completer<http.Response>();
+    final updates = AppUpdates(readVersion: () async => 4040, client: MockClient((_) => response.future));
+    final session = Session();
+    final prefs = Prefs()..theme = ThemeMode.dark;
+    addTearDown(updates.dispose);
+    addTearDown(session.dispose);
+    addTearDown(prefs.dispose);
+    final check = updates.check();
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: updates),
+        ChangeNotifierProvider.value(value: session),
+        ChangeNotifierProvider.value(value: prefs),
+      ],
+      child: const TalkieApp(),
+    ));
+    final splash = find.byType(StartupSplash);
+    final first = tester.element(splash);
+    response.complete(http.Response('{"version":4040}', 200));
+    await check;
+    await tester.pumpAndSettle();
+    expect(tester.element(splash), same(first));
+    expect(find.byType(MaterialApp), findsOneWidget);
+  });
 
   test(
     'missing and invalid metadata do not produce a false update alert',

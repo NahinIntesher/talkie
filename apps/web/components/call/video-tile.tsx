@@ -24,6 +24,7 @@ export function VideoTile({
   menu,
   menuLabel = 'More options',
   onDoubleTap,
+  meetingSurface = false,
 }: {
   participant: Participant;
   name: string;
@@ -42,6 +43,7 @@ export function VideoTile({
   menu?: MenuItem[];
   menuLabel?: string;
   onDoubleTap?: (element: HTMLDivElement) => void;
+  meetingSurface?: boolean;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const publication = participant.getTrackPublication(source);
@@ -64,19 +66,21 @@ export function VideoTile({
         if (!(event.target instanceof Element) || !event.target.closest('button')) onDoubleTap(event.currentTarget);
       } : undefined}
       className={clsx(
-        'group relative overflow-hidden rounded-2xl bg-[#1a1d2e] transition-shadow duration-200',
+        'group relative overflow-hidden rounded-2xl transition-shadow duration-200',
+        meetingSurface ? 'bg-[#192d37]' : 'bg-[#1a1d2e]',
         onDoubleTap && 'touch-manipulation',
         className,
       )}
     >
       <video ref={video} autoPlay playsInline muted={participant.isLocal} className={clsx('absolute inset-0 size-full', fit === 'cover' ? 'object-cover' : 'object-contain', mirror && 'scale-x-[-1]', !visible && 'invisible')} />
       {!visible && (
-        <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-[#202442] to-[#141625]">
+        <div className={clsx('absolute inset-0 flex items-center justify-center', !meetingSurface && 'bg-gradient-to-br from-[#202442] to-[#141625]')}>
           <Avatar name={avatarName ?? name} src={avatarUrl} size={compact ? 48 : 88} className={clsx(participant.isSpeaking && 'ring-4 ring-emerald-400/70')} />
         </div>
       )}
       {participant.isSpeaking && source === Track.Source.Camera && <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-[1] rounded-[inherit] ring-[3px] ring-emerald-400 ring-inset" />}
-      <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/60 to-transparent px-3 pt-6 pb-2 text-white">
+      <div className={clsx('absolute bottom-0 flex min-w-0 items-center gap-1.5 text-white',
+        meetingSurface ? 'bottom-2 left-2 max-w-[calc(100%-1rem)] rounded-lg bg-[#0d171e]/90 px-2.5 py-1' : 'inset-x-0 bg-gradient-to-t from-black/60 to-transparent px-3 pt-6 pb-2')}>
         {micMuted && source === Track.Source.Camera && <MicOff className="size-3.5 shrink-0 text-red-300" aria-label="Muted" />}
         <span className={clsx('truncate font-semibold drop-shadow', compact ? 'text-xs' : 'text-sm')}>{name}</span>
       </div>

@@ -350,8 +350,7 @@ class _ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
         title: widget.archived
             ? PageTitle(t('আর্কাইভ', 'Archived'))
             : Row(children: [
-                Text('Talkie', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: p.text,
-                  shadows: [for (final offset in const [Offset(-.3, 0), Offset(.3, 0), Offset(0, -.3), Offset(0, .3)]) Shadow(color: p.text, offset: offset)])),
+                const _TalkieWordmark(),
                 const SizedBox(width: 10),
                 ValueListenableBuilder(
                   valueListenable: realtime.state,
@@ -603,15 +602,41 @@ class _ChatRow extends StatelessWidget {
   }
 }
 
+class _TalkieWordmark extends StatelessWidget {
+  const _TalkieWordmark();
+
+  @override
+  Widget build(BuildContext context) {
+    const type = TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -.5);
+    if (Theme.of(context).brightness == Brightness.dark) {
+      return Text('Talkie', style: type.copyWith(color: context.palette.text));
+    }
+    return Stack(
+      children: [
+        ExcludeSemantics(child: Text('Talkie', style: type.copyWith(
+          foreground: Paint()..color = Palette.wordmarkEdge..style = PaintingStyle.stroke..strokeWidth = 1.1,
+        ))),
+        const Text('Talkie', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -.5, color: Palette.wordmark)),
+      ],
+    );
+  }
+}
+
 /// Sent / delivered / read ticks for my messages.
 class Ticks extends StatelessWidget {
-  const Ticks({super.key, required this.message, required this.receipts, this.size = 15, this.onBubble = false, this.color, this.readColor});
+  const Ticks({super.key, required this.message, required this.receipts, this.size = 15, this.onBubble = false, this.color, this.background});
   final ChatMessage message;
   final Receipts? receipts;
   final double size;
   final bool onBubble;
   final Color? color;
-  final Color? readColor;
+  final Color? background;
+  static const seenColor = Color(0xff52f5ff);
+  static const outlineColor = Color(0xff173748);
+
+  static bool needsOutline(Color surface) =>
+      (seenColor.computeLuminance() + .05) / (surface.computeLuminance() + .05) < 3;
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -621,10 +646,43 @@ class Ticks extends StatelessWidget {
     final r = receipts;
     final read = r != null && !newer(message.id, r.read);
     final delivered = r != null && !newer(message.id, r.delivered);
-    if (read) return Icon(LucideIcons.checkCheck, size: size, color: readColor ?? (onBubble ? const Color(0xFF9EF0FF) : p.brand));
-    if (delivered) return Icon(LucideIcons.checkCheck, size: size, color: base);
-    return Icon(LucideIcons.check, size: size, color: base);
+    final t = context.read<Prefs>().t;
+    return Semantics(
+      label: read ? t('দেখেছেন', 'Seen') : delivered ? t('পৌঁছেছে', 'Delivered') : t('পাঠানো হয়েছে', 'Sent'),
+      child: CustomPaint(
+        size: Size.square(size),
+        painter: _ReceiptPainter(
+          color: read ? seenColor : base,
+          doubleTick: read || delivered,
+          outlined: read && !onBubble && needsOutline(background ?? p.surface),
+        ),
+      ),
+    );
   }
+}
+
+class _ReceiptPainter extends CustomPainter {
+  const _ReceiptPainter({required this.color, required this.doubleTick, required this.outlined});
+  final Color color;
+  final bool doubleTick, outlined;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24, size.height / 24);
+    final path = doubleTick
+        ? (Path()..moveTo(3, 12)..lineTo(7, 16)..lineTo(17, 6)..moveTo(11, 16)..lineTo(21, 6))
+        : (Path()..moveTo(5, 12)..lineTo(9, 16)..lineTo(19, 6));
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    if (outlined) canvas.drawPath(path, stroke..color = Ticks.outlineColor..strokeWidth = 4);
+    canvas.drawPath(path, stroke..color = color..strokeWidth = 2);
+  }
+
+  @override
+  bool shouldRepaint(_ReceiptPainter oldDelegate) =>
+      color != oldDelegate.color || doubleTick != oldDelegate.doubleTick || outlined != oldDelegate.outlined;
 }
 
 

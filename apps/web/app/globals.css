@@ -8,23 +8,25 @@
    One palette, two themes. Components use semantic names (surface, text-muted…) never raw colours,
    so light and dark stay consistent and contrast stays at WCAG AA or better. */
 :root {
-  --bg: #f6f7fb;
+  --bg: #ffffff;
   --bg-glow-1: rgba(245, 158, 11, 0.16);
   --bg-glow-2: rgba(234, 88, 12, 0.08);
   --surface: #ffffff;
-  --surface-2: #f1f3f9;
-  --surface-3: #e7eaf3;
+  --surface-2: #f1f3f8;
+  --surface-3: #e8ebf2;
   --elevated: rgba(255, 255, 255, 0.78);
-  --border: #e3e6ef;
+  --border: #e6e8ed;
   --border-strong: #cfd4e2;
-  --text: #0e1222;
-  --text-muted: #4a5170;
-  --text-subtle: #737a96;
+  --text: #202432;
+  --text-muted: #586174;
+  --text-subtle: #5f697c;
   --brand: #b45309;
   --brand-strong: #92400e;
   --brand-2: #d97706;
   --accent: #ea580c;
-  --brand-soft: #fef3c7;
+  --brand-soft: #ffefbb;
+  --wordmark-fill: #ffb800;
+  --wordmark-edge: #986000;
   --on-brand: #1f1300;
   --success: #12a150;
   --success-soft: #e7f7ee;
@@ -34,16 +36,18 @@
   --ring: rgba(217, 119, 6, 0.4);
   /* Focused text field: one 1 px gold hairline in place of the border. */
   --ring-field: rgba(217, 119, 6, 0.55);
-  --bubble-out: #ffcd57;
-  --bubble-out-text: #2a1700;
+  --bubble-out: #ffbc00;
+  --bubble-out-text: #1c1200;
   --bubble-out-meta: #634020;
+  --bubble-out-inset: #1c1200;
+  --bubble-receipt-outline: #173748;
   /* Shades of the own-bubble text colour, for marks inside your own messages (play button, waveform, poll bars). */
   --bubble-ink-12: color-mix(in srgb, var(--bubble-out-text) 12%, transparent);
   --bubble-ink-20: color-mix(in srgb, var(--bubble-out-text) 20%, transparent);
   --bubble-ink-25: color-mix(in srgb, var(--bubble-out-text) 25%, transparent);
   --bubble-ink-40: color-mix(in srgb, var(--bubble-out-text) 40%, transparent);
   --bubble-ink-70: color-mix(in srgb, var(--bubble-out-text) 70%, transparent);
-  --wallpaper: #eceef6;
+  --wallpaper: #f6efe6;
   --wallpaper-dot: rgba(217, 119, 6, 0.08);
   --gold-chat-doodle: url('/chat-wallpapers/gold-light.png');
   --shadow-sm: 0 1px 2px rgba(14, 18, 34, 0.06), 0 1px 1px rgba(14, 18, 34, 0.04);
@@ -57,23 +61,25 @@
 }
 
 [data-theme='dark'] {
-  --bg: #0b141a;
+  --bg: #0d1215;
   --bg-glow-1: rgba(245, 158, 11, 0.06);
-  --bg-glow-2: rgba(56, 140, 180, 0.08);
-  --surface: #111b21;
-  --surface-2: #1b2830;
-  --surface-3: #24343e;
-  --elevated: rgba(17, 27, 33, 0.85);
-  --border: #1f2d35;
-  --border-strong: #2c3e48;
-  --text: #e9edef;
-  --text-muted: #9fb0ba;
-  --text-subtle: #7a8d98;
+  --bg-glow-2: rgba(245, 158, 11, 0.025);
+  --surface: #101619;
+  --surface-2: #20272b;
+  --surface-3: #2a3338;
+  --elevated: rgba(16, 22, 25, 0.85);
+  --border: #242c30;
+  --border-strong: #384449;
+  --text: #edf1f3;
+  --text-muted: #a7b1b6;
+  --text-subtle: #9aa5aa;
   --brand: #fbbf24;
   --brand-strong: #fcd34d;
   --brand-2: #f59e0b;
   --accent: #fb923c;
-  --brand-soft: #2a2714;
+  --brand-soft: #332910;
+  --wordmark-fill: var(--text);
+  --wordmark-edge: transparent;
   --on-brand: #1f1300;
   --success: #3fd08a;
   --success-soft: #0f2a20;
@@ -82,16 +88,18 @@
   --warning: #f5b544;
   --ring: rgba(251, 191, 36, 0.45);
   --ring-field: rgba(251, 191, 36, 0.5);
-  --bubble-out: #735015;
+  --bubble-out: #956c13;
   --bubble-out-text: #ffffff;
-  --bubble-out-meta: #f8e8bc;
+  --bubble-out-meta: #ffffff;
+  --bubble-out-inset: #000000;
+  --bubble-receipt-outline: transparent;
   /* Shades of the own-bubble text colour, for marks inside your own messages (play button, waveform, poll bars). */
   --bubble-ink-12: color-mix(in srgb, var(--bubble-out-text) 12%, transparent);
   --bubble-ink-20: color-mix(in srgb, var(--bubble-out-text) 20%, transparent);
   --bubble-ink-25: color-mix(in srgb, var(--bubble-out-text) 25%, transparent);
   --bubble-ink-40: color-mix(in srgb, var(--bubble-out-text) 40%, transparent);
   --bubble-ink-70: color-mix(in srgb, var(--bubble-out-text) 70%, transparent);
-  --wallpaper: #0a1217;
+  --wallpaper: #0c1114;
   --wallpaper-dot: rgba(251, 191, 36, 0.06);
   --gold-chat-doodle: url('/chat-wallpapers/gold-dark.png');
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -173,6 +181,11 @@
 }
 
 @layer utilities {
+  .talkie-wordmark {
+    color: var(--wordmark-fill);
+    -webkit-text-stroke: 0.55px var(--wordmark-edge);
+    paint-order: stroke fill;
+  }
   .text-gradient {
     background: linear-gradient(110deg, var(--brand) 0%, var(--brand-2) 45%, var(--accent) 100%);
     -webkit-background-clip: text;
@@ -210,7 +223,7 @@
     background-color: var(--message-fill);
     box-shadow: 0 1px 2px light-dark(rgb(20 25 32 / .07), rgb(0 0 0 / .14));
   }
-  .chat-bubble-in { --message-fill: light-dark(#fff, #242a30); }
+  .chat-bubble-in { --message-fill: light-dark(#fff, #20272b); }
   .chat-bubble-out { --message-fill: var(--bubble-out); }
   .chat-bubble-first::before {
     position: absolute;

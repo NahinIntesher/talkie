@@ -306,7 +306,7 @@ export function Composer({
                     label="Attach"
                     trigger={(props) => (
                       <button {...props} aria-label="Attach" className="inline-flex size-9 items-center justify-center rounded-full text-muted transition-colors hover:text-text">
-                        <Paperclip className="size-5" />
+                        <Paperclip className="size-5 -rotate-45" />
                       </button>
                     )}
                     items={[

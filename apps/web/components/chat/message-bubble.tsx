@@ -171,7 +171,7 @@ export const MessageBubble = memo(function MessageBubble({
       {message.expiresAt && <Clock className="size-3" aria-hidden />}
       {message.editedAt && !deleted && <span>{s.edited}</span>}
       <time dateTime={message.createdAt}>{timeOf(message.createdAt, locale)}</time>
-      {mine && !deleted && (message.local === 'failed' ? <AlertCircle className="size-3.5" /> : <Ticks state={state} conversationId={conversationId} messageId={message.id} readColor={photo ? '#c7f0ff' : emojiOnly ? undefined : 'var(--bubble-out-receipt)'} />)}
+      {mine && !deleted && (message.local === 'failed' ? <AlertCircle className="size-3.5" /> : <Ticks state={state} conversationId={conversationId} messageId={message.id} seenOutline={photo ? 'transparent' : emojiOnly ? undefined : 'var(--bubble-receipt-outline)'} />)}
     </span>
   );
 
@@ -210,7 +210,7 @@ export const MessageBubble = memo(function MessageBubble({
           {message.replyToId && !deleted && (
             <button
               onClick={() => actions.jumpTo(message.replyToId!)}
-              className={clsx('mb-1 block w-full rounded-lg border-l-4 px-2.5 py-1.5 text-left text-[0.82rem]', gold ? 'border-[var(--bubble-ink-70)] bg-[color-mix(in_srgb,var(--bubble-out-text)_6%,transparent)]' : 'border-brand bg-surface-2')}
+              className={clsx('mb-1 block w-full rounded-lg border-l-4 px-2.5 py-1.5 text-left text-[0.82rem]', gold ? 'border-[var(--bubble-ink-70)] bg-[color-mix(in_srgb,var(--bubble-out-inset)_6%,transparent)]' : 'border-brand bg-surface-2')}
             >
               <span className={clsx('block text-xs font-medium', gold ? 'text-[var(--bubble-out-text)]' : 'text-brand')}>{reply ? nameOf(state, reply.senderId, s.you) : '…'}</span>
               <span className="line-clamp-2">{reply ? previewText(state, reply, reply.body, s) : '…'}</span>

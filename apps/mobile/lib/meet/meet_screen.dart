@@ -235,58 +235,28 @@ class _MeetScreenState extends State<MeetScreen> {
       ),
     );
     if (choice == null || !mounted) return;
-    final meetingCode = await _create(instant: choice == 'now');
-    if (meetingCode == null || !mounted) return;
     if (choice == 'now') {
-      open(meetingCode);
+      final meetingCode = await _create(instant: true);
+      if (meetingCode != null && mounted) open(meetingCode);
       return;
     }
-    await load();
+    setState(() => busy = true);
+    Json draft;
+    try {
+      draft = await api.post('/meet/meetings/draft');
+    } catch (error) {
+      if (mounted) showMessage(context, '$error', error: true);
+      return;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
     if (!mounted) return;
-    final link = '${Config.origin}/meet/$meetingCode';
-    var access = 'trusted';
     await showDialog<void>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(t('আপনার মিটিং লিংক', 'Here’s your meeting link')),
-        scrollable: true,
-        content: StatefulBuilder(
-          builder: (_, setDialog) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            SelectableText(link, style: const TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 16),
-            AccessPicker(
-              value: access,
-              onChanged: (value) async {
-                try {
-                  await saveAccess(meetingCode, value, live: false);
-                  setDialog(() => access = value);
-                } catch (error) {
-                  if (mounted) showMessage(context, '$error', error: true);
-                }
-              },
-            ),
-          ]),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(dialog);
-              invite(meetingCode);
-            },
-            child: Text(t('আমন্ত্রণ', 'Invite')),
-          ),
-          FilledButton.icon(
-            icon: const Icon(LucideIcons.copy, size: 18),
-            label: Text(t('কপি', 'Copy')),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: link));
-              Navigator.pop(dialog);
-              showMessage(context, t('লিংক কপি হয়েছে', 'Link copied'));
-            },
-          ),
-        ],
-      ),
+      barrierDismissible: false,
+      builder: (_) => _MeetingLinkDialog(code: draft['code'] as String, token: draft['token'] as String),
     );
+    if (mounted) await load();
   }
 
   void joinCode() {
@@ -766,6 +736,159 @@ class _MeetScreenState extends State<MeetScreen> {
   }
 }
 
+class _MeetingLinkDialog extends StatefulWidget {
+  const _MeetingLinkDialog({required this.code, required this.token});
+
+  final String code, token;
+
+  @override
+  State<_MeetingLinkDialog> createState() => _MeetingLinkDialogState();
+}
+
+class _MeetingLinkDialogState extends State<_MeetingLinkDialog> {
+  String access = 'trusted';
+  final invitees = <String>{};
+  bool inviting = false, saving = false, created = false;
+  String? status;
+  bool failed = false;
+
+  Future<void> create() async {
+    if (saving) return;
+    setState(() {
+      saving = true;
+      status = null;
+    });
+    try {
+      await api.post('/meet/meetings', {
+        'draftToken': widget.token,
+        'access': access,
+        'inviteeIds': invitees.toList(),
+      });
+      if (mounted) setState(() => created = true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        status = '$error';
+        failed = true;
+      });
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.watch<Prefs>().t;
+    final p = context.palette;
+    final chat = context.watch<Chat>();
+    final link = '${Config.origin}/meet/${widget.code}';
+    final contacts = inviting ? {
+      for (final contact in chat.ordered())
+        if (contact.active && contact.peerId != null && contact.peerId != chat.me) contact.peerId!: contact,
+    }.values.toList() : const <Conversation>[];
+
+    return PopScope(
+      canPop: !saving,
+      child: AlertDialog(
+        title: Text(created ? t('মিটিং তৈরি হয়েছে', 'Meeting created') : t('আপনার মিটিং লিংক', 'Here’s your meeting link')),
+        scrollable: true,
+        content: SizedBox(
+          width: 380,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Expanded(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(12)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: SelectableText(link, style: const TextStyle(fontSize: 13)),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: t('লিংক কপি', 'Copy link'),
+                icon: const Icon(LucideIcons.copy, size: 20),
+                onPressed: () async {
+                  try {
+                    await Clipboard.setData(ClipboardData(text: link));
+                    if (!mounted) return;
+                    setState(() {
+                      status = t('লিংক কপি হয়েছে', 'Link copied');
+                      failed = false;
+                    });
+                  } catch (_) {
+                    if (!mounted) return;
+                    setState(() {
+                      status = t('লিংক কপি করা যায়নি', 'Could not copy the link');
+                      failed = true;
+                    });
+                  }
+                },
+              ),
+              TextButton(
+                onPressed: saving ? null : () {
+                  if (created) {
+                    inviteToMeeting(context, widget.code);
+                  } else {
+                    setState(() => inviting = !inviting);
+                  }
+                },
+                child: Text(t('আমন্ত্রণ', 'Invite')),
+              ),
+            ]),
+            if (inviting && !created) ...[
+              const SizedBox(height: 8),
+              if (contacts.isEmpty)
+                Text(t('কোনো চ্যাট নেই', 'No chats available'), style: TextStyle(color: p.muted))
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 168),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    primary: false,
+                    itemCount: contacts.length,
+                    itemBuilder: (_, index) {
+                      final contact = contacts[index];
+                      final userId = contact.peerId!;
+                      final selected = invitees.contains(userId);
+                      return CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: selected,
+                        title: Text(chat.titleOf(contact), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        secondary: Avatar(name: chat.titleOf(contact), url: chat.avatarOf(contact), size: 32),
+                        onChanged: saving || (!selected && invitees.length >= 500) ? null : (enabled) => setState(() {
+                          if (enabled == true) {
+                            invitees.add(userId);
+                          } else {
+                            invitees.remove(userId);
+                          }
+                        }),
+                      );
+                    },
+                  ),
+                ),
+            ],
+            if (!created) ...[
+              const SizedBox(height: 16),
+              AccessPicker(value: access, compact: true, onChanged: saving ? null : (value) => setState(() => access = value)),
+            ],
+            if (status != null)
+              Semantics(liveRegion: true, child: Text(status!, style: TextStyle(color: failed ? p.danger : p.muted))),
+          ]),
+        ),
+        actions: [
+          if (!created)
+            TextButton(onPressed: saving ? null : () => Navigator.pop(context), child: Text(t('বাতিল', 'Cancel'))),
+          FilledButton(
+            onPressed: saving ? null : created ? () => Navigator.pop(context) : create,
+            child: Text(created ? t('ঠিক আছে', 'Done') : t('মিটিং তৈরি করুন', 'Create Meeting')),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Invites someone you chat with to a meeting (it appears under their Meet → Invitations).
 Future<void> inviteToMeeting(BuildContext context, String meetingCode) async {
   final chat = context.read<Chat>();
@@ -910,7 +1033,7 @@ class _Room extends StatelessWidget {
       child: PopScope(
         canPop: m.phase != MeetPhase.joining,
         child: Scaffold(
-          backgroundColor: const Color(0xFF0B141A),
+          backgroundColor: Palette.dark.bg,
           appBar: m.phase == MeetPhase.inRoom
               ? null
               : AppBar(backgroundColor: Colors.transparent, foregroundColor: Colors.white, title: Text(title, style: const TextStyle(color: Colors.white))),
@@ -995,7 +1118,7 @@ class _LobbyState extends State<_Lobby> {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(24),
               child: Stack(fit: StackFit.expand, children: [
-                Container(color: const Color(0xFF1B2830)),
+                Container(color: Palette.dark.surface2),
                 if (preview != null && m.camOn)
                   VideoTrackRenderer(preview!, fit: VideoViewFit.contain, mirrorMode: VideoViewMirrorMode.mirror)
                 else
@@ -1867,16 +1990,54 @@ class _InRoomState extends State<_InRoom> {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (m.isHost) {
+      var confirmingEnd = false;
       final choice = await showModalBottomSheet<String>(
         context: context,
-        builder: (sheet) => SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(leading: const Icon(LucideIcons.logOut), title: Text(t('বেরিয়ে যান', 'Leave')), onTap: () => Navigator.pop(sheet, 'leave')),
-            ListTile(leading: Icon(LucideIcons.phoneOff, color: p.danger), title: Text(t('সবার জন্য শেষ করুন', 'End for everyone'), style: TextStyle(color: p.danger)), onTap: () => Navigator.pop(sheet, 'end')),
-          ]),
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (sheet) => StatefulBuilder(
+          builder: (_, setSheet) => SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                Row(children: [
+                  Expanded(child: Text(
+                    confirmingEnd ? t('সবার জন্য মিটিং শেষ করবেন?', 'End meeting for everyone?') : t('মিটিং ছেড়ে যাবেন?', 'Leave meeting?'),
+                    style: Theme.of(sheet).textTheme.titleLarge,
+                  )),
+                  IconButton(
+                    tooltip: t('বন্ধ করুন', 'Close'),
+                    onPressed: () => Navigator.pop(sheet),
+                    icon: const Icon(LucideIcons.x),
+                  ),
+                ]),
+                if (!confirmingEnd)
+                  Text(t(
+                    'সবার জন্য মিটিং শেষ করতে না চাইলে শুধু কল ছেড়ে যেতে পারেন।',
+                    "You can just leave the call if you don't want to end it for everyone else",
+                  ), style: TextStyle(color: p.muted)),
+                const SizedBox(height: 14),
+                ListTile(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  tileColor: p.surface2,
+                  leading: Icon(confirmingEnd ? LucideIcons.arrowLeft : LucideIcons.logOut),
+                  title: Text(confirmingEnd ? t('ফিরে যান', 'Go back') : t('শুধু মিটিং ছেড়ে যান', 'Just leave the meeting')),
+                  onTap: confirmingEnd ? () => setSheet(() => confirmingEnd = false) : () => Navigator.pop(sheet, 'leave'),
+                ),
+                const SizedBox(height: 8),
+                ListTile(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  tileColor: p.danger.withValues(alpha: .12),
+                  leading: Icon(LucideIcons.phoneOff, color: p.danger),
+                  title: Text(t('সবার জন্য মিটিং শেষ করুন', 'End meeting for everyone'), style: TextStyle(color: p.danger)),
+                  onTap: confirmingEnd ? () => Navigator.pop(sheet, 'end') : () => setSheet(() => confirmingEnd = true),
+                ),
+              ]),
+            ),
+          ),
         ),
       );
-      if (choice == null) return;
+      if (choice == null || !context.mounted) return;
       // Close the room screen first: no one should be left looking at a disconnected (black) call while it ends.
       navigator.pop();
       if (choice == 'end') {
@@ -2332,7 +2493,7 @@ class _Tile extends StatelessWidget {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       decoration: BoxDecoration(
-        color: const Color(0xFF1B2830),
+        color: Palette.dark.surface2,
         borderRadius: BorderRadius.circular(compact ? 16 : 20),
         border: Border.all(color: speaking ? context.palette.brand2 : Colors.transparent, width: 3),
       ),

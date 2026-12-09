@@ -436,6 +436,7 @@ export interface MediaGrant {
 export const meetingAccess = z.enum(['open', 'trusted', 'restricted']);
 
 export const createMeeting = z.object({
+  draftToken: z.string().max(128).optional(),
   title: z.string().trim().max(160).default(''),
   description: z.string().trim().max(2048).default(''),
   scheduledStartAt: z.iso.datetime().nullable().default(null),

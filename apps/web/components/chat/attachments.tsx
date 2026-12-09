@@ -179,7 +179,7 @@ export function DocumentAttachment({ attachment, uploading, mine, delivery }: { 
     link.click();
   };
   return (
-    <button onClick={() => void save()} disabled={busy || delivery === 'failed'} className={clsx('mb-1 flex w-72 max-w-full items-center gap-2.5 rounded-xl p-2.5 text-left', mine ? 'bg-[color-mix(in_srgb,var(--bubble-out-text)_6%,transparent)]' : 'bg-surface-3/55')}>
+    <button onClick={() => void save()} disabled={busy || delivery === 'failed'} className={clsx('mb-1 flex w-72 max-w-full items-center gap-2.5 rounded-xl p-2.5 text-left', mine ? 'bg-[color-mix(in_srgb,var(--bubble-out-inset)_6%,transparent)]' : 'bg-surface-3/55')}>
       <span className={clsx('inline-flex size-10 shrink-0 items-center justify-center rounded-lg', pdf ? 'bg-[#993e53] text-white' : 'bg-current/10')}>
         {pdf ? <span className="text-[0.65rem] font-extrabold">PDF</span> : <Icon className="size-5" aria-hidden />}
       </span>

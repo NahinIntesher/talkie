@@ -61,6 +61,11 @@ android {
             isShrinkResources = false
         }
     }
+
+    // The universal sideload APK ships all three ABIs in one GitHub file.
+    packaging {
+        jniLibs.useLegacyPackaging = true
+    }
 }
 
 kotlin {

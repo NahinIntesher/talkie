@@ -160,12 +160,15 @@ const copy = {
     copy: 'Copy joining info',
     copied: 'Copied',
     alone: 'You’re the only one here',
-    endAsk: 'End the meeting for everyone?',
+    leaveTitle: 'Leave meeting?',
+    leaveNote: "You can just leave the call if you don't want to end it for everyone else",
+    leaveOnly: 'Just leave the meeting',
+    back: 'Go back',
+    endAsk: 'End meeting for everyone?',
     wantsJoin: '{name} wants to join',
     manyWantJoin: '{n} people want to join',
     view: 'View',
-    endBody: 'Everyone in the call will be removed. The link keeps working for next time.',
-    endYes: 'End for everyone',
+    endYes: 'End meeting for everyone',
     cancel: 'Cancel',
   },
   bn: {
@@ -272,12 +275,15 @@ const copy = {
     copy: 'যোগদানের তথ্য কপি',
     copied: 'কপি হয়েছে',
     alone: 'এখানে শুধু আপনি আছেন',
+    leaveTitle: 'মিটিং ছেড়ে যাবেন?',
+    leaveNote: 'সবার জন্য মিটিং শেষ করতে না চাইলে শুধু কল ছেড়ে যেতে পারেন।',
+    leaveOnly: 'শুধু মিটিং ছেড়ে যান',
+    back: 'ফিরে যান',
     endAsk: 'সবার জন্য মিটিং শেষ করবেন?',
     wantsJoin: '{name} যোগ দিতে চান',
     manyWantJoin: '{n} জন যোগ দিতে চান',
     view: 'দেখুন',
-    endBody: 'কলে থাকা সবাই বের হয়ে যাবে। লিংকটি পরের বারের জন্য থেকে যাবে।',
-    endYes: 'সবার জন্য শেষ করুন',
+    endYes: 'সবার জন্য মিটিং শেষ করুন',
     cancel: 'বাতিল',
   },
 };
@@ -293,7 +299,7 @@ export function MeetingRoom() {
   const stage = useRef<HTMLDivElement>(null);
   const [clock, setClock] = useState(() => new Date());
   const phone = usePhone();
-  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [leaveStep, setLeaveStep] = useState<'choose' | 'confirm' | null>(null);
   const [shareOptions, setShareOptions] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
   useEffect(() => meet.loadView(), []);
@@ -327,7 +333,7 @@ export function MeetingRoom() {
   }, []);
   if (!room || !meeting)
     return (
-      <div className="fixed inset-0 grid place-items-center bg-[#0b0c14]">
+      <div className="fixed inset-0 grid place-items-center bg-[#0d1215]">
         <span className="size-10 animate-spin rounded-full border-4 border-white/20 border-t-white" aria-label="Loading" />
       </div>
     );
@@ -339,7 +345,7 @@ export function MeetingRoom() {
   const knocking = state.participants.filter((p) => p.admission === 'waiting');
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-[#0b0c14] text-white">
+    <div className="fixed inset-0 flex flex-col bg-[#0d1215] text-white">
       {/* Top: what this meeting is, and the way back to the app. On phones People and Chat live up here. */}
       <header className="relative z-30 flex shrink-0 items-center gap-1.5 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1 sm:gap-2 sm:px-5 sm:pt-3">
         <div className="flex min-w-0 flex-1 items-center gap-2 pl-1 text-sm font-semibold">
@@ -430,10 +436,10 @@ export function MeetingRoom() {
                   if (video) void video.requestPictureInPicture().catch(() => meet.notice(locale === 'bn' ? 'ভিডিওকে ছোট করা যায়নি' : 'Picture-in-picture is unavailable'));
                   else meet.notice(locale === 'bn' ? 'এখন কোনো ভিডিও চলছে না' : 'No video is playing yet');
                 } },
-              { label: t.endAll, icon: <PhoneOff />, danger: true, hidden: !host, onSelect: () => setConfirmEnd(true) },
+              { label: t.endAll, icon: <PhoneOff />, danger: true, hidden: !host, onSelect: () => setLeaveStep('confirm') },
             ]}
           />
-          <button onClick={() => void meet.leave()} aria-label={t.leave} title={t.leave} className="inline-flex h-11 w-14 shrink-0 items-center justify-center rounded-full bg-red-500 transition hover:bg-red-600 sm:h-12 sm:w-16">
+          <button onClick={() => { if (host) setLeaveStep('choose'); else void meet.leave(); }} aria-label={t.leave} title={t.leave} className="inline-flex h-11 w-14 shrink-0 items-center justify-center rounded-full bg-red-500 transition hover:bg-red-600 sm:h-12 sm:w-16">
             <PhoneOff className="size-5" />
           </button>
         </div>
@@ -496,13 +502,20 @@ export function MeetingRoom() {
         </div>
       </Dialog>
 
-      <Dialog open={confirmEnd} onClose={() => setConfirmEnd(false)} title={t.endAsk}>
-        <div className="space-y-5 px-5 pb-6">
-          <p className="font-semibold text-muted">{t.endBody}</p>
-          <div className="grid grid-cols-2 gap-3">
-            <Button variant="secondary" block onClick={() => setConfirmEnd(false)}>{t.cancel}</Button>
-            <Button block variant="danger" onClick={() => { setConfirmEnd(false); void meet.endForAll(); }}>{t.endYes}</Button>
-          </div>
+      <Dialog open={leaveStep !== null} onClose={() => setLeaveStep(null)} title={leaveStep === 'confirm' ? t.endAsk : t.leaveTitle}>
+        <div className="grid gap-2 px-5 pb-5">
+          {leaveStep === 'choose' && <p className="mb-2 text-sm text-muted">{t.leaveNote}</p>}
+          {leaveStep === 'choose' ? (
+            <Button variant="secondary" block leading={<LogOut className="size-4" />} onClick={() => { setLeaveStep(null); void meet.leave(); }}>{t.leaveOnly}</Button>
+          ) : (
+            <Button variant="secondary" block onClick={() => setLeaveStep('choose')}>{t.back}</Button>
+          )}
+          <Button variant="danger" block leading={<PhoneOff className="size-4" />} onClick={() => {
+            if (leaveStep === 'confirm') {
+              setLeaveStep(null);
+              void meet.endForAll();
+            } else setLeaveStep('confirm');
+          }}>{t.endYes}</Button>
         </div>
       </Dialog>
 
@@ -785,7 +798,7 @@ function Stage({ t, hands }: { t: T; hands: Set<string> }) {
   };
   const tile = (p: Participant, extra?: string, compact?: boolean) => (
     <VideoTile key={p.identity} participant={p} name={name(p)} avatarName={p.name || nameOf(chat, p.identity)} avatarUrl={avatar(p)} mirror={p.isLocal} hand={hands.has(p.identity)} pinned={pinned === p.identity} menu={menuFor(p)} menuLabel={t.more}
-      fit="contain" className={extra} compact={compact} onDoubleTap={(element) => void fullScreen(element)} />
+      fit="contain" className={extra} compact={compact} meetingSurface onDoubleTap={(element) => void fullScreen(element)} />
   );
 
   if (everyone.length === 1 && !presenter)

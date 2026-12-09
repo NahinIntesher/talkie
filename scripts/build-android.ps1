@@ -36,11 +36,14 @@ Write-Output "Building Talkie $name (build $build)"
 
 Push-Location $mobile
 try {
-    & (Join-Path $PSScriptRoot 'flutter.ps1') build apk --release --split-per-abi --target-platform android-arm64 `
-        --android-project-arg=force-version-code-ignoring-abi=true --build-name=$name --build-number=$build
+    & (Join-Path $PSScriptRoot 'flutter.ps1') build apk --release '--target-platform=android-arm,android-arm64,android-x64' `
+        --build-name=$name --build-number=$build
     if ($LASTEXITCODE -ne 0) { throw 'The Android build failed.' }
+} catch {
+    Set-Content -LiteralPath $pubspec -Value $text -NoNewline -Encoding utf8NoBOM
+    throw
 } finally { Pop-Location }
 
 $output = Join-Path $mobile 'build/app/outputs/flutter-apk'
-Copy-Item -LiteralPath (Join-Path $output 'app-arm64-v8a-release.apk') -Destination (Join-Path $output 'Talkie.apk') -Force
+Copy-Item -LiteralPath (Join-Path $output 'app-release.apk') -Destination (Join-Path $output 'Talkie.apk') -Force
 Write-Output "Ready: $(Join-Path $output 'Talkie.apk')"

@@ -1,19 +1,24 @@
 {
-  "version": 4053,
-  "versionName": "0.1.3",
-  "minimumSupportedBuild": 4053,
-  "sizeBytes": 53257283,
-  "sha256": "4496e5b6c8a36b5b55c4afdc3bfb3d4c1ad0da488d379533917ebb166923c96b",
+  "version": 4054,
+  "versionName": "0.1.4",
+  "minimumSupportedBuild": 4054,
+  "sizeBytes": 66481725,
+  "sha256": "0b1ddb97f94efb702bba9f5b45bf0a8f907712c72f824590049b132c200a5c0e",
+  "abis": [
+    "armeabi-v7a",
+    "arm64-v8a",
+    "x86_64"
+  ],
   "notes": {
-    "bn": [
-      "পাঠানোর সময় ও পাঠানো হয়ে গেলে মেসেজে রেগুলার ফন্ট",
-      "চ্যাট তালিকায় বড় ও রেগুলার নাম",
-      "চ্যাট ও সেটিংসের সাধারণ লেখায় হালকা ফন্ট"
-    ],
     "en": [
-      "Regular message text while sending and after delivery",
-      "Larger chat names with regular weight",
-      "Lighter typography for everyday chat and settings labels"
+      "Charcoal dark theme and bright gold Talkie wordmark",
+      "One splash screen with a silent update check",
+      "Meeting link controls and clearer chat receipts"
+    ],
+    "bn": [
+      "চারকোল ডার্ক থিম ও উজ্জ্বল গোল্ড Talkie শিরোনাম",
+      "একটি স্প্ল্যাশ স্ক্রিনের আড়ালে আপডেট যাচাই",
+      "মিটিং লিংকের নতুন নিয়ন্ত্রণ ও পরিষ্কার চ্যাট টিক"
     ]
   }
 }

@@ -18,7 +18,7 @@ export function Logo({ className }: { className?: string }) {
   return (
     <span className={clsx('inline-flex items-center gap-2.5', className)}>
       <LogoMark size={34} />
-      <span className="text-[1.3rem] font-bold tracking-tight [-webkit-text-stroke:0.45px_currentColor]">Talkie</span>
+      <span className="talkie-wordmark text-[1.3rem] font-bold tracking-tight">Talkie</span>
     </span>
   );
 }

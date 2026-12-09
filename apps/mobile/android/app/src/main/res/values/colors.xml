@@ -2,4 +2,5 @@
 <resources>
     <!-- Talkie brand gold: tints the notification icon in the status bar. -->
     <color name="talkie_brand">#F59E0B</color>
+    <color name="talkie_startup">#FFFFFF</color>
 </resources>

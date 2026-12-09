@@ -11,12 +11,12 @@ const copy = {
   en: {
     home: 'Talkie home', back: 'Home', update: 'Update Talkie', app: 'Talkie for Android', upToDate: 'You’re up to date',
     newer: 'Newer than the public build', installed: 'Installed', latest: 'Latest', download: 'Download APK',
-    again: 'Download again', signed: 'Signed APK',
+    again: 'Download again', signed: 'Signed APK', universal: 'Universal',
   },
   bn: {
     home: 'Talkie হোম', back: 'হোম', update: 'Talkie আপডেট করুন', app: 'Android-এর জন্য Talkie', upToDate: 'সর্বশেষ সংস্করণ আছে',
     newer: 'প্রকাশিত বিল্ডের চেয়ে নতুন', installed: 'ইনস্টল করা', latest: 'সর্বশেষ', download: 'APK ডাউনলোড করুন',
-    again: 'আবার ডাউনলোড করুন', signed: 'সাইন করা APK',
+    again: 'আবার ডাউনলোড করুন', signed: 'সাইন করা APK', universal: 'ইউনিভার্সাল',
   },
 };
 
@@ -46,6 +46,8 @@ export default async function UpdatePage({ searchParams }: { searchParams: Promi
   const label = (build: number, versionName: string | null | undefined) => digits(versionName ?? String(build));
   const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 1, useGrouping: false });
   const size = `${format.format(release.sizeBytes / 1024 / 1024)} MB`;
+  const abis = (release as { abis?: string[] }).abis;
+  const architecture = abis?.includes('armeabi-v7a') && abis.includes('arm64-v8a') && abis.includes('x86_64') ? t.universal : 'ARM64';
   const behind = installed != null && installed < latest;
   const current = installed != null && installed === latest;
   const newer = installed != null && installed > latest;
@@ -100,7 +102,7 @@ export default async function UpdatePage({ searchParams }: { searchParams: Promi
               </a>
             )}
             <p className="mt-3 flex items-center justify-center gap-1.5 text-xs font-medium text-muted">
-              <ShieldCheck className="size-3.5" aria-hidden />{t.signed}<span aria-hidden>·</span>{size}<span aria-hidden>·</span>ARM64
+              <ShieldCheck className="size-3.5" aria-hidden />{t.signed}<span aria-hidden>·</span>{size}<span aria-hidden>·</span>{architecture}
             </p>
 
           </div>

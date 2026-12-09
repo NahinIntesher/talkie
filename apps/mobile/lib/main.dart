@@ -38,7 +38,7 @@ Future<void> main() async {
       ChangeNotifierProvider(lazy: false, create: (_) => AppUpdates()..start()),
     ],
     child: floating
-        ? MandatoryUpdateGate(child: FloatingChatApp(prefs: prefs, route: initialRoute))
+        ? MandatoryUpdateGate(waitForInitialCheck: true, child: FloatingChatApp(prefs: prefs, route: initialRoute))
         : const TalkieApp(),
   ));
 }
@@ -50,11 +50,9 @@ class TalkieApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final prefs = context.watch<Prefs>();
-    if (context.select<AppUpdates, bool>((updates) => updates.initialCheckPending)) {
-      return const MandatoryUpdateGate(child: SizedBox.shrink());
-    }
+    final checkingUpdate = context.select<AppUpdates, bool>((updates) => updates.initialCheckPending);
     final session = context.watch<Session>();
-    final signedIn = session.status == SessionStatus.signedIn;
+    final signedIn = !checkingUpdate && session.status == SessionStatus.signedIn;
     final app = MaterialApp(
       navigatorKey: signedIn ? navigation : null,
       builder: (context, child) {
@@ -74,8 +72,8 @@ class TalkieApp extends StatelessWidget {
       theme: buildTheme(Brightness.light, bangla: prefs.bn, font: prefs.font),
       darkTheme: buildTheme(Brightness.dark, bangla: prefs.bn, font: prefs.font),
       locale: Locale(prefs.locale),
-      home: switch (session.status) {
-        SessionStatus.loading => const _Splash(),
+      home: checkingUpdate ? const StartupSplash() : switch (session.status) {
+        SessionStatus.loading => const StartupSplash(),
         SessionStatus.reconnecting => Scaffold(body: Center(child: FilledButton(
           onPressed: session.restore,
           child: Text(prefs.t('আবার সংযোগ করুন', 'Reconnect')),
@@ -118,10 +116,4 @@ class _EnglishTextScaler extends TextScaler {
 
   @override
   int get hashCode => systemScaler.hashCode;
-}
-
-class _Splash extends StatelessWidget {
-  const _Splash();
-  @override
-  Widget build(BuildContext context) => const Scaffold(body: Center(child: LogoMark(size: 72)));
 }

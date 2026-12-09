@@ -35,6 +35,9 @@ const copy = {
     shareInChat: 'Share in chat',
     copied: 'Link copied',
     ready: 'Here is your meeting link',
+    meetingCreated: 'Meeting created',
+    createMeeting: 'Create Meeting',
+    invite: 'Invite',
     name: 'Title',
     namePlaceholder: 'e.g. Weekly team sync',
     starts: 'Starts',
@@ -83,6 +86,9 @@ const copy = {
     shareInChat: 'চ্যাটে শেয়ার করুন',
     copied: 'লিংক কপি হয়েছে',
     ready: 'আপনার মিটিং লিংক',
+    meetingCreated: 'মিটিং তৈরি হয়েছে',
+    createMeeting: 'মিটিং তৈরি করুন',
+    invite: 'আমন্ত্রণ',
     name: 'শিরোনাম',
     namePlaceholder: 'যেমন: সাপ্তাহিক টিম মিটিং',
     starts: 'শুরু',
@@ -119,6 +125,7 @@ const copy = {
 };
 
 const linkOf = (code: string) => `${typeof window === 'undefined' ? '' : window.location.origin}/meet/${code}`;
+type MeetingDraft = { code: string; token: string; access: MeetingInfo['access']; inviteeIds: string[] };
 
 export default function MeetPage() {
   const { locale } = useI18n();
@@ -131,6 +138,8 @@ export default function MeetPage() {
   const [invitations, setInvitations] = useState<MeetingInfo[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
   const [created, setCreated] = useState<MeetingInfo | null>(null);
+  const [draft, setDraft] = useState<MeetingDraft | null>(null);
+  const [showDraftInvitees, setShowDraftInvitees] = useState(false);
   const [scheduling, setScheduling] = useState(false);
   const [busy, setBusy] = useState(false);
   const [inviting, setInviting] = useState<MeetingInfo | null>(null);
@@ -250,6 +259,8 @@ export default function MeetPage() {
       const { meeting } = await api<{ meeting: MeetingInfo }>('/meet/meetings', { method: 'POST', body });
       if (open) router.push(`/meet/${meeting.code}`);
       else {
+        setDraft(null);
+        setShowDraftInvitees(false);
         setCreated(meeting);
         void load();
       }
@@ -260,6 +271,25 @@ export default function MeetPage() {
     }
   };
 
+  const prepareLink = async () => {
+    setBusy(true);
+    try {
+      const { code, token } = await api<{ code: string; token: string }>('/meet/meetings/draft', { method: 'POST' });
+      setDraft({ code, token, access: 'trusted', inviteeIds: [] });
+    } catch (error) {
+      toast(error instanceof ApiError ? error.message : 'Could not prepare a meeting link', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const closeLink = useCallback(() => {
+    if (busy) return;
+    setDraft(null);
+    setCreated(null);
+    setShowDraftInvitees(false);
+  }, [busy]);
+
   const joinCode = (event: FormEvent) => {
     event.preventDefault();
     const match = /([a-z]{3}-?[a-z]{4}-?[a-z]{3})/i.exec(code.trim());
@@ -268,7 +298,16 @@ export default function MeetPage() {
     router.push(`/meet/${clean.slice(0, 3)}-${clean.slice(3, 7)}-${clean.slice(7)}`);
   };
 
-  const copyLink = (value: string) => void navigator.clipboard.writeText(linkOf(value)).then(() => toast(t.copied, 'success'));
+  const copyLink = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(linkOf(value));
+      toast(t.copied, 'success');
+    } catch {
+      toast(locale === 'bn' ? 'লিংক কপি করা যায়নি' : 'Could not copy the link', 'error');
+    }
+  };
+  const linkCode = draft?.code ?? created?.code;
+  const contacts = Object.values(chat.conversations).filter((item) => item.active && item.peerId && item.peerId !== chat.me?.userId);
 
   const all = [...(meetings ?? [])].sort((a, b) => {
     const live = Number(b.status === 'live') - Number(a.status === 'live');
@@ -301,7 +340,7 @@ export default function MeetPage() {
               )}
               items={[
                 { label: t.instant, icon: <Plus />, onSelect: () => void create({ title: '', access: 'open', instant: true }, true) },
-                { label: t.later, icon: <Link2 />, onSelect: () => void create({ title: '' }, false) },
+                { label: t.later, icon: <Link2 />, onSelect: () => void prepareLink() },
                 { label: t.schedule, icon: <CalendarClock />, onSelect: () => setScheduling(true) },
               ]}
             />
@@ -480,7 +519,7 @@ export default function MeetPage() {
 
       <Dialog open={!!inviting} onClose={() => setInviting(null)} title={locale === 'bn' ? 'মিটিংয়ে আমন্ত্রণ' : 'Invite to meeting'}>
         <div className="max-h-[55vh] space-y-1 overflow-y-auto px-5 pb-5">
-          {Object.values(chat.conversations).filter((item) => item.active && item.peerId).map((item) => (
+          {contacts.map((item) => (
             <button key={item.id} type="button" onClick={() => inviting && item.peerId && void invite(inviting, item.peerId)} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left font-semibold transition-colors hover:bg-surface-2">
               <Avatar name={conversationTitle(chat, item)} src={item.peerId ? chat.profiles[item.peerId]?.avatarUrl : null} size={40} />
               <span className="min-w-0 flex-1 truncate">{conversationTitle(chat, item)}</span>
@@ -496,19 +535,54 @@ export default function MeetPage() {
           ))}
         </div>
       </Dialog>
-      <Dialog open={!!created} onClose={() => setCreated(null)} title={t.ready}>
-        {created && (
-          <div className="space-y-4 px-5 pb-6">
-            <div className="flex items-center gap-2 rounded-2xl bg-surface-2 p-2 pl-4">
-              <span className="min-w-0 flex-1 truncate font-mono text-sm">{linkOf(created.code)}</span>
-              <Button size="sm" variant="secondary" onClick={() => copyLink(created.code)} leading={<Copy className="size-4" aria-hidden />}>
-                {t.copy}
+      <Dialog open={!!linkCode} onClose={closeLink} title={created ? t.meetingCreated : t.ready}>
+        {linkCode && (
+          <div className="min-h-0 space-y-4 overflow-y-auto px-5 pb-6">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2">
+              <span className="select-all rounded-xl bg-surface-2 px-3 py-2.5 text-sm [overflow-wrap:anywhere]">{linkOf(linkCode)}</span>
+              <Button size="sm" variant="secondary" className="min-h-11 !px-3" aria-label={t.copy} title={t.copy} onClick={() => void copyLink(linkCode)}>
+                <Copy className="size-4" aria-hidden />
+              </Button>
+              <Button size="sm" variant="secondary" className="min-h-11" disabled={busy} aria-expanded={draft ? showDraftInvitees : undefined} onClick={() => {
+                if (created) {
+                  setCreated(null);
+                  setInviting(created);
+                } else setShowDraftInvitees((open) => !open);
+              }}>
+                {t.invite}
               </Button>
             </div>
-            <AccessPicker value={created.access} onChange={(access) => void changeAccess(created, access)} />
-            <Button block onClick={() => router.push(`/meet/${created.code}`)}>
-              {t.start}
-            </Button>
+            {draft && showDraftInvitees && (
+              <div className="max-h-44 space-y-1 overflow-y-auto rounded-xl bg-surface-2 p-2">
+                {!contacts.length && <p className="p-2 text-sm text-muted">{locale === 'bn' ? 'কোনো চ্যাট নেই' : 'No chats available'}</p>}
+                {contacts.map((item) => {
+                  const userId = item.peerId!;
+                  const selected = draft.inviteeIds.includes(userId);
+                  return (
+                    <label key={item.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-surface-3">
+                      <Avatar name={conversationTitle(chat, item)} src={chat.profiles[userId]?.avatarUrl} size={30} />
+                      <span className="min-w-0 flex-1 truncate">{conversationTitle(chat, item)}</span>
+                      <input type="checkbox" checked={selected} disabled={busy || (!selected && draft.inviteeIds.length >= 500)} className="size-4 accent-current" onChange={() => setDraft((previous) => previous && ({
+                        ...previous,
+                        inviteeIds: selected ? previous.inviteeIds.filter((id) => id !== userId) : [...previous.inviteeIds, userId],
+                      }))} />
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            {draft && (
+              <>
+                <AccessPicker compact disabled={busy} value={draft.access} onChange={(access) => setDraft((previous) => previous && { ...previous, access })} />
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button variant="secondary" disabled={busy} onClick={closeLink}>{t.cancel}</Button>
+                  <Button loading={busy} onClick={() => void create({ draftToken: draft.token, access: draft.access, inviteeIds: draft.inviteeIds }, false)}>
+                    {t.createMeeting}
+                  </Button>
+                </div>
+              </>
+            )}
+            {created && <Button block onClick={() => router.push(`/meet/${created.code}`)}>{t.start}</Button>}
           </div>
         )}
       </Dialog>

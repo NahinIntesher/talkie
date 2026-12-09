@@ -63,7 +63,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       if (m.starred) Icon(LucideIcons.star, size: 11, color: meta),
       if (m.editedAt != null && !m.deleted) Text('${t('সম্পাদিত', 'edited')} · ', style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w400)),
       Text(clock(m.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: overlayTime ? FontWeight.w500 : FontWeight.w400, shadows: overlayTime ? const [Shadow(color: Color(0x99000000), blurRadius: 4)] : null)),
-      if (mine) Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: overlayTime, color: meta, readColor: overlayTime ? const Color(0xffc7f0ff) : colors.receipt),
+      if (mine) Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: overlayTime, color: meta, background: colors.bubble),
     ]);
 
     Widget content;
@@ -360,7 +360,7 @@ class _ReplyQuote extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
       decoration: BoxDecoration(
-        color: mine ? colors.ink.withValues(alpha: 0.06) : p.brandSoft,
+        color: mine ? colors.inset : p.brandSoft,
         borderRadius: BorderRadius.circular(12),
         border: Border(left: BorderSide(color: mine ? colors.ink : p.brand, width: 3)),
       ),

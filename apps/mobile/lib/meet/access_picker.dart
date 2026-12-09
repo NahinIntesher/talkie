@@ -9,10 +9,11 @@ import '../ui/widgets.dart';
 
 /// The three ways into a meeting, as cards. The host picks one when creating and can change it any time.
 class AccessPicker extends StatelessWidget {
-  const AccessPicker({super.key, required this.value, required this.onChanged, this.label = true});
+  const AccessPicker({super.key, required this.value, required this.onChanged, this.label = true, this.compact = false});
   final bool label;
+  final bool compact;
   final String value;
-  final ValueChanged<String> onChanged;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +37,7 @@ class AccessPicker extends StatelessWidget {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: value == key ? p.brand : p.border)),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: () => onChanged(key),
+              onTap: onChanged == null ? null : () => onChanged!(key),
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Row(children: [
@@ -49,8 +50,12 @@ class AccessPicker extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(label, style: TextStyle(fontWeight: FontWeight.w800, color: p.text)),
-                      Text(note, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.subtle)),
+                      Text(compact ? switch (key) {
+                        'trusted' => t('আমন্ত্রিতরা ও যোগদানের অনুরোধ', 'Invited people with join requests'),
+                        'restricted' => t('শুধু আমন্ত্রণে', 'Invitation only'),
+                        _ => label,
+                      } : label, style: TextStyle(fontWeight: FontWeight.w600, color: p.text)),
+                      if (!compact) Text(note, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.subtle)),
                     ]),
                   ),
                   if (value == key) Icon(LucideIcons.check, size: 20, color: p.brand),

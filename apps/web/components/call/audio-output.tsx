@@ -94,7 +94,7 @@ export function AudioOutputButton({ room, className, caption }: { room: LiveRoom
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, transition: { duration: 0 } }}
             transition={{ duration: 0.12 }}
-            className="absolute bottom-full left-1/2 z-50 mb-3 w-72 -translate-x-1/2 overflow-hidden rounded-2xl border border-white/10 bg-[#111b21] p-1.5 text-white shadow-2xl"
+            className="absolute bottom-full left-1/2 z-50 mb-3 w-72 -translate-x-1/2 overflow-hidden rounded-2xl border border-white/10 bg-[#101619] p-1.5 text-white shadow-2xl"
           >
             <p className="px-3 pt-2 pb-1.5 text-xs font-bold tracking-wide text-white/55 uppercase">{label}</p>
             {devices.map((d) => (

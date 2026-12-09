@@ -8,7 +8,7 @@ typedef ChatColors = ({
   Color bubble,
   Color ink,
   Color meta,
-  Color receipt,
+  Color inset,
   Color incoming,
   String? doodle,
 });
@@ -18,10 +18,10 @@ enum ChatThemePreset {
     'টকি গোল্ড',
     'Talkie Gold',
     0xfff6efe6,
-    0xffffcd57,
-    0xff10191e,
-    0xff735015,
-    0xff2a1700,
+    0xffffbc00,
+    0xff0c1114,
+    0xff956c13,
+    0xff1c1200,
     0xffffffff,
   ),
   sage(
@@ -161,24 +161,15 @@ enum ChatThemePreset {
     final dark = brightness == Brightness.dark;
     final bubble = Color(dark ? darkBubble : lightBubble);
     final ink = Color(dark ? darkInk : lightInk);
-    final lightInkOnBubble = ink.computeLuminance() > .5;
-    final candidate = lightInkOnBubble
-        ? const Color(0xffc7f0ff)
-        : const Color(0xff14567d);
-    final background = bubble.computeLuminance();
-    final foreground = candidate.computeLuminance();
-    final contrast = lightInkOnBubble
-        ? (foreground + .05) / (background + .05)
-        : (background + .05) / (foreground + .05);
     return (
       wallpaper: Color(dark ? darkPaper : lightPaper),
       bubble: bubble,
       ink: ink,
       meta: this == gold
-          ? (dark ? const Color(0xfff8e8bc) : const Color(0xff634020))
+          ? (dark ? Colors.white : const Color(0xff634020))
           : ink,
-      receipt: contrast >= 4.5 ? candidate : ink,
-      incoming: dark ? const Color(0xff242a30) : Colors.white,
+      inset: (this == gold && dark ? Colors.black : ink).withValues(alpha: .06),
+      incoming: dark ? const Color(0xff20272b) : Colors.white,
       doodle: this == gold
           ? (dark ? 'gold-dark' : 'gold-light')
           : (doodle ? name : null),

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:talkie/screens/chats.dart';
 import 'package:talkie/ui/chat_theme.dart';
 
 double contrast(Color foreground, Color background) {
@@ -15,10 +16,7 @@ void main() {
     for (final preset in ChatThemePreset.values) {
       for (final mode in Brightness.values) {
         final colors = preset.colors(mode);
-        final inset = Color.alphaBlend(
-          colors.ink.withValues(alpha: .06),
-          colors.bubble,
-        );
+        final inset = Color.alphaBlend(colors.inset, colors.bubble);
         final label = '${preset.name}/${mode.name}';
         expect(
           contrast(colors.ink, colors.bubble),
@@ -30,11 +28,8 @@ void main() {
           greaterThanOrEqualTo(4.5),
           reason: '$label metadata',
         );
-        expect(
-          contrast(colors.receipt, colors.bubble),
-          greaterThanOrEqualTo(4.5),
-          reason: '$label receipt',
-        );
+        final seenEdge = Ticks.needsOutline(colors.bubble) ? Ticks.outlineColor : Ticks.seenColor;
+        expect(contrast(seenEdge, colors.bubble), greaterThanOrEqualTo(3), reason: '$label receipt');
         expect(
           contrast(colors.ink, inset),
           greaterThanOrEqualTo(4.5),
@@ -44,14 +39,15 @@ void main() {
     }
   });
 
-  test('Talkie Gold retains its light palette and strengthens dark message contrast', () {
+  test('Talkie Gold uses the approved gold and readable ink in both modes', () {
     final light = ChatThemePreset.resolve(null).colors(Brightness.light);
     final dark = ChatThemePreset.resolve(null).colors(Brightness.dark);
 
-    expect(light.bubble, const Color(0xffffcd57));
-    expect(dark.bubble, const Color(0xff735015));
+    expect(light.bubble, const Color(0xffffbc00));
+    expect(dark.bubble, const Color(0xff956c13));
     expect(dark.ink, Colors.white);
-    expect(contrast(dark.ink, dark.bubble), greaterThanOrEqualTo(7));
+    expect(contrast(dark.ink, dark.bubble), greaterThanOrEqualTo(4.5));
+    expect(contrast(Ticks.seenColor, Ticks.outlineColor), greaterThanOrEqualTo(3));
     expect(light.doodle, 'gold-light');
     expect(dark.doodle, 'gold-dark');
   });

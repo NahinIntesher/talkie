@@ -33,8 +33,9 @@ Future<void> _openUpdate(BuildContext context, AppUpdates updates) async {
 
 /// Owns the root so a required update replaces every app route, including a floating chat.
 class MandatoryUpdateGate extends StatelessWidget {
-  const MandatoryUpdateGate({super.key, required this.child});
+  const MandatoryUpdateGate({super.key, required this.child, this.waitForInitialCheck = false});
   final Widget child;
+  final bool waitForInitialCheck;
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +49,7 @@ class MandatoryUpdateGate extends StatelessWidget {
     final build = updates.required && !onCall && !inMeeting
         ? updates.available
         : null;
-    if (build == null && !updates.initialCheckPending) return child;
+    if (build == null && !(waitForInitialCheck && updates.initialCheckPending)) return child;
 
     final prefs = context.watch<Prefs>();
     return MaterialApp(
@@ -56,11 +57,8 @@ class MandatoryUpdateGate extends StatelessWidget {
       title: 'Talkie',
       debugShowCheckedModeBanner: false,
       themeMode: prefs.theme,
-      theme: ThemeData(colorSchemeSeed: Palette.light.brand2),
-      darkTheme: ThemeData(
-        brightness: Brightness.dark,
-        colorSchemeSeed: Palette.dark.brand,
-      ),
+      theme: buildTheme(Brightness.light, bangla: prefs.bn, font: prefs.font),
+      darkTheme: buildTheme(Brightness.dark, bangla: prefs.bn, font: prefs.font),
       locale: Locale(prefs.locale),
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
         value: systemBars(Theme.of(context).brightness),
@@ -69,32 +67,18 @@ class MandatoryUpdateGate extends StatelessWidget {
       home: PopScope(
         canPop: false,
         child: build == null
-            ? Scaffold(
-                body: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const LogoMark(size: 72),
-                      const SizedBox(height: 24),
-                      Text(
-                        prefs.t(
-                          'আপডেট যাচাই করা হচ্ছে…',
-                          'Checking for updates…',
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      const SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ],
-                  ),
-                ),
-              )
+            ? const StartupSplash()
             : _RequiredUpdateScreen(updates: updates, latestBuild: build),
       ),
     );
   }
+}
+
+class StartupSplash extends StatelessWidget {
+  const StartupSplash({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(body: Center(child: LogoMark(size: 72)));
 }
 
 class _RequiredUpdateScreen extends StatelessWidget {
