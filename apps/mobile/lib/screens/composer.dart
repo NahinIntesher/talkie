@@ -85,14 +85,15 @@ class _ComposerState extends State<Composer> {
 
   /// Group members matching an @word being typed right before the cursor.
   List<String> _mentionCandidates() {
-    final members = chat.members[widget.conversationId];
-    if (members == null || members.length < 3) return const [];
+    if (chat.conversations[widget.conversationId]?.isGroup != true) return const [];
+    final members = chat.members[widget.conversationId] ?? const <Member>[];
     final sel = text.selection;
     if (!sel.isValid || !sel.isCollapsed) return const [];
     final match = _mentionAt.firstMatch(text.text.substring(0, sel.start));
     if (match == null) return const [];
     final query = match[1]!.toLowerCase();
     return [
+      if ('all'.startsWith(query)) 'all',
       for (final m in members)
         if (m.userId != chat.me && (chat.profiles[m.userId]?.name ?? '').toLowerCase().contains(query)) m.userId,
     ].take(6).toList();
@@ -102,7 +103,7 @@ class _ComposerState extends State<Composer> {
     final sel = text.selection;
     final before = text.text.substring(0, sel.start);
     final at = before.lastIndexOf('@');
-    final name = chat.profiles[userId]?.name ?? '';
+    final name = userId == 'all' ? 'all' : chat.profiles[userId]?.name ?? '';
     final head = '${before.substring(0, at)}@$name ';
     text.value = TextEditingValue(text: head + text.text.substring(sel.start), selection: TextSelection.collapsed(offset: head.length));
     _onChanged(text.text);
@@ -483,8 +484,10 @@ class _ComposerState extends State<Composer> {
                 for (final id in mentions)
                   ListTile(
                     dense: true,
-                    leading: Avatar(name: chat.nameOf(id), url: chat.profiles[id]?.avatarUrl, size: 34),
-                    title: Text(chat.nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text)),
+                    leading: id == 'all'
+                        ? SizedBox.square(dimension: 34, child: Icon(LucideIcons.users, color: p.brand, size: 20))
+                        : Avatar(name: chat.nameOf(id), url: chat.profiles[id]?.avatarUrl, size: 34),
+                    title: Text(id == 'all' ? '@all' : chat.nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text)),
                     subtitle: (chat.profiles[id]?.username ?? '').isEmpty ? null : Text('@${chat.profiles[id]!.username}', style: TextStyle(color: p.muted, fontSize: 12)),
                     onTap: () => _mention(id),
                   ),

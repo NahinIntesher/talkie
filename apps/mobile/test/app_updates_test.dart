@@ -187,6 +187,7 @@ void main() {
       child: const TalkieApp(),
     ));
     final splash = find.byType(StartupSplash);
+    expect(tester.getSize(find.descendant(of: splash, matching: find.byType(Image))), const Size.square(48));
     final first = tester.element(splash);
     response.complete(http.Response('{"version":4040}', 200));
     await check;

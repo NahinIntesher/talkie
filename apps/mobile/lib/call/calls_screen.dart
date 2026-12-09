@@ -68,7 +68,7 @@ class _CallsScreenState extends State<CallsScreen> with WidgetsBindingObserver {
               ListTile(
                 contentPadding: const EdgeInsets.only(left: 20, right: 12),
                 leading: Avatar(name: chat.titleOf(c), url: chat.avatarOf(c), size: 46, group: c.isGroup && chat.avatarOf(c) == null),
-                title: Text(chat.titleOf(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                title: Text(chat.titleOf(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w400)),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   for (final video in [false, true])
                     IconButton(
@@ -198,7 +198,7 @@ class _CallsScreenState extends State<CallsScreen> with WidgetsBindingObserver {
                 controller: search,
                 autofocus: true,
                 onChanged: (_) => setState(() {}),
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w400),
                 decoration: InputDecoration(hintText: t('খুঁজুন', 'Search'), filled: false, border: InputBorder.none, focusedBorder: InputBorder.none, enabledBorder: InputBorder.none),
               ),
             )
@@ -282,7 +282,7 @@ class _CallsScreenState extends State<CallsScreen> with WidgetsBindingObserver {
                         onLongPress: call['state'] == 'ringing' || call['state'] == 'active' ? null : () => _confirmHide(ids: ids),
                         contentPadding: const EdgeInsets.only(left: 16, right: 12),
                         leading: Avatar(name: name, url: conversation != null ? chat.avatarOf(conversation) : null, size: 48, group: conversation?.isGroup ?? false),
-                        title: Text(count > 1 ? '$name (${digits('$count', prefs)})' : name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: missed ? p.danger : p.text)),
+                        title: Text(count > 1 ? '$name (${digits('$count', prefs)})' : name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w400, color: missed ? p.danger : p.text)),
                         subtitle: Row(children: [
                           Icon(outgoing ? LucideIcons.arrowUpRight : LucideIcons.arrowDownLeft, size: 15, color: missed ? p.danger : p.success),
                           const SizedBox(width: 4),
@@ -291,7 +291,7 @@ class _CallsScreenState extends State<CallsScreen> with WidgetsBindingObserver {
                               '${missed ? t('মিসড', 'Missed') : outgoing ? t('আউটগোয়িং', 'Outgoing') : t('ইনকামিং', 'Incoming')} · ${listTime(time, prefs)}, ${clock(time, prefs)}${length != null ? ' · ${digits(duration(length), prefs)}' : ''}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: p.subtle, fontWeight: FontWeight.w600),
+                              style: TextStyle(color: p.subtle, fontWeight: FontWeight.w400),
                             ),
                           ),
                         ]),

@@ -69,9 +69,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   if (status !== 'signed_in' || !user) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-bg" role="status" aria-label={t.app.loading}>
-        {status === 'reconnecting' ? <button type="button" onClick={reconnect} className="rounded-xl bg-surface px-4 py-3 text-sm font-bold text-brand">{locale === 'bn' ? 'আবার সংযোগ করুন' : 'Reconnect'}</button> : <motion.div animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.4 }}>
-          <LogoMark size={64} />
-        </motion.div>}
+        {status === 'reconnecting'
+          ? <button type="button" onClick={reconnect} className="rounded-xl bg-surface px-4 py-3 text-sm font-bold text-brand">{locale === 'bn' ? 'আবার সংযোগ করুন' : 'Reconnect'}</button>
+          : <LogoMark size={48} />}
       </div>
     );
   }

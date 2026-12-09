@@ -604,9 +604,10 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
                 data-reaction-anchor={canReact || undefined}
                 className={clsx('relative flow-root', selectable && 'pointer-coarse:select-none [-webkit-touch-callout:none]', checked && 'bg-brand/15')}
                 onPointerDown={(event) => {
+                  if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
                   cancelPress();
                   suppressClick.current = false;
-                  if (!selectable || selecting || event.pointerType === 'mouse' || !event.isPrimary) return;
+                  if (!selectable || selecting || event.pointerType === 'mouse' || !event.isPrimary || event.target.closest('[aria-haspopup="dialog"]')) return;
                   const { clientX: x, clientY: y } = event;
                   press.current = { x, y, timer: setTimeout(() => {
                     suppressClick.current = true;

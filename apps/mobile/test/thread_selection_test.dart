@@ -22,6 +22,8 @@ class _TestChat extends Chat {
 
   final deleted = <String>[];
   final reactions = <String>[];
+  final loadedProfileIds = <String>[];
+  final profileResults = <String, Profile>{};
   final pinChanges = <({List<String> ids, bool pinned, int? seconds})>[];
 
   void replaceMessages(String conversationId, List<ChatMessage> messages) {
@@ -31,6 +33,16 @@ class _TestChat extends Chat {
 
   @override
   Future<void> open(String? conversationId, {bool floating = false}) async {}
+
+  @override
+  Future<void> loadProfiles(Iterable<String> ids, {bool refresh = false}) async {
+    loadedProfileIds.addAll(ids);
+    for (final id in ids) {
+      final profile = profileResults[id];
+      if (profile != null) profiles[id] = profile;
+    }
+    notifyListeners();
+  }
 
   @override
   Future<void> react(String conversationId, String messageId, String? emoji) async {
@@ -65,6 +77,56 @@ class _TestStatuses extends Statuses {
 void main() {
   setUpAll(() => initializeDateFormatting('en'));
 
+  for (final group in [false, true]) {
+    testWidgets('reaction badge opens a filterable list of people (group: $group)', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final chat = _TestChat();
+      chat.conversations['10'] = Conversation({'id': '10', 'kind': group ? 'group' : 'direct', 'peerId': '2'});
+      chat.profileResults['2'] = Profile({'id': '2', 'displayName': 'Nadia'});
+      chat.profileResults['3'] = Profile({'id': '3', 'displayName': 'Rafi'});
+      final message = ChatMessage(id: '11', conversationId: '10', senderId: '1', senderDeviceId: '4',
+        kind: 'text', createdAt: '2026-12-09T10:00:00Z', body: {'text': 'OK'},
+        reactions: [Reaction('👍', ['2', '1']), if (group) Reaction('❤️', ['3'])],
+      );
+      chat.threads['10'] = Thread()..loaded = true..items = [message];
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<Chat>.value(value: chat),
+          ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+        ],
+        child: MaterialApp(theme: buildTheme(group ? Brightness.dark : Brightness.light, bangla: false),
+          home: const ThreadScreen(conversationId: '10')),
+      ));
+      await tester.pumpAndSettle();
+      final badge = tester.getRect(find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.label == 'See reactions',
+      ));
+      await tester.tapAt(badge.bottomCenter - const Offset(0, 3));
+      await tester.pumpAndSettle();
+      Finder inSheet(String label) => find.descendant(of: find.byType(BottomSheet), matching: find.text(label));
+      expect(find.text(group ? '3 reactions' : '2 reactions'), findsOneWidget);
+      expect(inSheet('Nadia'), findsOneWidget);
+      expect(chat.loadedProfileIds, contains('2'));
+      if (group) {
+        expect(inSheet('Rafi'), findsOneWidget);
+        await tester.tap(inSheet('❤️ 1'));
+        await tester.pumpAndSettle();
+        expect(inSheet('Nadia'), findsNothing);
+        expect(inSheet('Rafi'), findsOneWidget);
+        message.reactions = [Reaction('👍', ['2', '1'])];
+        chat.replaceMessages('10', [message]);
+        await tester.pumpAndSettle();
+        expect(inSheet('Nadia'), findsOneWidget);
+      }
+      await tester.tap(find.text('Tap to remove'));
+      expect(chat.reactions, ['11:null']);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('a deleted message notice can be selected and removed for me', (tester) async {
     final chat = _TestChat();
     chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2'});
@@ -90,11 +152,12 @@ void main() {
   });
 
   testWidgets('Bangla message text has regular weight and keeps combining marks in the same span', (tester) async {
-    const text = 'বাংলা যুক্তাক্ষর @নামি এবং @নাম';
+    const text = 'বাংলা যুক্তাক্ষর @নামি, a@নাম, @নাম, @আমার নাম ও @ALL';
     final prefs = Prefs()..locale = 'en';
     final chat = _TestChat();
     chat.conversations['10'] = Conversation({'id': '10', 'kind': 'group', 'active': true});
     chat.members['10'] = [Member('1', 'member'), Member('2', 'member'), Member('3', 'member')];
+    chat.profiles['1'] = Profile({'id': '1', 'displayName': 'আমার নাম'});
     chat.profiles['2'] = Profile({'id': '2', 'displayName': 'নাম'});
     chat.threads['10'] = Thread()..loaded = true..items = [
       ChatMessage(id: '11', conversationId: '10', senderId: '1', senderDeviceId: '3',
@@ -112,8 +175,14 @@ void main() {
     expect(widget.style?.letterSpacing, 0);
     expect(widget.style?.color, Colors.white);
     final parts = span.children!.cast<TextSpan>();
-    expect(parts.map((part) => part.text), ['বাংলা যুক্তাক্ষর @নামি এবং ', '@নাম']);
-    expect(parts.last.style?.fontWeight, FontWeight.w500);
+    expect(parts.map((part) => part.text), ['বাংলা যুক্তাক্ষর @নামি, a@নাম, ', '@নাম', ', ', '@আমার নাম', ' ও ', '@ALL']);
+    for (final part in [parts[1], parts[3], parts[5]]) {
+      expect(part.style?.fontWeight, FontWeight.w700);
+      expect(part.style?.color, isNot(widget.style?.color));
+    }
+    expect(parts[1].style?.background, isNull);
+    expect(parts[3].style?.background?.color.toARGB32(), 0xff493612);
+    expect(parts[5].style?.background?.color.toARGB32(), 0xff493612);
     expect(tester.takeException(), isNull);
   });
 

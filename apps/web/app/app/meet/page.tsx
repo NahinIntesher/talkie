@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
@@ -136,6 +136,8 @@ export default function MeetPage() {
   const [code, setCode] = useState('');
   const [meetings, setMeetings] = useState<MeetingInfo[] | null>(null);
   const [invitations, setInvitations] = useState<MeetingInfo[]>([]);
+  const [recentMeeting, setRecentMeeting] = useState<MeetingInfo | null>(null);
+  const loadRequest = useRef(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [created, setCreated] = useState<MeetingInfo | null>(null);
   const [draft, setDraft] = useState<MeetingDraft | null>(null);
@@ -150,28 +152,39 @@ export default function MeetPage() {
   const [declining, setDeclining] = useState<MeetingInfo | null>(null);
   const [accessFor, setAccessFor] = useState<MeetingInfo | null>(null);
 
-  const load = useCallback(() =>
-    api<{ meetings: MeetingInfo[]; invitations?: MeetingInfo[] }>('/meet/meetings')
-      .then(({ meetings: list, invitations: pending = [] }) => {
-        setMeetings(list);
-        setInvitations(pending);
-        setLoadFailed(false);
-        void loadProfiles([...list, ...pending].map((m) => m.hostId));
-      })
-      .catch(() => setLoadFailed(true)), []);
+  const load = useCallback(async () => {
+    const request = ++loadRequest.current;
+    try {
+      const { meetings: list, invitations: pending = [], recentMeeting: recent = null } =
+        await api<{ meetings: MeetingInfo[]; invitations?: MeetingInfo[]; recentMeeting?: MeetingInfo | null }>('/meet/meetings');
+      if (request !== loadRequest.current) return;
+      setMeetings(list);
+      setInvitations(pending);
+      setRecentMeeting(recent);
+      setLoadFailed(false);
+      void loadProfiles([...list, ...pending, ...(recent ? [recent] : [])].map((m) => m.hostId));
+    } catch {
+      if (request === loadRequest.current) setLoadFailed(true);
+    }
+  }, []);
   useEffect(() => {
     void load();
     const socket = realtime();
-    const refresh = (event: { change?: string }) => {
-      if (event.change === 'invited' || event.change === 'cancelled' || event.change === 'updated' || event.change === 'declined') void load();
+    const refresh = (event: { change?: string; userId?: string }) => {
+      if (event.change === 'invited' || event.change === 'cancelled' || event.change === 'updated' || event.change === 'declined'
+        || (event.change === 'joined' && event.userId === chat.me?.userId)) void load();
     };
+    const admitted = (event: { state?: string }) => { if (event.state === 'admitted') void load(); };
     socket?.on('meeting:update', refresh);
+    socket?.on('meeting:admission', admitted);
     window.addEventListener('focus', load);
     return () => {
       socket?.off('meeting:update', refresh);
+      socket?.off('meeting:admission', admitted);
       window.removeEventListener('focus', load);
+      loadRequest.current++;
     };
-  }, [load]);
+  }, [load, chat.me?.userId]);
 
   const acceptInvitation = async (meeting: MeetingInfo) => {
     try {
@@ -209,6 +222,8 @@ export default function MeetPage() {
     try {
       await api(`/meet/meetings/${meeting.code}/hide`, { method: 'POST', body: {} });
       setMeetings((list) => list?.filter((m) => m.id !== meeting.id) ?? null);
+      setRecentMeeting((recent) => recent?.id === meeting.id ? null : recent);
+      void load();
     } catch (error) {
       toast(error instanceof ApiError ? error.message : 'Something went wrong', 'error');
     }
@@ -221,6 +236,7 @@ export default function MeetPage() {
       if (access === 'open' && meeting.status === 'live') await api(`/meet/meetings/${meeting.code}/admit-all`, { method: 'POST', body: {} }).catch(() => {});
       const next = { ...meeting, access };
       setMeetings((list) => list?.map((m) => (m.id === next.id ? next : m)) ?? null);
+      setRecentMeeting((recent) => recent?.id === next.id ? next : recent);
       setCreated((value) => (value?.id === next.id ? next : value));
       setAccessFor((value) => (value?.id === next.id ? next : value));
     } catch (error) {
@@ -233,7 +249,9 @@ export default function MeetPage() {
       await api(`/meet/meetings/${meeting.code}`, { method: 'DELETE' });
       setRemoving(null);
       setMeetings((list) => list?.filter((m) => m.id !== meeting.id) ?? null);
+      setRecentMeeting((recent) => recent?.id === meeting.id ? null : recent);
       toast(locale === 'bn' ? 'মিটিং মুছে ফেলা হয়েছে' : 'Meeting deleted', 'success');
+      void load();
     } catch (error) {
       toast(error instanceof ApiError ? error.message : 'Could not delete the meeting', 'error');
     }
@@ -247,6 +265,7 @@ export default function MeetPage() {
       const next = { ...meeting, inviteeIds: invited ? meeting.inviteeIds.filter((id) => id !== userId) : [...meeting.inviteeIds, userId] };
       setInviting(next);
       setMeetings((list) => list?.map((m) => (m.id === next.id ? next : m)) ?? null);
+      setRecentMeeting((recent) => recent?.id === next.id ? next : recent);
       toast(invited ? (locale === 'bn' ? 'আমন্ত্রণ ফেরত নেওয়া হয়েছে' : 'Invitation withdrawn') : locale === 'bn' ? 'আমন্ত্রণ পাঠানো হয়েছে' : 'Invitation sent', 'success');
     } catch (error) {
       toast(error instanceof ApiError ? error.message : 'Could not update the invitation', 'error');
@@ -320,7 +339,9 @@ export default function MeetPage() {
   const linkCode = draft?.code ?? created?.code;
   const contacts = Object.values(chat.conversations).filter((item) => item.active && item.peerId && item.peerId !== chat.me?.userId);
 
-  const all = [...(meetings ?? [])].sort((a, b) => {
+  const latest = meetings?.find((meeting) => meeting.id === recentMeeting?.id) ?? recentMeeting;
+  const pending = invitations.filter((meeting) => meeting.id !== latest?.id);
+  const all = (meetings ?? []).filter((meeting) => meeting.id !== latest?.id).sort((a, b) => {
     const live = Number(b.status === 'live') - Number(a.status === 'live');
     if (live) return live;
     if (!a.scheduledStartAt || !b.scheduledStartAt) return a.scheduledStartAt ? -1 : b.scheduledStartAt ? 1 : 0;
@@ -331,6 +352,111 @@ export default function MeetPage() {
     if (meeting.status === 'live') return locale === 'bn' ? 'এখন' : 'Now';
     if (!meeting.scheduledStartAt) return locale === 'bn' ? 'লিংক' : 'Link';
     return new Date(meeting.scheduledStartAt).toDateString() === today ? timeOf(meeting.scheduledStartAt, locale) : dayLabel(meeting.scheduledStartAt, locale);
+  };
+
+  const renderMeeting = (meeting: MeetingInfo, index: number, recentlyJoined = false) => {
+    const live = meeting.status === 'live';
+    const mine = meeting.myRole === 'host' || meeting.myRole === 'cohost';
+    const host = meeting.hostId === chat.me?.userId;
+    const more = (
+      <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+        <Menu
+          label={t.more}
+          trigger={(props) => (
+            <button type="button" aria-label={t.more} title={t.more} {...props} className="inline-flex size-9 items-center justify-center rounded-full bg-surface-2 text-muted transition-colors hover:text-text">
+              <MoreVertical className="size-4" aria-hidden />
+            </button>
+          )}
+          items={host
+            ? [
+                { label: t.shareInChat, icon: <MessageSquarePlus />, onSelect: () => setSharing(meeting) },
+                { label: t.edit, icon: <Pencil />, onSelect: () => setEditing(meeting) },
+                { label: t.whoJoins, icon: <UserCheck />, onSelect: () => setAccessFor(meeting) },
+                { label: t.remove, icon: <Trash2 />, danger: true, onSelect: () => setRemoving(meeting) },
+              ]
+            : [
+                { label: t.shareInChat, icon: <MessageSquarePlus />, onSelect: () => setSharing(meeting) },
+                ...(chat.me && meeting.inviteeIds.includes(chat.me.userId)
+                  ? [{ label: t.hide, icon: <EyeOff />, danger: true, onSelect: () => setHiding(meeting) }]
+                  : []),
+              ]}
+        />
+      </span>
+    );
+    return (
+      <motion.li
+        key={meeting.id}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: Math.min(index, 8) * 0.035 }}
+        className="grid grid-cols-[2.75rem_1.25rem_minmax(0,1fr)] items-stretch"
+      >
+        <span className={clsx('truncate pt-5 text-xs font-extrabold tabular-nums', live ? 'text-success' : 'text-subtle')}>{timeLabel(meeting)}</span>
+        <span className="relative flex justify-center" aria-hidden>
+          <span className="absolute inset-y-0 w-0.5 bg-border" />
+          <span className={clsx('relative mt-[1.4rem] size-3 rounded-full border-2 border-bg', live ? 'bg-success ring-4 ring-success/25' : 'bg-surface-3')} />
+        </span>
+        <div className="min-w-0 py-1.5 pl-2">
+          <div
+            role="link"
+            tabIndex={0}
+            onClick={() => router.push(`/meet/${meeting.code}`)}
+            onKeyDown={(event) => event.currentTarget === event.target && event.key === 'Enter' && router.push(`/meet/${meeting.code}`)}
+            className={clsx(
+              'flex cursor-pointer flex-col gap-3 rounded-3xl border p-4 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)]',
+              live ? 'border-success/40 bg-success/[0.06] hover:bg-success/10' : 'border-border bg-surface hover:bg-surface-2',
+            )}
+          >
+            <div className="flex items-start gap-3.5">
+            <span
+              className={clsx(
+                'inline-flex size-11 shrink-0 items-center justify-center rounded-2xl',
+                live ? 'bg-success text-[#04150c]' : meeting.scheduledStartAt ? 'bg-brand-soft text-brand' : 'bg-surface-2 text-muted',
+              )}
+              aria-hidden
+            >
+              {live ? <Video className="size-5" /> : meeting.scheduledStartAt ? <CalendarClock className="size-5" /> : <Link2 className="size-5" />}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-start gap-2">
+                <p className="line-clamp-2 min-w-0 flex-1 font-bold leading-snug break-words">{meeting.title || meeting.code}</p>
+                {more}
+              </div>
+              <p className={clsx('mt-0.5 text-sm font-semibold break-words', live ? 'text-success' : 'text-subtle')}>
+                {live
+                  ? `${t.live} · ${meeting.participantCount}`
+                  : meeting.scheduledStartAt
+                    ? `${dayLabel(meeting.scheduledStartAt, locale)}, ${timeOf(meeting.scheduledStartAt, locale)}`
+                    : locale === 'bn' ? 'যেকোনো সময় যোগ দিন' : 'Join any time'}
+                {meeting.hostId !== chat.me?.userId && ` · ${nameOf(chat, meeting.hostId, '')}`}
+              </p>
+              {meeting.title && <p className="mt-0.5 truncate font-mono text-xs text-subtle">{meeting.code}</p>}
+            </div>
+            </div>
+            {/* The actions side by side, equal width, under the whole card. */}
+            <div className="grid auto-cols-fr grid-flow-col gap-2">
+                {(live || recentlyJoined) && (
+                  <button type="button" onClick={(event) => (event.stopPropagation(), router.push(`/meet/${meeting.code}`))} className={clsx('inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-2xl px-2 text-sm font-bold transition-opacity hover:opacity-90',
+                    live ? 'bg-success text-[#04150c]' : 'bg-brand-soft text-brand')}>
+                    <Video className="size-4 shrink-0" aria-hidden />
+                    <span className="truncate">{t.join}</span>
+                  </button>
+                )}
+                <button type="button" onClick={(event) => (event.stopPropagation(), copyLink(meeting.code))} className="inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-2xl bg-surface-2 px-2 text-sm font-bold text-text transition-colors hover:bg-surface-3">
+                  <Link2 className="size-4 shrink-0" aria-hidden />
+                  <span className="truncate">{t.copy}</span>
+                </button>
+                {mine && (
+                  <button type="button" onClick={(event) => (event.stopPropagation(), setInviting(meeting))} className="inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-2xl bg-surface-2 px-2 text-sm font-bold text-text transition-colors hover:bg-surface-3">
+                    <UserPlus className="size-4 shrink-0" aria-hidden />
+                    <span className="truncate">{locale === 'bn' ? 'আমন্ত্রণ' : 'Invite'}</span>
+                  </button>
+                )}
+              </div>
+          </div>
+        </div>
+      </motion.li>
+    );
   };
 
   return (
@@ -383,13 +509,19 @@ export default function MeetPage() {
           )}
         </div>
 
-        {/* Right: invitations, then the meetings on a timeline. */}
+        {/* Right: the last joined meeting, invitations, then the rest of the timeline. */}
         <div className="min-w-0">
-          {invitations.length > 0 && (
+          {latest && (
+            <section className="mb-8">
+              <SectionTitle>{locale === 'bn' ? 'সর্বশেষ যোগ দিয়েছেন' : 'Last joined'}</SectionTitle>
+              <ol className="grid">{renderMeeting(latest, 0, true)}</ol>
+            </section>
+          )}
+          {pending.length > 0 && (
             <section className="mb-10">
-              <SectionTitle count={invitations.length}>{locale === 'bn' ? 'আমন্ত্রণ' : 'Invitations'}</SectionTitle>
+              <SectionTitle count={pending.length}>{locale === 'bn' ? 'আমন্ত্রণ' : 'Invitations'}</SectionTitle>
               <div className="grid gap-3">
-                {invitations.map((meeting) => (
+                {pending.map((meeting) => (
                   <motion.div key={meeting.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className={clsx('flex items-center gap-3.5 rounded-2xl border bg-surface p-3.5', meeting.status === 'live' ? 'border-success/40' : 'border-border')}>
                     <Avatar name={nameOf(chat, meeting.hostId, '')} src={chat.profiles[meeting.hostId]?.avatarUrl} size={44} />
                     <div className="min-w-0 flex-1">
@@ -417,112 +549,12 @@ export default function MeetPage() {
             <section>
               <SectionTitle count={all.length}>{locale === 'bn' ? 'মিটিং' : 'Meetings'}</SectionTitle>
               <ol className="grid">
-                {all.map((meeting, index) => {
-                  const live = meeting.status === 'live';
-                  const mine = meeting.myRole === 'host' || meeting.myRole === 'cohost';
-                  const host = meeting.hostId === chat.me?.userId;
-                  const more = (
-                    <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-                      <Menu
-                        label={t.more}
-                        trigger={(props) => (
-                          <button type="button" aria-label={t.more} title={t.more} {...props} className="inline-flex size-9 items-center justify-center rounded-full bg-surface-2 text-muted transition-colors hover:text-text">
-                            <MoreVertical className="size-4" aria-hidden />
-                          </button>
-                        )}
-                        items={host
-                          ? [
-                              { label: t.shareInChat, icon: <MessageSquarePlus />, onSelect: () => setSharing(meeting) },
-                              { label: t.edit, icon: <Pencil />, onSelect: () => setEditing(meeting) },
-                              { label: t.whoJoins, icon: <UserCheck />, onSelect: () => setAccessFor(meeting) },
-                              { label: t.remove, icon: <Trash2 />, danger: true, onSelect: () => setRemoving(meeting) },
-                            ]
-                          : [
-                              { label: t.shareInChat, icon: <MessageSquarePlus />, onSelect: () => setSharing(meeting) },
-                              { label: t.hide, icon: <EyeOff />, danger: true, onSelect: () => setHiding(meeting) },
-                            ]}
-                      />
-                    </span>
-                  );
-                  return (
-                    <motion.li
-                      key={meeting.id}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: Math.min(index, 8) * 0.035 }}
-                      className="grid grid-cols-[2.75rem_1.25rem_minmax(0,1fr)] items-stretch"
-                    >
-                      <span className={clsx('truncate pt-5 text-xs font-extrabold tabular-nums', live ? 'text-success' : 'text-subtle')}>{timeLabel(meeting)}</span>
-                      <span className="relative flex justify-center" aria-hidden>
-                        <span className="absolute inset-y-0 w-0.5 bg-border" />
-                        <span className={clsx('relative mt-[1.4rem] size-3 rounded-full border-2 border-bg', live ? 'bg-success ring-4 ring-success/25' : 'bg-surface-3')} />
-                      </span>
-                      <div className="min-w-0 py-1.5 pl-2">
-                        <div
-                          role="link"
-                          tabIndex={0}
-                          onClick={() => router.push(`/meet/${meeting.code}`)}
-                          onKeyDown={(event) => event.key === 'Enter' && router.push(`/meet/${meeting.code}`)}
-                          className={clsx(
-                            'flex cursor-pointer flex-col gap-3 rounded-3xl border p-4 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--brand)]',
-                            live ? 'border-success/40 bg-success/[0.06] hover:bg-success/10' : 'border-border bg-surface hover:bg-surface-2',
-                          )}
-                        >
-                          <div className="flex items-start gap-3.5">
-                          <span
-                            className={clsx(
-                              'inline-flex size-11 shrink-0 items-center justify-center rounded-2xl',
-                              live ? 'bg-success text-[#04150c]' : meeting.scheduledStartAt ? 'bg-brand-soft text-brand' : 'bg-surface-2 text-muted',
-                            )}
-                            aria-hidden
-                          >
-                            {live ? <Video className="size-5" /> : meeting.scheduledStartAt ? <CalendarClock className="size-5" /> : <Link2 className="size-5" />}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-start gap-2">
-                              <p className="line-clamp-2 min-w-0 flex-1 font-bold leading-snug break-words">{meeting.title || meeting.code}</p>
-                              {more}
-                            </div>
-                            <p className={clsx('mt-0.5 text-sm font-semibold break-words', live ? 'text-success' : 'text-subtle')}>
-                              {live
-                                ? `${t.live} · ${meeting.participantCount}`
-                                : meeting.scheduledStartAt
-                                  ? `${dayLabel(meeting.scheduledStartAt, locale)}, ${timeOf(meeting.scheduledStartAt, locale)}`
-                                  : locale === 'bn' ? 'যেকোনো সময় যোগ দিন' : 'Join any time'}
-                              {meeting.hostId !== chat.me?.userId && ` · ${nameOf(chat, meeting.hostId, '')}`}
-                            </p>
-                            {meeting.title && <p className="mt-0.5 truncate font-mono text-xs text-subtle">{meeting.code}</p>}
-                          </div>
-                          </div>
-                          {/* The actions side by side, equal width, under the whole card. */}
-                          <div className="grid auto-cols-fr grid-flow-col gap-2">
-                              {live && (
-                                <button type="button" onClick={(event) => (event.stopPropagation(), router.push(`/meet/${meeting.code}`))} className="inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-2xl bg-success px-2 text-sm font-bold text-[#04150c] transition-opacity hover:opacity-90">
-                                  <Video className="size-4 shrink-0" aria-hidden />
-                                  <span className="truncate">{t.join}</span>
-                                </button>
-                              )}
-                              <button type="button" onClick={(event) => (event.stopPropagation(), copyLink(meeting.code))} className="inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-2xl bg-surface-2 px-2 text-sm font-bold text-text transition-colors hover:bg-surface-3">
-                                <Link2 className="size-4 shrink-0" aria-hidden />
-                                <span className="truncate">{t.copy}</span>
-                              </button>
-                              {mine && (
-                                <button type="button" onClick={(event) => (event.stopPropagation(), setInviting(meeting))} className="inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-2xl bg-surface-2 px-2 text-sm font-bold text-text transition-colors hover:bg-surface-3">
-                                  <UserPlus className="size-4 shrink-0" aria-hidden />
-                                  <span className="truncate">{locale === 'bn' ? 'আমন্ত্রণ' : 'Invite'}</span>
-                                </button>
-                              )}
-                            </div>
-                        </div>
-                      </div>
-                    </motion.li>
-                  );
-                })}
+                {all.map((meeting, index) => renderMeeting(meeting, index))}
               </ol>
             </section>
           )}
 
-          {meetings && !meetings.length && !invitations.length && (
+          {meetings && !latest && !all.length && !pending.length && (
             <EmptyState kind="meet" title={locale === 'bn' ? 'কোনো মিটিং নেই' : 'No meetings yet'} />
           )}
         </div>

@@ -78,7 +78,7 @@ class StartupSplash extends StatelessWidget {
   const StartupSplash({super.key});
 
   @override
-  Widget build(BuildContext context) => const Scaffold(body: Center(child: LogoMark(size: 72)));
+  Widget build(BuildContext context) => const Scaffold(body: Center(child: LogoMark(size: 48)));
 }
 
 class _RequiredUpdateScreen extends StatelessWidget {

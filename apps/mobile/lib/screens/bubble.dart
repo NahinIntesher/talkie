@@ -46,6 +46,7 @@ class _MessageBubbleState extends State<MessageBubble> {
     final fill = mine ? colors.bubble : colors.incoming;
     final gold = mine;
     final fg = gold ? colors.ink : p.text;
+    final reactionTotal = m.reactions.fold<int>(0, (total, reaction) => total + reaction.userIds.length);
     // With no caption the time sits on the picture itself; with a caption it follows the text, as in WhatsApp.
     final overlayTime = media && !m.deleted && m.unreadable == null && m.attachments.isNotEmpty && (m.text ?? '').isEmpty;
     // A photo or video on its own sits in the chat without a bubble around it, as in WhatsApp;
@@ -98,7 +99,10 @@ class _MessageBubbleState extends State<MessageBubble> {
         else
           for (final a in m.attachments) Padding(padding: EdgeInsets.only(bottom: (m.text ?? '').isNotEmpty ? 6 : 0), child: AttachmentView(message: m, attachment: a, mine: gold)),
         if (m.poll != null) PollView(message: m, mine: mine),
-        if ((m.text ?? '').isNotEmpty) Padding(padding: EdgeInsets.fromLTRB(media ? 6 : 0, overlayTime ? 5 : 0, media ? 6 : 0, 0), child: _LinkText(text: m.text!, color: fg, conversationId: m.conversationId)),
+        if ((m.text ?? '').isNotEmpty) Padding(
+          padding: EdgeInsets.fromLTRB(media ? 6 : 0, overlayTime ? 5 : 0, media ? 6 : 0, 0),
+          child: _LinkText(text: m.text!, color: fg, background: fill, groupId: widget.conversation.isGroup ? m.conversationId : null),
+        ),
       ]);
     }
 
@@ -148,7 +152,7 @@ class _MessageBubbleState extends State<MessageBubble> {
         setState(() => drag = 0);
       },
       child: Padding(
-        padding: EdgeInsets.only(top: widget.firstOfRun ? 6 : 1.5, bottom: m.reactions.isNotEmpty ? 14 : 0, left: mine ? 0 : 5, right: mine ? 5 : 0),
+        padding: EdgeInsets.only(top: widget.firstOfRun ? 6 : 1.5, left: mine ? 0 : 5, right: mine ? 5 : 0),
         child: Stack(clipBehavior: Clip.none, children: [
           if (drag > 0)
             Positioned(left: 4, top: 0, bottom: 0, child: Opacity(opacity: (drag / 56).clamp(0, 1), child: Icon(LucideIcons.reply, color: p.brand))),
@@ -165,23 +169,39 @@ class _MessageBubbleState extends State<MessageBubble> {
                     const SizedBox(width: 26),
                   const SizedBox(width: 10),
                 ],
-                Flexible(child: Stack(clipBehavior: Clip.none, children: [
+                Flexible(child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                  children: [
                   bubble,
-                  if (m.reactions.isNotEmpty)
-                    Positioned(
-                      bottom: -14,
-                      right: mine ? 10 : null,
-                      left: mine ? null : 10,
-                      child: GestureDetector(
-                        onTap: () => showReactors(context, m),
-                        child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(99), border: Border.all(color: colors.wallpaper, width: 1.5)),
-                        child: Text(
-                          '${m.reactions.map((r) => r.emoji).take(3).join()}${m.reactions.fold<int>(0, (a, r) => a + r.userIds.length) > 1 ? ' ${m.reactions.fold<int>(0, (a, r) => a + r.userIds.length)}' : ''}',
-                          style: TextStyle(fontSize: 13, color: p.muted, fontWeight: FontWeight.w700),
+                  if (reactionTotal > 0)
+                    Semantics(
+                      label: t('রিঅ্যাকশন দেখুন', 'See reactions'),
+                      value: digits('$reactionTotal', prefs),
+                      container: true,
+                      button: true,
+                      excludeSemantics: true,
+                      onTap: () => _showReactors(context, m),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => _showReactors(context, m),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 36, minWidth: 44),
+                          child: Align(
+                            widthFactor: 1,
+                            heightFactor: 1,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: p.border)),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                child: Text(
+                                  '${m.reactions.map((r) => r.emoji).take(3).join(' ')}${reactionTotal > 1 ? ' ${digits('$reactionTotal', prefs)}' : ''}',
+                                  style: TextStyle(fontSize: 13, color: p.muted, fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
                       ),
                     ),
                 ])),
@@ -374,31 +394,38 @@ class _ReplyQuote extends StatelessWidget {
 
 /// Message text with tappable links.
 class _LinkText extends StatelessWidget {
-  const _LinkText({required this.text, required this.color, this.conversationId});
+  const _LinkText({required this.text, required this.color, required this.background, this.groupId});
   final String text;
   final Color color;
-  final String? conversationId;
+  final Color background;
+  final String? groupId;
 
-  /// Plain text with slightly emphasized group mentions.
-  void _plain(BuildContext context, String part, List<InlineSpan> spans) {
+  Map<String, bool> _mentions(BuildContext context) {
+    if (groupId == null || !text.contains('@')) return const {};
     final chat = context.read<Chat>();
-    final members = conversationId == null ? null : chat.members[conversationId];
-    if (members == null || members.length < 3 || !part.contains('@')) {
+    final mentions = <String, bool>{};
+    for (final member in chat.members[groupId] ?? const <Member>[]) {
+      final self = member.userId == chat.me;
+      final profile = chat.profiles[member.userId] ?? (self ? Profile(chat.session.user ?? {}) : null);
+      if (profile == null) continue;
+      for (final label in [profile.displayName, profile.nickname ?? '', profile.username]) {
+        if (label.isEmpty) continue;
+        final key = label.toLowerCase();
+        mentions[key] = (mentions[key] ?? true) && self;
+      }
+    }
+    return mentions..['all'] = true;
+  }
+
+  void _plain(String part, List<InlineSpan> spans, RegExp? pattern, Map<String, bool> mentions, TextStyle accent, TextStyle highlight) {
+    if (pattern == null || !part.contains('@')) {
       spans.add(TextSpan(text: part));
       return;
     }
-    final names = {for (final m in members) chat.nameOf(m.userId, you: chat.profiles[m.userId]?.name ?? '')}
-      ..removeWhere((n) => n.isEmpty || n == '…');
-    final sorted = names.toList()..sort((a, b) => b.length.compareTo(a.length));
-    if (sorted.isEmpty) {
-      spans.add(TextSpan(text: part));
-      return;
-    }
-    final pattern = RegExp('@(${sorted.map(RegExp.escape).join('|')})' r'(?![\p{L}\p{M}\p{N}_\u200c\u200d])', unicode: true);
     var at = 0;
     for (final match in pattern.allMatches(part)) {
       if (match.start > at) spans.add(TextSpan(text: part.substring(at, match.start)));
-      spans.add(TextSpan(text: match[0], style: const TextStyle(fontWeight: FontWeight.w500)));
+      spans.add(TextSpan(text: match[0], style: mentions[match[1]!.toLowerCase()] == true ? highlight : accent));
       at = match.end;
     }
     if (at < part.length) spans.add(TextSpan(text: part.substring(at)));
@@ -437,10 +464,28 @@ class _LinkText extends StatelessWidget {
     final style = TextStyle(color: color, fontSize: emojiOnly ? 38 : 15.5, height: 1.4,
       fontWeight: FontWeight.w400, letterSpacing: 0);
     if (!text.contains('@') && !_link.hasMatch(text)) return Text(text, style: style);
+    final mentions = _mentions(context);
+    final names = mentions.keys.toList()..sort((a, b) => b.length.compareTo(a.length));
+    const word = r'[\p{L}\p{M}\p{N}_@\u200c\u200d]';
+    final pattern = names.isEmpty ? null : RegExp(
+      '(?<!$word)@(${names.map(RegExp.escape).join('|')})(?!$word)',
+      caseSensitive: false, unicode: true,
+    );
+    final luminance = background.computeLuminance();
+    final darkBubble = luminance < 0.18;
+    final accent = TextStyle(
+      color: luminance < 0.12 ? const Color(0xffffe08a) : darkBubble ? const Color(0xfffffbea) : const Color(0xff4a2900),
+      fontWeight: FontWeight.w700,
+    );
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final highlight = accent.copyWith(
+      color: dark ? const Color(0xffffe091) : const Color(0xff573400),
+      background: Paint()..color = dark ? const Color(0xff493612) : const Color(0xffffefbd),
+    );
     final spans = <InlineSpan>[];
     var last = 0;
     for (final match in _link.allMatches(text)) {
-      if (match.start > last) _plain(context, text.substring(last, match.start), spans);
+      if (match.start > last) _plain(text.substring(last, match.start), spans, pattern, mentions, accent, highlight);
       final url = match[0]!;
       spans.add(WidgetSpan(
         alignment: PlaceholderAlignment.baseline,
@@ -452,20 +497,20 @@ class _LinkText extends StatelessWidget {
       ));
       last = match.end;
     }
-    if (last < text.length) _plain(context, text.substring(last), spans);
+    if (last < text.length) _plain(text.substring(last), spans, pattern, mentions, accent, highlight);
     return Text.rich(TextSpan(children: spans), style: style);
   }
 }
 
 
-/// WhatsApp's reaction list: who reacted with what, a tab per emoji; tap your own to take it back.
-Future<void> showReactors(BuildContext context, ChatMessage m) {
+Future<void> _showReactors(BuildContext context, ChatMessage message) {
   return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: context.palette.surface,
-    builder: (sheet) => _Reactors(message: m),
+    builder: (_) => _Reactors(message: message),
   );
 }
 
@@ -478,6 +523,7 @@ class _Reactors extends StatefulWidget {
 
 class _ReactorsState extends State<_Reactors> {
   String? only;
+  final requestedProfiles = <String>{};
 
   @override
   Widget build(BuildContext context) {
@@ -487,14 +533,26 @@ class _ReactorsState extends State<_Reactors> {
     final p = context.palette;
     final live = chat.threads[widget.message.conversationId]?.items.where((x) => x.id == widget.message.id).firstOrNull ?? widget.message;
     final reactions = live.reactions;
+    final missing = reactions.expand((r) => r.userIds)
+        .where((id) => id != chat.me && !chat.profiles.containsKey(id) && requestedProfiles.add(id))
+        .toList();
+    if (missing.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) chat.loadProfiles(missing);
+      });
+    }
+    final filter = reactions.any((r) => r.emoji == only) ? only : null;
     final total = reactions.fold<int>(0, (a, r) => a + r.userIds.length);
     final rows = [
       for (final r in reactions)
-        if (only == null || only == r.emoji)
+        if (filter == null || filter == r.emoji)
           for (final id in r.userIds) (emoji: r.emoji, userId: id),
-    ]..sort((a, b) => a.userId == chat.me ? -1 : b.userId == chat.me ? 1 : 0);
+    ];
+    final mine = rows.indexWhere((row) => row.userId == chat.me);
+    if (mine > 0) rows.insert(0, rows.removeAt(mine));
+
     Widget chip(String? emoji, String label) {
-      final on = only == emoji;
+      final on = filter == emoji;
       return Padding(
         padding: const EdgeInsets.only(right: 8),
         child: ChoiceChip(
@@ -510,21 +568,24 @@ class _ReactorsState extends State<_Reactors> {
       );
     }
 
-    if (reactions.isEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) Navigator.of(context).maybePop();
-      });
-    }
     return SafeArea(
+      top: false,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-            child: Text(t('${digits('$total', prefs)}টি রিঅ্যাকশন', total == 1 ? '1 reaction' : '$total reactions'),
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.text)),
+            padding: const EdgeInsets.fromLTRB(20, 0, 12, 6),
+            child: Row(children: [
+              Expanded(child: Text(t('${digits('$total', prefs)}টি রিঅ্যাকশন', total == 1 ? '1 reaction' : '$total reactions'),
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: p.text))),
+              IconButton(
+                tooltip: t('বন্ধ করুন', 'Close'),
+                onPressed: () => Navigator.of(context).pop(),
+                icon: Icon(LucideIcons.x, color: p.text),
+              ),
+            ]),
           ),
-          SingleChildScrollView(
+          if (total > 0) SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(children: [
@@ -532,22 +593,34 @@ class _ReactorsState extends State<_Reactors> {
               for (final r in reactions) chip(r.emoji, '${r.emoji} ${digits('${r.userIds.length}', prefs)}'),
             ]),
           ),
-          const SizedBox(height: 6),
-          Flexible(
+          if (total == 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+              child: Text(t('এখনো কোনো রিঅ্যাকশন নেই', 'No reactions yet'), style: TextStyle(color: p.muted)),
+            )
+          else Flexible(
             child: ListView.builder(
               shrinkWrap: true,
-              padding: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.only(top: 6, bottom: 12),
               itemCount: rows.length,
               itemBuilder: (_, i) {
                 final row = rows[i];
                 final me = row.userId == chat.me;
+                final profile = chat.profiles[row.userId];
+                final name = me ? t('আপনি', 'You') : profile?.name ?? t('অজানা ব্যবহারকারী', 'Unknown user');
                 return ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                  leading: Avatar(name: chat.nameOf(row.userId), url: chat.profiles[row.userId]?.avatarUrl, size: 42),
-                  title: Text(me ? t('আপনি', 'You') : chat.nameOf(row.userId), style: TextStyle(fontWeight: FontWeight.w700, color: p.text)),
+                  leading: Avatar(name: name, url: profile?.avatarUrl, size: 42),
+                  title: Text(name, style: TextStyle(fontWeight: FontWeight.w400, color: p.text)),
                   subtitle: me ? Text(t('সরাতে ট্যাপ করুন', 'Tap to remove'), style: TextStyle(color: p.subtle, fontSize: 12.5)) : null,
                   trailing: Text(row.emoji, style: const TextStyle(fontSize: 24)),
-                  onTap: me ? () => chat.react(live.conversationId, live.id, null).catchError((Object _) {}) : null,
+                  onTap: me ? () async {
+                    try {
+                      await chat.react(live.conversationId, live.id, null);
+                    } catch (_) {
+                      if (context.mounted) showMessage(context, t('রিঅ্যাকশন সরানো যায়নি। আবার চেষ্টা করুন।', 'Couldn’t remove reaction. Try again.'), error: true);
+                    }
+                  } : null,
                 );
               },
             ),

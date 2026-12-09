@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
 import { AlertCircle, Ban, ChevronDown, Clock, Copy, Forward, Info, Lock, MessageCircle, Pencil, Pin, PinOff, Reply, SmilePlus, SquareCheck, Star, StarOff, Trash2 } from 'lucide-react';
@@ -37,16 +37,22 @@ export interface BubbleActions {
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Text with tappable links and slightly emphasized group mentions. */
-const linkify = (text: string, names: string[] = []) => {
-  const mention = names.length ? new RegExp(`(@(?:${[...names].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')}))(?![\\p{L}\\p{M}\\p{N}_\\u200c\\u200d])`, 'gu') : null;
+/** Tappable links and group mentions rendered inline with the original message text. */
+const linkify = (text: string, mentions: ReadonlyMap<string, boolean>) => {
+  const names = text.includes('@') ? [...mentions.keys()].sort((a, b) => b.length - a.length) : [];
+  const word = '[\\p{L}\\p{M}\\p{N}_@\\u200c\\u200d]';
+  const mention = names.length
+    ? new RegExp(`((?<!${word})@(?:${names.map(escapeRegExp).join('|')})(?!${word}))`, 'giu')
+    : null;
   return text.split(/(https?:\/\/[^\s]+)/g).flatMap((part, index) =>
     /^https?:\/\//.test(part) ? (
       <a key={index} href={part} target="_blank" rel="noopener noreferrer nofollow" className="break-all underline underline-offset-2 hover:opacity-80">
         {part}
       </a>
     ) : mention && part.includes('@') ? (
-      part.split(mention).map((piece, at) => (at % 2 ? <strong key={`${index}-${at}`} className="font-medium">{piece}</strong> : piece))
+      part.split(mention).map((piece, at) => at % 2 ? (
+        <strong key={`${index}-${at}`} className={clsx('chat-mention', mentions.get(piece.slice(1).toLowerCase()) && 'chat-mention-highlight')}>{piece}</strong>
+      ) : piece)
     ) : (
       part
     ),
@@ -83,15 +89,26 @@ export const MessageBubble = memo(function MessageBubble({
   const state = useChat();
   const router = useRouter();
   const groupMembers = state.members[conversationId];
-  const mentionNames = useMemo(
-    () => (groupMembers && groupMembers.length > 2 ? groupMembers.map((member) => state.profiles[member.userId]?.displayName ?? '').filter(Boolean) : []),
-    [groupMembers, state.profiles],
-  );
   const me = state.me?.userId;
+  const mentions = useMemo(() => {
+    const names = new Map<string, boolean>();
+    if (!isGroup) return names;
+    for (const member of groupMembers ?? []) {
+      const profile = state.profiles[member.userId];
+      if (!profile) continue;
+      for (const label of [profile.displayName, profile.nickname, profile.username]) {
+        if (!label) continue;
+        const key = label.toLowerCase();
+        names.set(key, (names.get(key) ?? true) && member.userId === me);
+      }
+    }
+    return names.set('all', true);
+  }, [isGroup, groupMembers, me, state.profiles]);
   const mine = message.senderId === me;
   const [menu, setMenu] = useState(false);
   const [picker, setPicker] = useState(false);
   const [reactors, setReactors] = useState(false);
+  const closeReactors = useCallback(() => setReactors(false), []);
   const [upward, setUpward] = useState(false);
   const [gallery, setGallery] = useState<AttachmentRef | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -181,8 +198,11 @@ export const MessageBubble = memo(function MessageBubble({
     <div
       ref={box}
       id={`m-${message.id}`}
-      className={clsx('group/msg relative flex px-3 sm:px-6', mine ? 'justify-end' : 'justify-start', firstOfRun ? 'mt-2' : 'mt-0.5', message.reactions.length && 'mb-3')}
-      onDoubleClick={() => !deleted && !local && actions.react(message, myReaction === '❤️' ? null : '❤️')}
+      className={clsx('group/msg relative flex px-3 sm:px-6', mine ? 'justify-end' : 'justify-start', firstOfRun ? 'mt-2' : 'mt-0.5')}
+      onDoubleClick={(event) => {
+        if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest('button')) return;
+        if (!deleted && !local) actions.react(message, myReaction === '❤️' ? null : '❤️');
+      }}
     >
       {isGroup && !mine && <span className="mr-3 w-[26px] shrink-0 pt-0.5">
         {firstOfRun && <Avatar name={nameOf(state, message.senderId, s.you)} src={state.profiles[message.senderId]?.avatarUrl} size={26} />}
@@ -244,7 +264,7 @@ export const MessageBubble = memo(function MessageBubble({
                 ),
               )}
               {poll && <PollView poll={poll} conversationId={conversationId} messageId={message.id} votes={message.pollVotes ?? []} mine={mine} />}
-              {text && <p className={clsx('break-words font-normal [letter-spacing:normal] whitespace-pre-wrap', media && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text, mentionNames)}</p>}
+              {text && <p className={clsx('break-words font-normal [letter-spacing:normal] whitespace-pre-wrap', media && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text, mentions)}</p>}
             </>
           ) : (
             <p className="flex items-center gap-1.5 text-[0.9rem] leading-snug">
@@ -261,19 +281,21 @@ export const MessageBubble = memo(function MessageBubble({
           </button> : <span className="mt-1 text-xs font-semibold text-danger">{message.kind === 'text' ? s.failed : (locale === 'bn' ? 'ফাইলটি আবার বেছে নিন' : 'Choose the file again to resend')}</span>
         )}
 
-        {message.reactions.length > 0 && (
+        {reactionTotal > 0 && (
           <button
             type="button"
             onClick={() => setReactors(true)}
             aria-label={locale === 'bn' ? 'রিঅ্যাকশন দেখুন' : 'See reactions'}
-            title={message.reactions.flatMap((r) => r.userIds.map((id) => nameOf(state, id, s.you))).join(', ')}
-            className={clsx('absolute -bottom-3.5 z-10 flex items-center gap-0.5 rounded-full border border-border bg-surface px-1.5 py-0.5 text-sm shadow-soft transition-transform hover:scale-105', mine ? 'right-16' : 'left-2', myReaction && 'ring-1 ring-brand/40')}
+            aria-haspopup="dialog"
+            className="flex min-h-9 min-w-11 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-brand"
           >
-            {message.reactions.slice(0, 3).map((reaction) => <span key={reaction.emoji}>{reaction.emoji}</span>)}
-            {reactionTotal > 1 && <span className="ml-0.5 text-[0.7rem] font-semibold text-muted">{reactionTotal.toLocaleString(locale === 'bn' ? 'bn-BD' : 'en')}</span>}
+            <span className={clsx('flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-sm transition-colors hover:bg-surface-2', myReaction && 'ring-1 ring-brand/40')}>
+              {message.reactions.slice(0, 3).map((reaction) => <span key={reaction.emoji}>{reaction.emoji}</span>)}
+              {reactionTotal > 1 && <span className="text-xs text-muted">{reactionTotal.toLocaleString(locale === 'bn' ? 'bn-BD' : 'en')}</span>}
+            </span>
           </button>
         )}
-        {reactors && <ReactorsDialog message={message} open onClose={() => setReactors(false)} />}
+        {reactors && <ReactorsDialog message={message} onClose={closeReactors} onRemove={() => actions.react(message, null)} />}
 
         {/* Hover actions */}
         {!deleted && !local && (

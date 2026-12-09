@@ -142,7 +142,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final unread = context.select<Chat, int>((c) => c.unreadChats);
     final p = context.palette;
     final freshStatus = context.select<Statuses, bool>((s) => s.groups.any((g) => !g.allViewed && !s.muted.contains(g.ownerId)));
-    const pages = [ChatsScreen(), StatusScreen(), CallsScreen(), MeetScreen()];
+    final pages = [const ChatsScreen(), const StatusScreen(), const CallsScreen(), MeetScreen(active: tab == 3)];
     final ongoing = context.select<Calls, bool>((c) => c.phase != null) || context.select<MeetingHub, bool>((h) => h.current?.room != null);
     return PopScope(canPop: !ongoing, onPopInvokedWithResult: (popped, _) {
       if (!popped && ongoing) CallOverlay.native.invokeMethod<void>('background');

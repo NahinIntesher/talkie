@@ -224,18 +224,35 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
 
   app.get('/meet/meetings', auth, async (request) => {
     const me = caller(request);
-    const rows = await db.query<MeetingRow & { invitation_pending: number }>(
-      `SELECT DISTINCT m.*, (i.user_id IS NOT NULL AND i.accepted_at IS NULL AND m.host_id <> ? AND c.user_id IS NULL) AS invitation_pending FROM meetings m
-       LEFT JOIN meeting_invitees i ON i.meeting_id = m.id AND i.user_id = ? AND i.hidden_at IS NULL
-       LEFT JOIN meeting_cohosts c ON c.meeting_id = m.id AND c.user_id = ?
-       WHERE (m.host_id = ? OR i.user_id IS NOT NULL OR c.user_id IS NOT NULL) AND m.status <> 'cancelled'
-         AND (m.status = 'live' OR m.scheduled_start_at IS NULL OR m.scheduled_start_at > CURRENT_TIMESTAMP(3) - INTERVAL 1 DAY)
-       ORDER BY (m.status = 'live') DESC, COALESCE(m.scheduled_start_at, m.created_at) DESC LIMIT 50`,
-      [me.userId, me.userId, me.userId, me.userId],
-    );
+    const [rows, recent] = await Promise.all([
+      db.query<MeetingRow & { invitation_pending: number }>(
+        `SELECT DISTINCT m.*, (i.user_id IS NOT NULL AND i.accepted_at IS NULL AND m.host_id <> ? AND c.user_id IS NULL) AS invitation_pending FROM meetings m
+         LEFT JOIN meeting_invitees i ON i.meeting_id = m.id AND i.user_id = ? AND i.hidden_at IS NULL
+         LEFT JOIN meeting_cohosts c ON c.meeting_id = m.id AND c.user_id = ?
+         WHERE (m.host_id = ? OR i.user_id IS NOT NULL OR c.user_id IS NOT NULL) AND m.status <> 'cancelled'
+           AND (m.status = 'live' OR m.scheduled_start_at IS NULL OR m.scheduled_start_at > CURRENT_TIMESTAMP(3) - INTERVAL 1 DAY)
+         ORDER BY (m.status = 'live') DESC, COALESCE(m.scheduled_start_at, m.created_at) DESC LIMIT 50`,
+        [me.userId, me.userId, me.userId, me.userId],
+      ),
+      db.one<MeetingRow>(
+        `SELECT m.* FROM meeting_participants p
+         JOIN meeting_sessions s ON s.id = p.session_id
+         JOIN meetings m ON m.id = s.meeting_id
+         WHERE p.user_id = ? AND p.last_joined_at IS NOT NULL AND m.status <> 'cancelled'
+           AND NOT EXISTS (
+             SELECT 1 FROM meeting_invitees i WHERE i.meeting_id = m.id AND i.user_id = p.user_id AND i.hidden_at IS NOT NULL
+           )
+         ORDER BY p.last_joined_at DESC, p.id DESC LIMIT 1`,
+        [me.userId],
+      ),
+    ]);
     const items = await Promise.all(rows.map(async (row) => ({ meeting: await info(row, me), pending: !!row.invitation_pending })));
-    return { meetings: items.filter((item) => !item.pending).map((item) => item.meeting),
-      invitations: items.filter((item) => item.pending).map((item) => item.meeting) };
+    const recentMeeting = recent ? items.find(({ meeting }) => meeting.id === recent.id)?.meeting ?? await info(recent, me) : null;
+    return {
+      meetings: items.filter((item) => !item.pending).map((item) => item.meeting),
+      invitations: items.filter((item) => item.pending).map((item) => item.meeting),
+      recentMeeting,
+    };
   });
 
   app.post('/meet/meetings/:code/invitation/accept', auth, async (request) => {

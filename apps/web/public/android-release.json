@@ -1,24 +1,24 @@
 {
-  "version": 4059,
-  "versionName": "0.1.9",
-  "minimumSupportedBuild": 4059,
-  "sizeBytes": 66603098,
-  "sha256": "c4da8ed38177565e32c0129cd2cbbffb6da213716a7bf79a7250eceb0c79b25d",
+  "version": 4060,
+  "versionName": "0.1.10",
+  "minimumSupportedBuild": 4060,
+  "sizeBytes": 66614098,
+  "sha256": "2699970374e924cab27b64381b5364a5995d939b051fbaa80a0c3192a2872039",
   "abis": [
     "armeabi-v7a",
     "arm64-v8a",
     "x86_64"
   ],
   "notes": {
-    "en": [
-      "Pin and unpin up to 10 chat messages with a choice of duration",
-      "Clearer Meet leave controls and restored meeting invites",
-      "Save chat photos, videos and files to the device"
-    ],
     "bn": [
-      "মেয়াদ বেছে সর্বোচ্চ ১০টি চ্যাট বার্তা পিন বা আনপিন করুন",
-      "Meet থেকে বের হওয়ার পপআপে স্পষ্ট লেখা ও আমন্ত্রণ বাছাই",
-      "চ্যাটের ছবি, ভিডিও ও ফাইল ফোনে সেভ করুন"
+      "চ্যাটে কে কোন ইমোজি দিয়েছেন দেখুন ও ইমোজি দিয়ে ফিল্টার করুন",
+      "@all ও নিজের মেনশন আলাদা করে দেখুন",
+      "সর্বশেষ যোগ দেওয়া মিটিং সবার আগে, কলের তালিকা ও স্টার্টআপ আরও পরিষ্কার"
+    ],
+    "en": [
+      "See who reacted to each chat message and filter by emoji",
+      "Group mentions stand out, with highlights for @all and mentions of you",
+      "Your last joined meeting appears first, with cleaner call history and a smaller startup logo"
     ]
   }
 }

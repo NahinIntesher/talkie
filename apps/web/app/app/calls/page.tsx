@@ -120,8 +120,8 @@ export default function CallsPage() {
                 ) : (
                   <Avatar name={title} src={chat.profiles[other]?.avatarUrl} size={48} />
                 )}
-                <Link href={call.conversationId ? `/app?c=${call.conversationId}` : '/app'} className="min-w-0 flex-1">
-                  <span className={clsx('block truncate font-semibold', wasMissed && 'text-danger')}>{title}</span>
+                <Link href={call.conversationId ? `/app?c=${call.conversationId}` : '/app'} className="min-w-0 flex-1 font-normal">
+                  <span className={clsx('block truncate', wasMissed && 'text-danger')}>{title}</span>
                   <span className="flex min-w-0 items-center gap-1.5 truncate text-sm text-muted">
                     <Arrow className={clsx('size-4', wasMissed ? 'text-danger' : 'text-success')} aria-hidden />
                     {dayLabel(call.createdAt, locale)}, {timeOf(call.createdAt, locale)}

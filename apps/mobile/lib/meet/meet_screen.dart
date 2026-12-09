@@ -28,7 +28,8 @@ import '../screens/empty_state.dart';
 
 /// The Meet tab: start a meeting, join with a code, and see upcoming meetings.
 class MeetScreen extends StatefulWidget {
-  const MeetScreen({super.key});
+  const MeetScreen({super.key, this.active = true});
+  final bool active;
   @override
   State<MeetScreen> createState() => _MeetScreenState();
 }
@@ -37,38 +38,54 @@ class _MeetScreenState extends State<MeetScreen> {
   final code = TextEditingController();
   List<Json> meetings = [];
   List<Json> invitations = [];
+  Json? recentMeeting;
+  int loadRequest = 0;
   bool loadFailed = false;
   bool busy = false;
   late final void Function() stopUpdates;
+  late final void Function() stopAdmissions;
 
   @override
   void initState() {
     super.initState();
-    stopUpdates = context.read<Chat>().on('meeting:update', (_) => load());
+    final chat = context.read<Chat>();
+    stopUpdates = chat.on('meeting:update', (_) => load());
+    stopAdmissions = chat.on('meeting:admission', (event) {
+      if (event['state'] == 'admitted') load();
+    });
     load();
+  }
+
+  @override
+  void didUpdateWidget(MeetScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) load();
   }
 
   @override
   void dispose() {
     code.dispose();
     stopUpdates();
+    stopAdmissions();
     super.dispose();
   }
 
   Future<void> load() async {
+    final request = ++loadRequest;
     try {
       final r = await retryTemporary(() => api.get('/meet/meetings'));
       List<Json> upcoming(String key) => (r[key] as List? ?? []).cast<Json>()
           .where((m) => m['status'] != 'cancelled').toList(); // Permanent links stay after a session ends.
-      if (mounted) {
+      if (mounted && request == loadRequest) {
         setState(() {
           meetings = upcoming('meetings');
           invitations = upcoming('invitations');
+          recentMeeting = r['recentMeeting'] as Json?;
           loadFailed = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => loadFailed = true);
+      if (mounted && request == loadRequest) setState(() => loadFailed = true);
     }
   }
 
@@ -106,7 +123,12 @@ class _MeetScreenState extends State<MeetScreen> {
     if (!await _sure(t('তালিকা থেকে সরাবেন?', 'Remove from your list?'), t('আমন্ত্রণ থাকবে, লিংক দিয়ে আগের মতোই ঢুকতে পারবেন।', 'You stay invited and can still join with the link.'), t('সরান', 'Remove'))) return;
     try {
       await api.post('/meet/meetings/${m['code']}/hide');
-      if (mounted) setState(() => meetings.removeWhere((x) => x['code'] == m['code']));
+      if (!mounted) return;
+      setState(() {
+        meetings.removeWhere((x) => x['id'] == m['id']);
+        if (recentMeeting?['id'] == m['id']) recentMeeting = null;
+      });
+      await load();
     } catch (error) {
       if (mounted) showMessage(context, '$error', error: true);
     }
@@ -144,8 +166,13 @@ class _MeetScreenState extends State<MeetScreen> {
     if (sure != true) return;
     try {
       await api.delete('/meet/meetings/${m['code']}');
-      setState(() => meetings.removeWhere((x) => x['code'] == m['code']));
-      if (mounted) showMessage(context, t('মিটিং মুছে ফেলা হয়েছে', 'Meeting deleted'));
+      if (!mounted) return;
+      setState(() {
+        meetings.removeWhere((x) => x['id'] == m['id']);
+        if (recentMeeting?['id'] == m['id']) recentMeeting = null;
+      });
+      showMessage(context, t('মিটিং মুছে ফেলা হয়েছে', 'Meeting deleted'));
+      await load();
     } catch (error) {
       if (mounted) showMessage(context, '$error', error: true);
     }
@@ -155,7 +182,9 @@ class _MeetScreenState extends State<MeetScreen> {
   Future<void> _options(Json m) async {
     final t = context.read<Prefs>().t;
     final p = context.palette;
-    final host = m['hostId'] == context.read<Chat>().me;
+    final me = context.read<Chat>().me;
+    final host = m['hostId'] == me;
+    final canHide = !host && (m['inviteeIds'] as List?)?.contains(me) == true;
     final live = m['status'] == 'live';
     final choice = await showModalBottomSheet<String>(
       context: context,
@@ -174,7 +203,7 @@ class _MeetScreenState extends State<MeetScreen> {
             if (host) item('edit', LucideIcons.pencil, t('মিটিং এডিট করুন', 'Edit meeting')),
             if (host) item('access', LucideIcons.userCheck, t('কে ঢুকতে পারবে', 'Who can join')),
             if (host) item('delete', LucideIcons.trash2, t('মিটিং মুছুন', 'Delete meeting'), danger: true),
-            if (!host) item('leave', LucideIcons.eyeOff, t('আমার তালিকা থেকে সরান', 'Remove from my list'), danger: true),
+            if (canHide) item('leave', LucideIcons.eyeOff, t('আমার তালিকা থেকে সরান', 'Remove from my list'), danger: true),
             const SizedBox(height: 8),
           ]),
         );
@@ -423,12 +452,15 @@ class _MeetScreenState extends State<MeetScreen> {
     final t = prefs.t;
     final p = context.palette;
     final now = DateTime.now();
-    final hosts = [...invitations, ...meetings].map((m) => m['hostId']).whereType<String>();
+    final recentId = recentMeeting?['id'];
+    final latest = meetings.where((m) => m['id'] == recentId).firstOrNull ?? recentMeeting;
+    final pending = invitations.where((m) => m['id'] != recentId).toList();
+    final hosts = [...pending, ...meetings, ?latest].map((m) => m['hostId']).whereType<String>();
     if (hosts.isNotEmpty) chat.loadProfiles(hosts);
 
     DateTime? startOf(Json m) => m['scheduledStartAt'] != null ? DateTime.parse(m['scheduledStartAt'] as String).toLocal() : null;
     // Live first, then by start time; meetings without a time (links) last.
-    final ordered = [...meetings]..sort((a, b) {
+    final ordered = meetings.where((m) => m['id'] != recentId).toList()..sort((a, b) {
         final live = (b['status'] == 'live' ? 1 : 0) - (a['status'] == 'live' ? 1 : 0);
         if (live != 0) return live;
         final sa = startOf(a), sb = startOf(b);
@@ -510,7 +542,7 @@ class _MeetScreenState extends State<MeetScreen> {
         );
 
     // One row of the day's timeline: a slim time column, the line, then the meeting.
-    Widget slot(Json m, int index) {
+    Widget slot(Json m, int index, {bool recentlyJoined = false}) {
       final live = m['status'] == 'live';
       final mine = m['myRole'] == 'host' || m['myRole'] == 'cohost';
       final when = startOf(m);
@@ -600,8 +632,9 @@ class _MeetScreenState extends State<MeetScreen> {
                     ]),
                     const SizedBox(height: 12),
                     Row(children: [
-                      if (live) ...[
-                        Expanded(child: action(LucideIcons.video, t('যোগ দিন', 'Join'), () => open(m['code'] as String), fill: p.success, ink: const Color(0xFF04150C))),
+                      if (live || recentlyJoined) ...[
+                        Expanded(child: action(LucideIcons.video, t('যোগ দিন', 'Join'), () => open(m['code'] as String),
+                          fill: live ? p.success : p.brandSoft, ink: live ? const Color(0xFF04150C) : p.brand)),
                         const SizedBox(width: 8),
                       ],
                       Expanded(
@@ -717,15 +750,19 @@ class _MeetScreenState extends State<MeetScreen> {
                 padding: const EdgeInsets.only(top: 20),
                 child: Center(child: TextButton.icon(onPressed: load, icon: const Icon(LucideIcons.refreshCw, size: 16), label: Text(t('আবার লোড করুন', 'Try again')))),
               ),
-            if (invitations.isNotEmpty) ...[
-              section(t('আমন্ত্রণ', 'Invitations'), count: invitations.length),
-              for (final m in invitations) invitation(m),
+            if (latest != null) ...[
+              section(t('সর্বশেষ যোগ দিয়েছেন', 'Last joined')),
+              slot(latest, 0, recentlyJoined: true),
+            ],
+            if (pending.isNotEmpty) ...[
+              section(t('আমন্ত্রণ', 'Invitations'), count: pending.length),
+              for (final m in pending) invitation(m),
             ],
             if (ordered.isNotEmpty) ...[
               section(t('মিটিং', 'Meetings'), count: ordered.length),
               for (var i = 0; i < ordered.length; i++) slot(ordered[i], i),
             ],
-            if (!loadFailed && invitations.isEmpty && meetings.isEmpty)
+            if (!loadFailed && latest == null && pending.isEmpty && ordered.isEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 32),
                 child: EmptyState(kind: EmptyKind.meet, title: t('কোনো মিটিং নেই', 'No meetings yet')),

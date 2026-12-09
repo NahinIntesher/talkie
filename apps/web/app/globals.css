@@ -228,6 +228,15 @@
   }
   .chat-bubble-in { --message-fill: light-dark(#fff, #20272b); }
   .chat-bubble-out { --message-fill: var(--bubble-out); }
+  .chat-mention { color: light-dark(#4a2900, #ffe08a); font-weight: 700; }
+  .chat-bubble-out .chat-mention { color: var(--bubble-out-mention, light-dark(#4a2900, #fffbea)); }
+  .chat-bubble-surface .chat-mention-highlight {
+    color: light-dark(#573400, #ffe091);
+    background-color: light-dark(#ffefbd, #493612);
+    border-radius: 0.4em;
+    padding-inline: 0.2em;
+    box-decoration-break: clone;
+  }
   .chat-bubble-first::before {
     position: absolute;
     top: 0;

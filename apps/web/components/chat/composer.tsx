@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { BarChart3, FileText, Image as ImageIcon, Paperclip, Pencil, Reply, SendHorizontal, Smile, X } from 'lucide-react';
+import { BarChart3, FileText, Image as ImageIcon, Paperclip, Pencil, Reply, SendHorizontal, Smile, Users, X } from 'lucide-react';
 import type { PollBody } from '@talkie/contracts';
 import { Menu } from '@/components/ui/overlay';
 import { Avatar } from '@/components/ui/primitives';
@@ -96,20 +96,22 @@ export function Composer({
   const [caret, setCaret] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
   const members = state.members[conversationId];
+  const isGroup = state.conversations[conversationId]?.kind === 'group';
   const mentions = useMemo(() => {
-    if (!members || members.length < 3 || emoji) return [];
+    if (!isGroup || emoji) return [];
     const match = /(?:^|\s)@([^\s@]{0,30})$/.exec(text.slice(0, caret));
     if (!match) return [];
     const query = match[1]!.toLowerCase();
-    return members
+    const people = (members ?? [])
       .filter((member) => member.userId !== state.me?.userId && (state.profiles[member.userId]?.displayName ?? '').toLowerCase().includes(query))
-      .slice(0, 6)
       .map((member) => member.userId);
-  }, [members, emoji, text, caret, state.me?.userId, state.profiles]);
+    return ('all'.startsWith(query) ? ['all', ...people] : people).slice(0, 6);
+  }, [isGroup, members, emoji, text, caret, state.me?.userId, state.profiles]);
   const pickMention = (userId: string) => {
     const before = text.slice(0, caret);
     const at = before.lastIndexOf('@');
-    const head = `${before.slice(0, at)}@${state.profiles[userId]?.displayName ?? ''} `;
+    const name = userId === 'all' ? 'all' : state.profiles[userId]?.displayName ?? '';
+    const head = `${before.slice(0, at)}@${name} `;
     update(head + text.slice(caret));
     setCaret(head.length);
     requestAnimationFrame(() => {
@@ -187,9 +189,11 @@ export function Composer({
                 onClick={() => pickMention(userId)}
                 className={clsx('flex w-full items-center gap-3 rounded-2xl px-2.5 py-2 text-left transition-colors', index === mentionIndex ? 'bg-surface-2' : 'hover:bg-surface-2')}
               >
-                <Avatar name={nameOf(state, userId)} src={state.profiles[userId]?.avatarUrl} size={34} />
+                {userId === 'all'
+                  ? <span className="grid size-[34px] shrink-0 place-items-center text-brand"><Users className="size-5" aria-hidden /></span>
+                  : <Avatar name={nameOf(state, userId)} src={state.profiles[userId]?.avatarUrl} size={34} />}
                 <span className="min-w-0">
-                  <span className="block truncate text-sm font-normal">{nameOf(state, userId)}</span>
+                  <span className="block truncate text-sm font-normal">{userId === 'all' ? '@all' : nameOf(state, userId)}</span>
                   {state.profiles[userId]?.username && <span className="block truncate text-xs text-muted">@{state.profiles[userId]!.username}</span>}
                 </span>
               </button>

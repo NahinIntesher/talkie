@@ -6,7 +6,7 @@
              the Flutter engine draws its first frame -->
         <item name="android:windowBackground">@drawable/talkie_launch</item>
         <item name="android:windowSplashScreenBackground">@color/talkie_startup</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/talkie_splash_icon</item>
         <item name="android:statusBarColor">@color/talkie_startup</item>
         <item name="android:navigationBarColor">@color/talkie_startup</item>
     </style>
