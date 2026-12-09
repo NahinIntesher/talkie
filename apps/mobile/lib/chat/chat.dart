@@ -134,9 +134,9 @@ class Chat extends ChangeNotifier {
     });
   }
 
-  void _cachePage(String conversationId, List<Json> wire) {
-    if (wire.isEmpty) return;
-    final byId = {for (final m in _cachedPages[conversationId] ?? const <Json>[]) m['id'] as String: m};
+  void _cachePage(String conversationId, List<Json> wire, {bool replace = false}) {
+    if (wire.isEmpty && !replace) return;
+    final byId = {if (!replace) for (final m in _cachedPages[conversationId] ?? const <Json>[]) m['id'] as String: m};
     for (final m in wire) {
       byId[m['id'] as String] = m;
     }
@@ -331,7 +331,9 @@ class Chat extends ChangeNotifier {
         s['markedUnread'] = false;
       }
       final wire = s['lastMessage'] as Json?;
-      conversations[id] = stamped[id] = Conversation(s, last: wire == null ? null : ChatMessage.fromWire(wire));
+      if (wire != null) s['lastMessage'] = _visibleWire(wire);
+      final visible = s['lastMessage'] as Json?;
+      conversations[id] = stamped[id] = Conversation(s, last: visible == null ? null : ChatMessage.fromWire(visible));
       receipts[id] = Receipts.fromJson(s['receipts'] as Json?);
     }
     _changed();
@@ -342,6 +344,7 @@ class Chat extends ChangeNotifier {
     _watchPresence();
     final lasts = await _decrypt(summaries.map((s) => s['lastMessage']).whereType<Json>().toList());
     for (final message in lasts) {
+      if (_messageChanges.containsKey(message.id)) continue;
       final current = conversations[message.conversationId];
       if (current != null && identical(stamped[message.conversationId], current) && current.last?.id == message.id) current.last = message;
     }
@@ -426,6 +429,7 @@ class Chat extends ChangeNotifier {
       await Future.wait([summary, loadOlder(conversationId, initial: true)]);
     } else {
       unawaited(_loadNewer(conversationId));
+      unawaited(loadOlder(conversationId, initial: true).catchError((_) {}));
       if (!conversations.containsKey(conversationId)) {
         await summary;
       } else {
@@ -457,12 +461,15 @@ class Chat extends ChangeNotifier {
 
   Future<String?> _loadPage(String conversationId, Thread thread, String query, {required bool older}) async {
     try {
+      final initial = older && !query.contains('before=');
+      final previous = initial ? thread.items.where((m) => m.local == null).map((m) => m.id).toSet() : const <String>{};
       final page = await retryTemporary(() => api.get('/chat/conversations/$conversationId/messages?$query')) as Json;
-      final wire = (page['messages'] as List).cast<Json>();
+      final raw = (page['messages'] as List).cast<Json>();
+      final wire = raw.map(_visibleWire).nonNulls.toList();
       final before = query.contains('before=');
-      if (!before) _cachePage(conversationId, wire.map((m) => Json.from(m)).toList());
       final decrypted = await _decrypt(wire);
       if (_disposed || !identical(threads[conversationId], thread)) return null;
+      if (!before) _cachePage(conversationId, wire.map(_visibleWire).nonNulls.toList(), replace: initial);
       loadProfiles(decrypted.map((m) => m.senderId));
       if (thread.fromCache && older && !before) {
         thread.fromCache = false;
@@ -474,7 +481,19 @@ class Chat extends ChangeNotifier {
         thread.loaded = false;
       }
       final messages = {for (final m in thread.items.where((m) => m.local == null)) m.id: m};
+      if (initial) {
+        final incoming = raw.map((m) => m['id']).toSet();
+        final oldest = raw.firstOrNull?['id'] as String?;
+        messages.removeWhere((id, _) => previous.contains(id) && !incoming.contains(id) &&
+            (page['hasMore'] != true || (oldest != null && !newer(oldest, id))));
+      }
       for (final message in decrypted) {
+        if (_messageChanges.containsKey(message.id) && _messageChanges[message.id] == null) continue;
+        final at = _messageChanges[message.id];
+        if (at != null) {
+          messages[message.id] = message.deletedNotice(at);
+          continue;
+        }
         final known = messages[message.id];
         if (known?.body == null || message.unreadable == null || known?.editedAt != message.editedAt) {
           messages[message.id] = message;
@@ -486,8 +505,8 @@ class Chat extends ChangeNotifier {
       if (older && (!thread.loaded || before || decrypted.firstOrNull?.id == ordered.firstOrNull?.id)) {
         thread.hasMore = hasMore;
       }
-      final lastSynced = decrypted.lastOrNull;
-      if (!before && lastSynced != null && (!older || thread.latestSyncedId == null)) thread.latestSyncedId = lastSynced.id;
+      final lastSynced = raw.lastOrNull?['id'] as String?;
+      if (!before && lastSynced != null && (!older || thread.latestSyncedId == null)) thread.latestSyncedId = lastSynced;
       thread.loaded = true;
       final newest = ordered.lastOrNull;
       final summary = conversations[conversationId];
@@ -495,7 +514,7 @@ class Chat extends ChangeNotifier {
       receipts[conversationId] = Receipts.fromJson(page['receipts'] as Json?);
       _changed();
       _acknowledgeDelivery(conversationId);
-      return hasMore ? decrypted.lastOrNull?.id : null;
+      return hasMore ? lastSynced : null;
     } catch (_) {
       if (older && thread.loaded) thread.olderFailed = true;
       rethrow;
@@ -613,6 +632,11 @@ class Chat extends ChangeNotifier {
   }
 
   void _upsert(String conversationId, ChatMessage message, {String? replaceId}) {
+    if (_messageChanges.containsKey(message.id)) {
+      final at = _messageChanges[message.id];
+      if (at == null) return;
+      message = message.deletedNotice(at);
+    }
     final thread = threads.putIfAbsent(conversationId, Thread.new);
     thread.items = thread.items.where((m) => m.id != message.id && m.id != replaceId).toList()..add(message);
     thread.items.sort((a, b) {
@@ -762,11 +786,58 @@ class Chat extends ChangeNotifier {
     _upsert(conversationId, ChatMessage.fromWire(result['message'] as Json)..body = body);
   }
 
+  final _messageChanges = <String, String?>{};
+
+  Json? _visibleWire(Json message) {
+    final id = message['id'];
+    if (!_messageChanges.containsKey(id)) return message;
+    final at = _messageChanges[id];
+    return at == null ? null : {
+      'id': id, 'conversationId': message['conversationId'], 'senderId': message['senderId'],
+      'senderDeviceId': message['senderDeviceId'], 'kind': message['kind'],
+      'createdAt': message['createdAt'], 'expiresAt': message['expiresAt'], 'deletedAt': at,
+    };
+  }
+
+  void _applyMessageChange(String conversationId, String messageId, String? deletedAt) {
+    if (_disposed) return;
+    // A private hide also applies to any later "deleted for everyone" notice.
+    if (_messageChanges.containsKey(messageId) && _messageChanges[messageId] == null) return;
+    _messageChanges[messageId] = deletedAt;
+    final thread = threads[conversationId];
+    final summary = conversations[conversationId];
+    final current = thread?.items.where((m) => m.id == messageId).firstOrNull;
+    final last = summary?.last;
+    final quoted = _fetched[messageId] ?? current ?? (last?.id == messageId ? last : null);
+    _fetched[messageId] = deletedAt == null ? null : quoted?.deletedNotice(deletedAt);
+    if (_cachedPages[conversationId] case final page?) {
+      _cachedPages[conversationId] = page.map(_visibleWire).nonNulls.toList();
+    }
+    if (deletedAt == null) {
+      thread?.items.removeWhere((m) => m.id == messageId);
+      if (last?.id == messageId) {
+        summary!.last = thread?.items.where((m) => m.local == null).lastOrNull;
+        summary.json['lastMessage'] = null;
+        unawaited(reload(conversationId).catchError((_) => null));
+      }
+    } else {
+      final existing = current ?? (last?.id == messageId ? last : null);
+      if (summary?.json['lastMessage'] case final Json wire when wire['id'] == messageId) {
+        summary!.json['lastMessage'] = _visibleWire(wire);
+      }
+      if (existing != null) _upsert(conversationId, existing.deletedNotice(deletedAt));
+      pins[conversationId]?.remove(messageId);
+    }
+    _persistSoon();
+    _changed();
+  }
+
   Future<void> deleteMessage(String conversationId, String messageId, String scope) async {
-    await api.delete('/chat/messages/$messageId?scope=$scope');
+    final result = await api.delete('/chat/messages/$messageId?scope=$scope') as Json;
     if (scope == 'me') {
-      threads[conversationId]?.items.removeWhere((m) => m.id == messageId);
-      _changed();
+      _applyMessageChange(conversationId, messageId, null);
+    } else if (result['deletedAt'] case final String at) {
+      _applyMessageChange(conversationId, messageId, at);
     } else {
       await _refreshMessage(conversationId, messageId);
     }
@@ -828,7 +899,12 @@ class Chat extends ChangeNotifier {
     if (_fetched.containsKey(messageId)) return _fetched[messageId];
     try {
       final result = await api.get('/chat/messages/$messageId');
-      return _fetched[messageId] = (await _decrypt([result['message'] as Json])).first;
+      final message = (await _decrypt([result['message'] as Json])).first;
+      if (_messageChanges.containsKey(messageId)) {
+        final at = _messageChanges[messageId];
+        return at == null ? null : message.deletedNotice(at);
+      }
+      return _fetched[messageId] = message;
     } catch (_) {
       return null;
     }
@@ -1041,7 +1117,10 @@ class Chat extends ChangeNotifier {
     socket.on('connect', (_) {
       _watchPresence();
       loadConversations().then((_) {
-        if (activeId != null) _loadNewer(activeId!);
+        if (activeId case final id?) {
+          _loadNewer(id);
+          unawaited(loadOlder(id, initial: true).catchError((_) {}));
+        }
       }).catchError((_) {});
     });
 
@@ -1065,6 +1144,7 @@ class Chat extends ChangeNotifier {
           }
         }
       } catch (_) {}
+      if (_messageChanges.containsKey(messageId)) return;
       if (senderId != me) {
         final summary = conversations[conversationId];
         if (summary != null && activeId != conversationId && threads[conversationId]?.loaded == true) summary.json['unreadCount'] = summary.unreadCount + 1;
@@ -1079,6 +1159,10 @@ class Chat extends ChangeNotifier {
       final data = _asJson(raw);
       final conversationId = data['conversationId'] as String;
       final messageId = data['messageId'] as String;
+      if (data['change'] == 'hide' || (data['change'] == 'delete' && data['deletedAt'] is String)) {
+        _applyMessageChange(conversationId, messageId, data['deletedAt'] as String?);
+        return;
+      }
       if (data['change'] == 'expired') {
         threads[conversationId]?.items.removeWhere((m) => m.id == messageId);
         _changed();

@@ -52,6 +52,30 @@ class _TestStatuses extends Statuses {
 void main() {
   setUpAll(() => initializeDateFormatting('en'));
 
+  testWidgets('a deleted message notice can be selected and removed for me', (tester) async {
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2'});
+    chat.threads['10'] = Thread()..loaded = true..items = [
+      ChatMessage(id: '11', conversationId: '10', senderId: '2', senderDeviceId: '3', kind: 'text',
+        createdAt: '2026-12-09T10:00:00Z').deletedNotice('2026-12-09T10:01:00Z'),
+    ];
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: const MaterialApp(home: ThreadScreen(conversationId: '10')),
+    ));
+    await tester.longPress(find.text('This message was deleted'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('For everyone'), findsNothing);
+    await tester.tap(find.text('For me'));
+    await tester.pumpAndSettle();
+    expect(chat.deleted, ['11:me']);
+  });
+
   testWidgets('Bangla message text has regular weight and keeps combining marks in the same span', (tester) async {
     const text = 'বাংলা যুক্তাক্ষর @নামি এবং @নাম';
     final prefs = Prefs()..locale = 'en';

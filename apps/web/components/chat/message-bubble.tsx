@@ -159,7 +159,7 @@ export const MessageBubble = memo(function MessageBubble({
       run: () => void startDirect(message.senderId).then((id) => router.push(`/app?c=${id}`, { scroll: false }), () => undefined),
       show: !mine && !deleted && message.kind !== 'system' && state.conversations[conversationId]?.kind === 'group',
     },
-    { label: locale === 'bn' ? 'নির্বাচন করুন' : 'Select message', icon: <SquareCheck />, run: () => actions.select(message), show: !deleted && !local },
+    { label: locale === 'bn' ? 'নির্বাচন করুন' : 'Select message', icon: <SquareCheck />, run: () => actions.select(message), show: !local },
     { label: s.delete, icon: <Trash2 />, run: () => actions.remove(message), show: !local || message.local === 'failed', danger: true },
   ].filter((item) => item.show);
 

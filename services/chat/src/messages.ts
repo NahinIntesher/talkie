@@ -119,7 +119,12 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: Context) {
   app.get('/chat/messages/:id', auth, async (request) => {
     const me = caller(request);
     const { id } = z.object({ id: contract.id }).parse(request.params);
-    const { row } = await loadOne(id, me);
+    const { row, member } = await loadOne(id, me);
+    if (BigInt(id) < BigInt(member.cleared_before_message_id)
+        || (row.expires_at && row.expires_at.getTime() <= Date.now())
+        || await db.one('SELECT 1 FROM message_hidden WHERE user_id = ? AND message_id = ?', [me.userId, id])) {
+      fail('not_found', 'Message not found.');
+    }
     return { message: (await toWire(db, [row], me.userId))[0] };
   });
 
@@ -236,7 +241,8 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: Context) {
     await membership(db, row.conversation_id, me.userId);
     const keys = await checkKeys(row.conversation_id, me, input.keys);
     await db.tx(async (tx) => {
-      await tx.run('UPDATE messages SET ciphertext = ?, nonce = ?, edited_at = CURRENT_TIMESTAMP(3) WHERE id = ?', [decode(input.ciphertext), decode(input.nonce), id]);
+      const result = await tx.run('UPDATE messages SET ciphertext = ?, nonce = ?, edited_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND deleted_at IS NULL', [decode(input.ciphertext), decode(input.nonce), id]);
+      if (!result.affectedRows) fail('bad_request', 'This message cannot be edited.');
       await tx.run('DELETE FROM message_keys WHERE message_id = ?', [id]);
       await insertKeys(tx, id, keys);
       await emit(tx, ctx, 'message.updated', row.conversation_id, await activeMemberIds(tx, row.conversation_id), { messageId: id, change: 'edit' });
@@ -251,26 +257,40 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: Context) {
     const { scope } = z.object({ scope: z.enum(['me', 'everyone']).default('me') }).parse(request.query);
     const { row, member } = await loadOne(id, me);
     if (scope === 'me') {
-      await db.run('INSERT IGNORE INTO message_hidden (user_id, message_id) VALUES (?, ?)', [me.userId, id]);
+      const hidden = await db.tx(async (tx) => {
+        const result = await tx.run('INSERT IGNORE INTO message_hidden (user_id, message_id) VALUES (?, ?)', [me.userId, id]);
+        if (!result.affectedRows) return false;
+        await emit(tx, ctx, 'message.updated', row.conversation_id, [me.userId], { messageId: id, change: 'hide' });
+        return true;
+      });
+      if (hidden) ctx.relay.kick();
       return { ok: true };
     }
-    if (row.kind === 'system' || row.deleted_at) fail('bad_request', 'This message cannot be deleted for everyone.');
+    if (row.kind === 'system') fail('bad_request', 'This message cannot be deleted for everyone.');
     const own = row.sender_id === me.userId;
-    if (own && Date.now() - row.created_at.getTime() > contract.DELETE_FOR_EVERYONE_WINDOW_MS) fail('forbidden', 'Messages can be deleted for everyone within 48 hours.');
     if (!own && !(member.kind === 'group' && isAdmin(member) && !member.left_at)) fail('forbidden', 'You can only delete your own messages for everyone.');
-    const files = (await db.query<{ media_id: string }>('SELECT media_id FROM message_attachments WHERE message_id = ?', [id])).map((a) => a.media_id);
-    await db.tx(async (tx) => {
-      await tx.run('UPDATE messages SET ciphertext = NULL, nonce = NULL, deleted_at = CURRENT_TIMESTAMP(3) WHERE id = ?', [id]);
+    if (row.deleted_at) return { ok: true, deletedAt: row.deleted_at.toISOString() };
+    if (own && Date.now() - row.created_at.getTime() > contract.DELETE_FOR_EVERYONE_WINDOW_MS) fail('forbidden', 'Messages can be deleted for everyone within 48 hours.');
+    const deletedAt = new Date();
+    const files = await db.tx(async (tx) => {
+      const result = await tx.run('UPDATE messages SET ciphertext = NULL, nonce = NULL, system_event = NULL, deleted_at = ? WHERE id = ? AND deleted_at IS NULL', [deletedAt, id]);
+      if (!result.affectedRows) return null;
+      const files = await tx.query<{ media_id: string }>('SELECT media_id FROM message_attachments WHERE message_id = ?', [id]);
       await tx.run('DELETE FROM poll_votes WHERE message_id = ?', [id]);
       await tx.run('DELETE FROM message_keys WHERE message_id = ?', [id]);
       await tx.run('DELETE FROM message_reactions WHERE message_id = ?', [id]);
       await tx.run('DELETE FROM message_attachments WHERE message_id = ?', [id]);
       await tx.run('DELETE FROM conversation_pins WHERE message_id = ?', [id]);
-      await emit(tx, ctx, 'message.updated', row.conversation_id, await activeMemberIds(tx, row.conversation_id), { messageId: id, change: 'delete', by: me.userId });
+      await emit(tx, ctx, 'message.updated', row.conversation_id, await activeMemberIds(tx, row.conversation_id), { messageId: id, change: 'delete', by: me.userId, deletedAt: deletedAt.toISOString() });
+      return files.map((file) => file.media_id);
     });
+    if (files === null) {
+      const { row: current } = await loadOne(id, me);
+      return { ok: true, deletedAt: current.deleted_at?.toISOString() };
+    }
     ctx.relay.kick();
     await ctx.media.release(files);
-    return { ok: true };
+    return { ok: true, deletedAt: deletedAt.toISOString() };
   });
 
   // ───────── Reactions, stars, pins ─────────

@@ -311,7 +311,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     _lastBuilt = i;
                     return KeyedSubtree(key: _rowKeys.putIfAbsent(m.id, GlobalKey.new), child: Column(children: [
                       if (newDay) _DayChip(label: dayLabel(m.time, prefs)),
-                      if (checked && selected.length == 1 && m.kind != 'call')
+                      if (checked && selected.length == 1 && !m.deleted && m.kind != 'call')
                         _FloatingReactions(
                           key: ValueKey(m.id),
                           viewport: _messageViewport,
@@ -390,7 +390,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     );
   }
 
-  bool _selectable(ChatMessage m) => m.kind != 'system' && !m.deleted && m.local == null;
+  bool _selectable(ChatMessage m) => m.kind != 'system' && m.local == null;
 
   void _clearSelection() => setState(selectedIds.clear);
 
@@ -743,7 +743,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final t = context.read<Prefs>().t;
     final mine = m.senderId == chat.me;
     HapticFeedback.mediumImpact();
-    if (m.deleted || m.local != null) {
+    if (m.deleted) {
+      await _delete([m]);
+      return;
+    }
+    if (m.local != null) {
       if (m.local == 'failed') {
         showModalBottomSheet<void>(
           context: context,
@@ -825,9 +829,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final t = context.read<Prefs>().t;
     final c = chat.conversations[widget.conversationId];
     final now = DateTime.now();
-    final forEveryone = messages.every((m) => m.senderId == chat.me
+    final forEveryone = messages.every((m) => !m.deleted && (m.senderId == chat.me
         ? now.difference(m.time).inHours < 48
-        : c?.isGroup == true && c!.isAdmin);
+        : c?.isGroup == true && c!.isAdmin && c.active));
     final scope = await showDialog<String>(
       context: context,
       builder: (dialog) => AlertDialog(

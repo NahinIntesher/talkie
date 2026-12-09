@@ -24,7 +24,7 @@ import Link from 'next/link';
 import { MessageBubble, QUICK_REACTIONS, type BubbleActions } from './message-bubble';
 import { previewText } from './text';
 
-const canSelect = (message: ChatMessage) => message.kind !== 'system' && !message.deletedAt && !message.local && !message.id.startsWith('local:');
+const canSelect = (message: ChatMessage) => message.kind !== 'system' && !message.local && !message.id.startsWith('local:');
 
 export function Thread({ conversationId, onBack, onInfo }: { conversationId: string; onBack: () => void; onInfo: () => void }) {
   const { locale } = useI18n();
@@ -82,7 +82,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const items = thread?.items ?? [];
   const selected = items.filter((message) => selectedIds.includes(message.id) && canSelect(message));
   const selecting = selected.length > 0;
-  const reactionId = selected.length === 1 && selected[0]?.kind !== 'call' ? selected[0]?.id : undefined;
+  const reactionId = selected.length === 1 && !selected[0]?.deletedAt && selected[0]?.kind !== 'call' ? selected[0]?.id : undefined;
   const placeReactions = useCallback(() => {
     const list = scroller.current;
     const anchor = list?.querySelector('[data-reaction-anchor]');
@@ -286,9 +286,9 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
 
   const muted = !!conversation.mutedUntil;
   const now = Date.now();
-  const canDeleteAllForEveryone = selected.every((message) => message.senderId === me
+  const canDeleteAllForEveryone = selected.every((message) => !message.deletedAt && (message.senderId === me
     ? now - new Date(message.createdAt).getTime() < DELETE_FOR_EVERYONE_WINDOW_MS
-    : conversation.kind === 'group' && isAdmin);
+    : conversation.kind === 'group' && isAdmin && conversation.active));
   const runOnMessages = async (messages: ChatMessage[], run: (message: ChatMessage) => Promise<unknown>) => {
     setProcessingSelection(true);
     try {
@@ -686,7 +686,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
         {deleting && (
           <div className="flex flex-col gap-2 px-5 pb-5">
             <p className="mb-2 line-clamp-3 rounded-2xl bg-surface-2 px-4 py-3 text-sm text-muted">{previewText(state, deleting, deleting.body, s)}</p>
-            {!deleting.local && !deleting.deletedAt && (deleting.senderId === me ? Date.now() - new Date(deleting.createdAt).getTime() < 48 * 3600_000 : conversation.kind === 'group' && isAdmin) && (
+            {!deleting.local && !deleting.deletedAt && (deleting.senderId === me ? Date.now() - new Date(deleting.createdAt).getTime() < DELETE_FOR_EVERYONE_WINDOW_MS : conversation.kind === 'group' && isAdmin && conversation.active) && (
               <Button variant="danger" block onClick={() => { void engine.deleteMessage(conversationId, deleting.id, 'everyone').catch(fail); setDeleting(null); }}>
                 {s.deleteForEveryone}
               </Button>
@@ -696,16 +696,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
               block
               onClick={() => {
                 if (deleting.local) engine.discardFailed(deleting);
-                else {
-                  // Gone from the screen at once; the server is asked only after the Undo window (easy reversal).
-                  const id = deleting.id;
-                  const restore = engine.hideMessageLocally(conversationId, id);
-                  let undone = false;
-                  toast(s.messageDeleted, 'info', { label: s.undo, onClick: () => ((undone = true), restore()) });
-                  setTimeout(() => {
-                    if (!undone) void engine.deleteMessage(conversationId, id, 'me').catch((error) => (restore(), fail(error)));
-                  }, 5500);
-                }
+                else void engine.deleteMessage(conversationId, deleting.id, 'me').then(() => toast(s.messageDeleted, 'success')).catch(fail);
                 setDeleting(null);
               }}
             >

@@ -36,23 +36,28 @@ it('creates the previewed link once with the selected access and invitees', asyn
   } as unknown as Context;
   registerMeetingRoutes(app, ctx);
   try {
-    const prepared = await app.inject({ method: 'POST', url: '/meet/meetings/draft' });
-    expect(prepared.statusCode).toBe(200);
+    const origin = await app.listen({ host: '127.0.0.1', port: 0 });
+    const prepared = await fetch(origin + '/meet/meetings/draft', { method: 'POST' });
+    expect(prepared.status).toBe(200);
     expect(run).not.toHaveBeenCalled();
-    const { code, token } = prepared.json<{ code: string; token: string }>();
+    const { code, token } = await prepared.json() as { code: string; token: string };
     const payload = { draftToken: token, access: 'restricted', inviteeIds: ['12'] };
-    const created = await app.inject({ method: 'POST', url: '/meet/meetings', payload });
-    expect(created.statusCode).toBe(201);
-    expect(created.json().meeting).toMatchObject({ code, access: 'restricted', inviteeIds: ['12'] });
+    const create = (user = '11') => fetch(origin + '/meet/meetings', { method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-test-user': user }, body: JSON.stringify(payload) });
+    const created = await create();
+    expect(created.status).toBe(201);
+    const { meeting: saved } = await created.json() as { meeting: { id: string } };
+    expect(saved).toMatchObject({ code, access: 'restricted', inviteeIds: ['12'] });
 
-    const retried = await app.inject({ method: 'POST', url: '/meet/meetings', payload });
-    expect(retried.json().meeting.id).toBe(created.json().meeting.id);
+    const retried = await create();
+    const { meeting: retriedMeeting } = await retried.json() as { meeting: { id: string } };
+    expect(retriedMeeting.id).toBe(saved.id);
     expect(invitees).toEqual(['12']);
     const outbox = run.mock.calls.filter(([sql]) => sql.includes('INSERT INTO outbox'));
     expect(outbox).toHaveLength(1);
 
-    const anotherAccount = await app.inject({ method: 'POST', url: '/meet/meetings', headers: { 'x-test-user': '12' }, payload });
-    expect(anotherAccount.statusCode).toBe(409);
+    const anotherAccount = await create('12');
+    expect(anotherAccount.status).toBe(409);
   } finally {
     await app.close();
   }

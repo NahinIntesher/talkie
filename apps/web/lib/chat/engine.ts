@@ -21,6 +21,7 @@ const olderPages = new Map<string, Promise<boolean>>();
 const catchUps = new Map<string, { task: Promise<void>; rerun: boolean }>();
 const readSent = new Map<string, string>();
 const deliveredSent = new Map<string, string>();
+const messageChanges = new Map<string, string | null>();
 let started = false;
 let startupGeneration = 0;
 let cleanup: Array<() => void> = [];
@@ -28,6 +29,14 @@ let cleanup: Array<() => void> = [];
 const newer = (a: string, b: string) => BigInt(a) > BigInt(b);
 const messageOrder = (a: ChatMessage, b: ChatMessage) =>
   a.local ? (b.local ? 0 : 1) : b.local ? -1 : a.id === b.id ? 0 : newer(a.id, b.id) ? 1 : -1;
+
+function visibleMessage(message: ChatMessage): ChatMessage | null {
+  const deletedAt = messageChanges.get(message.id);
+  if (deletedAt === undefined) return message;
+  if (deletedAt === null) return null;
+  return { ...message, deletedAt, body: null, ciphertext: null, nonce: null, sealedKey: null,
+    systemEvent: null, replyToId: null, forwardedCount: 0, unreadable: undefined, starred: false, reactions: [], pollVotes: [] };
+}
 
 // ───────── Decryption ─────────
 
@@ -121,10 +130,10 @@ async function storeSummaries(summaries: ConversationSummary[], replace = false,
     const receipts = { ...state.receipts };
     const viewing = typeof document !== 'undefined' && document.visibilityState === 'visible' ? state.activeId : null;
     for (const summary of summaries) {
-      const last = summary.lastMessage ? lastBy.get(summary.lastMessage.id) : undefined;
+      const last = summary.lastMessage ? visibleMessage(lastBy.get(summary.lastMessage.id) ?? { ...summary.lastMessage, body: null }) : null;
       // The chat on screen is being read right now; a summary fetched a moment earlier must not bring back its badge.
       const read = summary.id === viewing ? { unreadCount: 0, markedUnread: false } : {};
-      conversations[summary.id] = { ...summary, ...read, lastMessage: last ?? summary.lastMessage, lastBody: last?.body ?? null };
+      conversations[summary.id] = { ...summary, ...read, lastMessage: last, lastBody: last?.body ?? null };
       receipts[summary.id] = summary.receipts;
     }
     return { conversations, receipts };
@@ -200,7 +209,10 @@ export async function openConversation(conversationId: string | null) {
   set({ activeId: conversationId });
   if (!conversationId) return;
   const summary = reloadConversation(conversationId);
-  if (get().threads[conversationId]?.loaded) void loadNewer(conversationId);
+  if (get().threads[conversationId]?.loaded) {
+    void loadNewer(conversationId);
+    void loadOlder(conversationId, true);
+  }
   else await loadOlder(conversationId, true);
   if (!await summary && get().activeId === conversationId && !get().conversations[conversationId]) {
     updateThread(conversationId, { pageFailed: true });
@@ -236,6 +248,7 @@ function updateThread(conversationId: string, patch: Partial<Thread>) {
 }
 
 async function loadPage(conversationId: string, query: string, currentRequest: () => boolean, kind: 'initial' | 'older' | 'newer'): Promise<string | undefined> {
+  const previous = kind === 'initial' ? new Set(get().threads[conversationId]?.items.filter((m) => !m.local).map((m) => m.id)) : null;
   const page = await retryTemporary(() => api<{ messages: WireMessage[]; receipts: Receipts; hasMore: boolean }>(
     `/chat/conversations/${conversationId}/messages?${query}`, { signal: AbortSignal.timeout(12_000) },
   ));
@@ -246,19 +259,28 @@ async function loadPage(conversationId: string, query: string, currentRequest: (
   set((state) => {
     const current = state.threads[conversationId]!;
     const byId = new Map(current.items.map((m) => [m.id, m]));
-    for (const message of decrypted) {
+    if (previous) {
+      const incoming = new Set(page.messages.map((m) => m.id));
+      const oldest = page.messages[0]?.id;
+      for (const id of previous) {
+        if (!incoming.has(id) && (!page.hasMore || (oldest && !newer(oldest, id)))) byId.delete(id);
+      }
+    }
+    const visible = decrypted.map(visibleMessage).filter((m): m is ChatMessage => !!m);
+    for (const message of visible) {
       const known = byId.get(message.id);
       if (!known?.body || !message.unreadable || known.editedAt !== message.editedAt) byId.set(message.id, message);
     }
     const items = [...byId.values()].sort(messageOrder);
-    const newest = decrypted.at(-1);
+    const newest = visible.at(-1);
     const oldest = items.find((m) => !m.local)?.id;
     const summary = state.conversations[conversationId];
     const conversations = newest && summary && (!summary.lastMessage || newer(newest.id, summary.lastMessage.id))
       ? { ...state.conversations, [conversationId]: { ...summary, lastMessage: newest, lastBody: newest.body } }
       : state.conversations;
     const hasMore = kind === 'older' || (kind === 'initial' && (!current.loaded || decrypted[0]?.id === oldest)) ? page.hasMore : current.hasMore;
-    const latestSyncedId = (kind === 'newer' || !current.latestSyncedId) && kind !== 'older' && newest ? newest.id : current.latestSyncedId;
+    const lastSynced = page.messages.at(-1)?.id;
+    const latestSyncedId = (kind === 'newer' || !current.latestSyncedId) && kind !== 'older' && lastSynced ? lastSynced : current.latestSyncedId;
     return { conversations, threads: { ...state.threads, [conversationId]: { ...current, items, hasMore, latestSyncedId, loaded: true } }, receipts: { ...state.receipts, [conversationId]: page.receipts } };
   });
   acknowledgeDelivery(conversationId);
@@ -378,6 +400,9 @@ async function sealAndPost<T>(conversationId: string, body: e2ee.MessageBody, po
 }
 
 function upsertMessage(conversationId: string, message: ChatMessage, replaceId?: string) {
+  const visible = visibleMessage(message);
+  if (!visible) return;
+  message = visible;
   set((state) => {
     const thread = state.threads[conversationId] ?? { items: [], hasMore: false, loaded: false };
     const items = thread.items.filter((m) => m.id !== message.id && m.id !== replaceId);
@@ -625,34 +650,34 @@ export async function editText(conversationId: string, messageId: string, text: 
   upsertMessage(conversationId, { ...message, body });
 }
 
-/**
- * Removes a message from the screen at once and returns a function that puts it back (for Undo). The server is
- * only asked to delete it later, when Undo is no longer possible.
- */
-export function hideMessageLocally(conversationId: string, messageId: string): () => void {
-  const thread = get().threads[conversationId];
-  const message = thread?.items.find((m) => m.id === messageId);
-  if (!thread || !message) return () => {};
+function applyMessageChange(conversationId: string, messageId: string, deletedAt: string | null) {
+  if (messageChanges.get(messageId) === null) return;
+  messageChanges.set(messageId, deletedAt);
+  const wasLast = get().conversations[conversationId]?.lastMessage?.id === messageId;
   set((state) => {
-    const current = state.threads[conversationId];
-    return current ? { threads: { ...state.threads, [conversationId]: { ...current, items: current.items.filter((m) => m.id !== messageId) } } } : {};
+    const thread = state.threads[conversationId];
+    const items = thread?.items.flatMap((message) => message.id === messageId ? (visibleMessage(message) ?? []) : message);
+    const summary = state.conversations[conversationId];
+    const last = wasLast && summary?.lastMessage
+      ? deletedAt === null ? items?.findLast((m) => !m.local) ?? null : visibleMessage({ ...summary.lastMessage, body: summary.lastBody ?? null })
+      : null;
+    return {
+      ...(thread && items ? { threads: { ...state.threads, [conversationId]: { ...thread, items } } } : {}),
+      ...(summary && wasLast ? { conversations: { ...state.conversations, [conversationId]: { ...summary, lastMessage: last, lastBody: last?.body ?? null } } } : {}),
+      ...(deletedAt && state.pins[conversationId]?.includes(messageId) ? {
+        pins: { ...state.pins, [conversationId]: state.pins[conversationId]!.filter((id) => id !== messageId) },
+      } : {}),
+    };
   });
-  return () =>
-    set((state) => {
-      const current = state.threads[conversationId];
-      if (!current || current.items.some((m) => m.id === messageId)) return {};
-      const items = [...current.items, message].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
-      return { threads: { ...state.threads, [conversationId]: { ...current, items } } };
-    });
+  if (wasLast && deletedAt === null) void reloadConversation(conversationId);
 }
 
 export async function deleteMessage(conversationId: string, messageId: string, scope: 'me' | 'everyone') {
-  await api(`/chat/messages/${messageId}?scope=${scope}`, { method: 'DELETE' });
-  if (scope === 'me')
-    set((state) => {
-      const thread = state.threads[conversationId];
-      return thread ? { threads: { ...state.threads, [conversationId]: { ...thread, items: thread.items.filter((m) => m.id !== messageId) } } } : {};
-    });
+  const generation = startupGeneration;
+  const result = await api<{ deletedAt?: string }>(`/chat/messages/${messageId}?scope=${scope}`, { method: 'DELETE' });
+  if (generation !== startupGeneration) return;
+  if (scope === 'me') applyMessageChange(conversationId, messageId, null);
+  else if (result.deletedAt) applyMessageChange(conversationId, messageId, result.deletedAt);
   else await refreshMessage(conversationId, messageId);
 }
 
@@ -705,7 +730,8 @@ async function refreshMessage(conversationId: string, messageId: string) {
 export async function fetchMessage(messageId: string): Promise<ChatMessage | null> {
   try {
     const { message } = await api<{ message: WireMessage }>(`/chat/messages/${messageId}`);
-    return (await decrypt([message]))[0] ?? null;
+    const [decrypted] = await decrypt([message]);
+    return decrypted ? visibleMessage(decrypted) : null;
   } catch {
     return null;
   }
@@ -793,7 +819,7 @@ function bindRealtime() {
     // Catch up on anything missed while offline.
     void loadConversations().then(() => {
       const active = get().activeId;
-      if (active) return loadNewer(active);
+      if (active) return Promise.all([loadNewer(active), loadOlder(active, true)]);
     }).catch(() => {});
   });
 
@@ -805,7 +831,7 @@ function bindRealtime() {
       await loadNewer(conversationId);
     } else {
       const message = await fetchMessage(messageId);
-      if (message) {
+      if (message && !messageChanges.has(messageId)) {
         const summary = get().conversations[conversationId]!;
         set((state) => ({
           conversations: {
@@ -815,7 +841,7 @@ function bindRealtime() {
         }));
       }
     }
-    if (senderId !== me) {
+    if (senderId !== me && !messageChanges.has(messageId)) {
       const summary = get().conversations[conversationId];
       if (summary && get().activeId !== conversationId && get().threads[conversationId]?.loaded)
         set((state) => ({ conversations: { ...state.conversations, [conversationId]: { ...summary, unreadCount: summary.unreadCount + 1 } } }));
@@ -831,7 +857,11 @@ function bindRealtime() {
     }
   });
 
-  on('chat:message-updated', ({ conversationId, messageId, change }: { conversationId: string; messageId: string; change: string }) => {
+  on('chat:message-updated', ({ conversationId, messageId, change, deletedAt }: { conversationId: string; messageId: string; change: string; deletedAt?: string }) => {
+    if (change === 'hide' || (change === 'delete' && deletedAt)) {
+      applyMessageChange(conversationId, messageId, deletedAt ?? null);
+      return;
+    }
     if (change === 'expired') {
       set((state) => {
         const thread = state.threads[conversationId];
@@ -989,6 +1019,7 @@ export function stopChat() {
   catchUps.clear();
   readSent.clear();
   deliveredSent.clear();
+  messageChanges.clear();
   profileRequests = new Set();
   disconnectRealtime();
   resetChat();

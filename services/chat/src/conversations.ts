@@ -43,7 +43,12 @@ interface ConversationRow {
 
 const SUMMARY_SQL = `
   SELECT c.id, c.kind, c.disappearing_seconds, c.updated_at,
-         (SELECT MAX(m.id) FROM messages m WHERE m.conversation_id = c.id) AS last_message_id,
+         (SELECT m.id FROM messages m
+          WHERE m.conversation_id = c.id AND m.id >= cm.cleared_before_message_id
+            AND m.created_at >= cm.joined_at AND (cm.left_at IS NULL OR m.created_at <= cm.left_at)
+            AND (m.expires_at IS NULL OR m.expires_at > CURRENT_TIMESTAMP(3))
+            AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.user_id = cm.user_id AND h.message_id = m.id)
+          ORDER BY m.id DESC LIMIT 1) AS last_message_id,
          cm.role, cm.left_at, cm.muted_until, cm.archived_at, cm.pinned_at, cm.marked_unread,
          COALESCE(sc.user_id, (SELECT o.user_id FROM conversation_members o WHERE o.conversation_id = c.id AND o.user_id <> cm.user_id AND c.kind = 'direct' LIMIT 1)) AS peer_id,
          g.name, g.description, g.avatar_media_id, g.send_policy, g.edit_info_policy, g.add_member_policy, g.approval_required,
@@ -76,6 +81,7 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: Context) {
        JOIN messages m ON m.conversation_id = cm.conversation_id AND m.id > cm.last_read_message_id
                        AND m.sender_id <> cm.user_id AND m.kind <> 'system' AND m.deleted_at IS NULL
        WHERE cm.user_id = ? AND cm.left_at IS NULL AND cm.conversation_id IN (${ids.map(() => '?').join(',')})
+         AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.user_id = cm.user_id AND h.message_id = m.id)
        GROUP BY m.conversation_id`,
       [userId, ...ids],
     );

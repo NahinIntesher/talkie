@@ -100,6 +100,17 @@ class ChatMessage {
   Json? get poll => body?['poll'] as Json?;
   DateTime get time => DateTime.parse(createdAt).toLocal();
 
+  ChatMessage deletedNotice(String at) => ChatMessage(
+        id: id,
+        conversationId: conversationId,
+        senderId: senderId,
+        senderDeviceId: senderDeviceId,
+        kind: kind,
+        createdAt: createdAt,
+        expiresAt: expiresAt,
+        deletedAt: at,
+      );
+
   ChatMessage copyWith({Json? body, String? local, bool clearLocal = false, String? unreadable}) => ChatMessage(
         id: id,
         conversationId: conversationId,

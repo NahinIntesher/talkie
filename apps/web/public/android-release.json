@@ -1,9 +1,9 @@
 {
-  "version": 4054,
-  "versionName": "0.1.4",
-  "minimumSupportedBuild": 4054,
-  "sizeBytes": 66481725,
-  "sha256": "0b1ddb97f94efb702bba9f5b45bf0a8f907712c72f824590049b132c200a5c0e",
+  "version": 4055,
+  "versionName": "0.1.5",
+  "minimumSupportedBuild": 4055,
+  "sizeBytes": 66508125,
+  "sha256": "eafbac639d8ee23ea2c8ff429582033cad9178d5f4c1cbd423a8d734ef0c45b4",
   "abis": [
     "armeabi-v7a",
     "arm64-v8a",
@@ -11,14 +11,12 @@
   ],
   "notes": {
     "en": [
-      "Charcoal dark theme and bright gold Talkie wordmark",
-      "One splash screen with a silent update check",
-      "Meeting link controls and clearer chat receipts"
+      "Message deletion stays in sync with chat history and previews",
+      "Deleted message notices can be removed from your own chat"
     ],
     "bn": [
-      "চারকোল ডার্ক থিম ও উজ্জ্বল গোল্ড Talkie শিরোনাম",
-      "একটি স্প্ল্যাশ স্ক্রিনের আড়ালে আপডেট যাচাই",
-      "মিটিং লিংকের নতুন নিয়ন্ত্রণ ও পরিষ্কার চ্যাট টিক"
+      "মেসেজ মুছলে চ্যাট ও প্রিভিউ আপডেট হয়",
+      "মুছে ফেলা মেসেজের নোটিশ নিজের চ্যাট থেকে সরানো যায়"
     ]
   }
 }
