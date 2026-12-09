@@ -940,6 +940,7 @@ class _LobbyState extends State<_Lobby> {
   }
 
   Future<void> _sync() async {
+    if (!mounted) return;
     final m = context.read<Meeting>();
     if (m.camOn && preview == null && !starting) {
       starting = true;
@@ -1019,6 +1020,8 @@ class _LobbyState extends State<_Lobby> {
           ),
           const SizedBox(height: 20),
           Text(t('যোগ দিতে প্রস্তুত?', 'Ready to join?'), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          _LobbyPresence(key: ValueKey(m.code), code: m.code),
           const SizedBox(height: 6),
           InkWell(
             borderRadius: BorderRadius.circular(12),
@@ -1054,6 +1057,104 @@ class _LobbyState extends State<_Lobby> {
           ),
         ]),
       ),
+    );
+  }
+}
+
+class _LobbyPresence extends StatefulWidget {
+  const _LobbyPresence({super.key, required this.code});
+  final String code;
+
+  @override
+  State<_LobbyPresence> createState() => _LobbyPresenceState();
+}
+
+class _LobbyPresenceState extends State<_LobbyPresence> with WidgetsBindingObserver {
+  late final Timer _poll;
+  ({int count, List<String> ids})? _presence;
+  bool _loading = false;
+  bool _unavailable = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _poll = Timer.periodic(const Duration(seconds: 12), (_) => _refresh());
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (!mounted || _loading || (state != null && state != AppLifecycleState.resumed)) return;
+    _loading = true;
+    final chat = context.read<Chat>();
+    try {
+      final result = await api.get('/meet/meetings/${widget.code}/lobby').timeout(const Duration(seconds: 10));
+      if (!mounted) return;
+      final ids = (result['participantIds'] as List).cast<String>();
+      setState(() {
+        _presence = (count: result['participantCount'] as int, ids: ids);
+        _unavailable = false;
+      });
+      unawaited(chat.loadProfiles(ids));
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _presence = null;
+          _unavailable = true;
+        });
+      }
+    } finally {
+      _loading = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  @override
+  void dispose() {
+    _poll.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = context.watch<Prefs>();
+    final chat = context.watch<Chat>();
+    final t = prefs.t;
+    final presence = _presence;
+    String number(int n) => MaterialLocalizations.of(context).formatDecimal(n);
+    final names = [
+      for (final id in presence?.ids ?? const <String>[])
+        if (chat.profiles[id] case final Profile profile) profile,
+    ];
+    final more = (presence?.count ?? 0) - names.length;
+    return Semantics(
+      liveRegion: true,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (names.isNotEmpty) ...[
+          Wrap(alignment: WrapAlignment.center, spacing: 5, children: [
+            for (final profile in names) Avatar(name: profile.name, url: profile.avatarUrl, size: 26),
+          ]),
+          const SizedBox(height: 4),
+        ],
+        Text(
+          switch (presence?.count) {
+            null => _unavailable ? t('কারা আছেন দেখা যাচ্ছে না', 'Couldn’t check who’s here') : t('কারা আছেন দেখা হচ্ছে…', 'Checking who’s here…'),
+            0 => t('এখনো কেউ মিটিংয়ে যোগ দেননি', 'No one has joined yet'),
+            final int count when names.isEmpty => t('${number(count)} জন মিটিংয়ে আছেন', '${number(count)} in the meeting'),
+            _ => '${names.map((profile) => profile.name).join(', ')}${more > 0 ? t(' ও আরও ${number(more)} জন', ' and ${number(more)} more') : ''}',
+          },
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.3),
+        ),
+      ]),
     );
   }
 }

@@ -39,14 +39,14 @@ const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\
 
 /** Text with tappable links and group members' @names in bold. */
 const linkify = (text: string, names: string[] = []) => {
-  const mention = names.length ? new RegExp(`(@(?:${[...names].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')}))`, 'g') : null;
+  const mention = names.length ? new RegExp(`(@(?:${[...names].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')}))(?![\\p{L}\\p{M}\\p{N}_\\u200c\\u200d])`, 'gu') : null;
   return text.split(/(https?:\/\/[^\s]+)/g).flatMap((part, index) =>
     /^https?:\/\//.test(part) ? (
       <a key={index} href={part} target="_blank" rel="noopener noreferrer nofollow" className="break-all underline underline-offset-2 hover:opacity-80">
         {part}
       </a>
     ) : mention && part.includes('@') ? (
-      part.split(mention).map((piece, at) => (at % 2 ? <strong key={`${index}-${at}`} className="font-extrabold">{piece}</strong> : piece))
+      part.split(mention).map((piece, at) => (at % 2 ? <strong key={`${index}-${at}`} className="font-bold">{piece}</strong> : piece))
     ) : (
       part
     ),
@@ -242,7 +242,7 @@ export const MessageBubble = memo(function MessageBubble({
                 ),
               )}
               {poll && <PollView poll={poll} conversationId={conversationId} messageId={message.id} votes={message.pollVotes ?? []} mine={mine} />}
-              {text && <p className={clsx('break-words whitespace-pre-wrap', media && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text, mentionNames)}</p>}
+              {text && <p className={clsx('break-words font-normal [letter-spacing:normal] whitespace-pre-wrap', media && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text, mentionNames)}</p>}
             </>
           ) : (
             <p className="flex items-center gap-1.5 text-[0.9rem] leading-snug">

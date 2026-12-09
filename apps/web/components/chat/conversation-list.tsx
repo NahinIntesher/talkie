@@ -313,7 +313,7 @@ const Row = memo(function Row({
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-2">
-          <span className={clsx('truncate text-[0.98rem]', unread ? 'font-bold' : 'font-semibold')}>{title}</span>
+          <span className={clsx('truncate text-[0.98rem]', unread ? 'font-bold' : 'font-medium')}>{title}</span>
           {last && <span className={clsx('shrink-0 text-xs', unread ? 'font-semibold text-brand' : 'text-subtle')}>{listTime(last.createdAt, locale)}</span>}
         </span>
         <span className="mt-0.5 flex items-center gap-1.5">

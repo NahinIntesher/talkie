@@ -20,9 +20,9 @@ enum ChatThemePreset {
     0xfff6efe6,
     0xffffcd57,
     0xff10191e,
-    0xffa05027,
+    0xff735015,
     0xff2a1700,
-    0xfffff8f0,
+    0xffffffff,
   ),
   sage(
     'সেইজ',
@@ -175,7 +175,7 @@ enum ChatThemePreset {
       bubble: bubble,
       ink: ink,
       meta: this == gold
-          ? (dark ? const Color(0xffffeadb) : const Color(0xff634020))
+          ? (dark ? const Color(0xfff8e8bc) : const Color(0xff634020))
           : ink,
       receipt: contrast >= 4.5 ? candidate : ink,
       incoming: dark ? const Color(0xff242a30) : Colors.white,

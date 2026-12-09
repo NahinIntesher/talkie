@@ -567,8 +567,8 @@ class _ChatRow extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: p.text))),
-                if (last != null) Text(listTime(last.time, prefs), style: TextStyle(fontSize: 12, fontWeight: unread ? FontWeight.w800 : FontWeight.w600, color: unread ? p.brand : p.subtle)),
+                Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, fontWeight: unread ? FontWeight.w700 : FontWeight.w500, color: p.text))),
+                if (last != null) Text(listTime(last.time, prefs), style: TextStyle(fontSize: 12, fontWeight: unread ? FontWeight.w600 : FontWeight.w400, color: unread ? p.brand : p.subtle)),
               ]),
               const SizedBox(height: 3),
               Row(children: [
@@ -579,7 +579,7 @@ class _ChatRow extends StatelessWidget {
                     line,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, color: typing.isNotEmpty ? p.brand : (unread ? p.text : p.muted), fontWeight: typing.isNotEmpty || unread ? FontWeight.w700 : FontWeight.w500),
+                    style: TextStyle(fontSize: 14, color: typing.isNotEmpty ? p.brand : (unread ? p.text : p.muted), fontWeight: typing.isNotEmpty || unread ? FontWeight.w500 : FontWeight.w400),
                   ),
                 ),
                 if (muted) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(LucideIcons.bellOff, size: 15, color: p.subtle)),

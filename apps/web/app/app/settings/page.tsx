@@ -67,7 +67,7 @@ export default function SettingsPage() {
             <Avatar name={user.displayName} src={user.avatarUrl} size={52} />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-bold">{user.displayName}</span>
-              <span className="block truncate text-sm font-semibold text-subtle">@{user.username}</span>
+              <span className="block truncate text-sm text-subtle">@{user.username}</span>
             </span>
           </button>
         )}
@@ -708,7 +708,7 @@ function NotificationSection() {
             ['calls', t('কল', 'Calls')],
             ['showPreview', t('মেসেজ প্রিভিউ', 'Message previews')],
           ] as const).map(([key, label]) => <div key={key} className="flex items-center justify-between gap-4 py-3">
-            <span className="font-semibold">{label}</span>
+            <span className="font-medium">{label}</span>
             <Switch checked={prefs[key]} label={label} onChange={(enabled) => void save({ ...prefs, [key]: enabled })} />
           </div>)}
           <Button variant="ghost" onClick={() => void save(notificationDefaults)}>{t('ডিফল্ট ফিরিয়ে আনুন', 'Reset preferences')}</Button>

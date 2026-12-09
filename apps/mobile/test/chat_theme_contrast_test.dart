@@ -44,12 +44,14 @@ void main() {
     }
   });
 
-  test('Talkie Gold matches the approved demo in both modes', () {
+  test('Talkie Gold retains its light palette and strengthens dark message contrast', () {
     final light = ChatThemePreset.resolve(null).colors(Brightness.light);
     final dark = ChatThemePreset.resolve(null).colors(Brightness.dark);
 
     expect(light.bubble, const Color(0xffffcd57));
-    expect(dark.bubble, const Color(0xffa05027));
+    expect(dark.bubble, const Color(0xff735015));
+    expect(dark.ink, Colors.white);
+    expect(contrast(dark.ink, dark.bubble), greaterThanOrEqualTo(7));
     expect(light.doodle, 'gold-light');
     expect(dark.doodle, 'gold-dark');
   });

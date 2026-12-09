@@ -34,9 +34,9 @@
   --ring: rgba(217, 119, 6, 0.4);
   /* Focused text field: one 1 px gold hairline in place of the border. */
   --ring-field: rgba(217, 119, 6, 0.55);
-  --bubble-out: #fbbf24;
+  --bubble-out: #ffcd57;
   --bubble-out-text: #2a1700;
-  --bubble-out-meta: rgba(42, 23, 0, 0.62);
+  --bubble-out-meta: #634020;
   /* Shades of the own-bubble text colour, for marks inside your own messages (play button, waveform, poll bars). */
   --bubble-ink-12: color-mix(in srgb, var(--bubble-out-text) 12%, transparent);
   --bubble-ink-20: color-mix(in srgb, var(--bubble-out-text) 20%, transparent);
@@ -82,9 +82,9 @@
   --warning: #f5b544;
   --ring: rgba(251, 191, 36, 0.45);
   --ring-field: rgba(251, 191, 36, 0.5);
-  --bubble-out: #4d3a12;
-  --bubble-out-text: #fdf2d8;
-  --bubble-out-meta: rgba(253, 242, 216, 0.72);
+  --bubble-out: #735015;
+  --bubble-out-text: #ffffff;
+  --bubble-out-meta: #f8e8bc;
   /* Shades of the own-bubble text colour, for marks inside your own messages (play button, waveform, poll bars). */
   --bubble-ink-12: color-mix(in srgb, var(--bubble-out-text) 12%, transparent);
   --bubble-ink-20: color-mix(in srgb, var(--bubble-out-text) 20%, transparent);

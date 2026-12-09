@@ -575,6 +575,51 @@ export function registerMeetingRoutes(app: FastifyInstance, ctx: Context, hooks:
     return people;
   };
 
+  // Viewers of the same lobby share a short-lived media snapshot.
+  const lobbyConnections = new Map<string, { expires: number; people: Promise<Set<string>> }>();
+  const lobbyConnectedTo = (session: SessionRow) => {
+    const cached = lobbyConnections.get(session.id);
+    if (cached && cached.expires > Date.now()) return cached.people;
+    const snapshot = {
+      expires: Date.now() + 5_000,
+      people: connectedTo(session).catch((error: unknown) => {
+        if (lobbyConnections.get(session.id) === snapshot) lobbyConnections.delete(session.id);
+        throw error;
+      }),
+    };
+    lobbyConnections.delete(session.id);
+    if (lobbyConnections.size >= 128) lobbyConnections.delete(lobbyConnections.keys().next().value!);
+    lobbyConnections.set(session.id, snapshot);
+    return snapshot.people;
+  };
+
+  app.get('/meet/meetings/:code/lobby', auth, async (request, reply): Promise<contract.MeetingLobbyPresence> => {
+    reply.header('Cache-Control', 'private, no-store');
+    const me = caller(request);
+    const meeting = await meetingByCode((request.params as { code: string }).code);
+    const session = meeting.status === 'cancelled' ? null : await liveSession(meeting.id);
+    if (!session) return { participantCount: 0, participantIds: [] };
+
+    const connected = await lobbyConnectedTo(session).catch(() =>
+      fail('unavailable', 'Meeting presence is temporarily unavailable.'));
+    const rows = await db.query<Pick<ParticipantRow, 'user_id' | 'admission'>>(
+      `SELECT user_id, admission FROM meeting_participants
+       WHERE session_id = ? AND (user_id = ? OR admission = 'admitted')
+       ORDER BY last_joined_at, user_id`,
+      [session.id, me.userId],
+    );
+    const people = rows.filter((row) => row.user_id !== me.userId && row.admission === 'admitted' && connected.has(row.user_id));
+    if (people.length === 0) return { participantCount: 0, participantIds: [] };
+
+    const admission = rows.find((row) => row.user_id === me.userId)?.admission;
+    const showNames = admission !== 'denied' && admission !== 'removed' && (
+      (await roleOf(meeting, me.userId)) !== 'participant' ||
+      !!await db.one('SELECT 1 FROM meeting_invitees WHERE meeting_id = ? AND user_id = ?', [meeting.id, me.userId]) ||
+      (meeting.access === 'open' && !(await controls(meeting.id)).locked)
+    );
+    return { participantCount: people.length, participantIds: showNames ? people.slice(0, 2).map((row) => row.user_id) : [] };
+  });
+
   /**
    * Cleans up after people who closed the tab or lost the network without pressing Leave, and ends
    * sessions nobody is in any more, so a meeting never shows as live with people who are gone.

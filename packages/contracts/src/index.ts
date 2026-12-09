@@ -501,6 +501,11 @@ export interface MeetingParticipantInfo {
   joinedAt: string | null;
 }
 
+export interface MeetingLobbyPresence {
+  participantCount: number;
+  participantIds: string[];
+}
+
 export type JoinResult =
   | { state: 'admitted'; participantId: string; sessionId: string; role: MeetingRole; grant: MediaGrant }
   | { state: 'waiting'; participantId: string; sessionId: string }

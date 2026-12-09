@@ -167,7 +167,7 @@ class SettingsScreen extends StatelessWidget {
           },
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(title, style: Theme.of(sheet).textTheme.titleLarge)),
-            for (final e in options.entries) RadioListTile<T>(value: e.key, title: Text(e.value, style: const TextStyle(fontWeight: FontWeight.w700))),
+            for (final e in options.entries) RadioListTile<T>(value: e.key, title: Text(e.value)),
           ]),
         ),
       ),
@@ -299,9 +299,9 @@ class _Row extends StatelessWidget {
         decoration: BoxDecoration(color: danger ? p.danger : (tone ?? p.brand2), borderRadius: BorderRadius.circular(10)),
         child: Icon(icon, size: 18, color: Colors.white),
       ),
-      title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+      title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w500, color: color)),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (value != null) Text(value!, style: TextStyle(color: p.subtle, fontWeight: FontWeight.w600)),
+        if (value != null) Text(value!, style: TextStyle(color: p.subtle)),
         if (!danger) Icon(LucideIcons.chevronRight, size: 18, color: p.subtle),
       ]),
     );

@@ -1,19 +1,19 @@
 {
-  "version": 4051,
-  "versionName": "0.1.1",
-  "minimumSupportedBuild": 4051,
+  "version": 4052,
+  "versionName": "0.1.2",
+  "minimumSupportedBuild": 4052,
   "sizeBytes": 53257283,
-  "sha256": "6ae278cd6945ef351a41a7b81b17c40abbebdf7300b80519f13fb25c439dd2ff",
+  "sha256": "febf729bb0b45a59b2456f44ad0105db04a329ff178c69dacf4d013bfacb96d3",
   "notes": {
     "bn": [
-      "নোটিফিকেশন থেকে চ্যাট খোলার সমস্যা ঠিক করা হয়েছে",
-      "ছবি ও ভিডিও অ্যালবামের নতুন লেআউট ও চ্যাট গ্যালারি",
-      "কলের মান, ডিভাইস ফন্ট ও নোটিফিকেশন সেটিংস"
+      "মিটিংয়ে যোগ দেওয়ার আগে কারা আছেন দেখুন",
+      "লাইট ও ডার্ক মোডে টকি গোল্ড মেসেজ বাবল",
+      "বাংলা মেসেজের স্পষ্ট অক্ষর ও সাধারণ লেখায় হালকা ফন্ট"
     ],
     "en": [
-      "Fixed opening a chat from a message notification",
-      "Responsive photo and video albums with a conversation gallery",
-      "Call quality, device fonts, and notification preferences"
+      "See who is in the meeting before you join",
+      "Talkie Gold message bubbles in light and dark mode",
+      "Clearer Bangla message text and lighter everyday labels"
     ]
   }
 }

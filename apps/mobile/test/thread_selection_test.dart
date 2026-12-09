@@ -13,6 +13,7 @@ import 'package:talkie/screens/chats.dart';
 import 'package:talkie/screens/thread.dart';
 import 'package:talkie/ui/chat_theme.dart';
 import 'package:talkie/ui/format.dart';
+import 'package:talkie/ui/theme.dart';
 import 'package:talkie/ui/widgets.dart';
 
 class _TestChat extends Chat {
@@ -37,6 +38,34 @@ class _TestChat extends Chat {
 
 void main() {
   setUpAll(() => initializeDateFormatting('en'));
+
+  testWidgets('Bangla message text has regular weight and keeps combining marks in the same span', (tester) async {
+    const text = 'বাংলা যুক্তাক্ষর @নামি এবং @নাম';
+    final prefs = Prefs()..locale = 'en';
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'group', 'active': true});
+    chat.members['10'] = [Member('1', 'member'), Member('2', 'member'), Member('3', 'member')];
+    chat.profiles['2'] = Profile({'id': '2', 'displayName': 'নাম'});
+    chat.threads['10'] = Thread()..loaded = true..items = [
+      ChatMessage(id: '11', conversationId: '10', senderId: '1', senderDeviceId: '3',
+        kind: 'text', createdAt: '2026-12-03T10:01:00Z', body: {'text': text}),
+    ];
+    await tester.pumpWidget(MultiProvider(
+      providers: [ChangeNotifierProvider<Chat>.value(value: chat), ChangeNotifierProvider<Prefs>.value(value: prefs)],
+      child: MaterialApp(theme: buildTheme(Brightness.dark, bangla: false),
+        home: const ThreadScreen(conversationId: '10')),
+    ));
+    final message = find.byWidgetPredicate((widget) => widget is Text && widget.textSpan?.toPlainText() == text);
+    final span = tester.widget<Text>(message).textSpan! as TextSpan;
+    expect(span.style?.fontWeight, FontWeight.w400);
+    expect(span.style?.letterSpacing, 0);
+    expect(span.style?.color, Colors.white);
+    final parts = span.children!.cast<TextSpan>();
+    expect(parts.map((part) => part.text), ['বাংলা যুক্তাক্ষর @নামি এবং ', '@নাম']);
+    expect(parts.last.style?.fontWeight, FontWeight.w700);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final group in [false, true]) {
     testWidgets('chat cards keep photo time inside the album and group-only avatars ($group)', (tester) async {
       tester.view.devicePixelRatio = 1;

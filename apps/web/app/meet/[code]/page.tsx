@@ -6,11 +6,14 @@ import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
 import { ArrowLeft, Ban, Check, CheckCircle2, ChevronDown, Copy, Globe, Hourglass, Lock, Mic, MicOff, Smartphone, Sparkles, Users, Video, VideoOff } from 'lucide-react';
+import type { MeetingLobbyPresence } from '@talkie/contracts';
 import { Avatar, Button, Logo } from '@/components/ui/primitives';
 import { PreferenceControls } from '@/components/ui/preferences';
 import { MeetingRoom } from '@/components/meet/room';
 import { useI18n } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
+import { api } from '@/lib/api';
+import { loadProfiles } from '@/lib/chat/engine';
 import { nameOf, useChat } from '@/lib/chat/store';
 import { join, leave, loadMeeting, resetMeet, setPreview, useMeet } from '@/lib/meet/engine';
 import { setTabTitle } from '@/lib/tab-title';
@@ -20,7 +23,10 @@ const copy = {
     ready: 'Ready to join?',
     host: 'Hosted by {name}',
     inCall: '{n} in the meeting',
-    nobody: 'No one else is here yet',
+    nobody: 'No one has joined yet',
+    checkingPresence: 'Checking who’s here…',
+    presenceUnavailable: 'Couldn’t check who’s here',
+    morePeople: ' and {n} more',
     joinNow: 'Join now',
     ask: 'Ask to join',
     asking: 'Asking to be let in…',
@@ -50,7 +56,10 @@ const copy = {
     ready: 'যোগ দিতে প্রস্তুত?',
     host: 'হোস্ট: {name}',
     inCall: 'মিটিংয়ে {n} জন আছেন',
-    nobody: 'এখনো আর কেউ নেই',
+    nobody: 'এখনো কেউ মিটিংয়ে যোগ দেননি',
+    checkingPresence: 'কারা আছেন দেখা হচ্ছে…',
+    presenceUnavailable: 'কারা আছেন দেখা যাচ্ছে না',
+    morePeople: ' ও আরও {n} জন',
     joinNow: 'এখনই যোগ দিন',
     ask: 'যোগ দেওয়ার অনুরোধ',
     asking: 'ঢোকার অনুমতি চাওয়া হচ্ছে…',
@@ -285,12 +294,7 @@ function Lobby() {
               <p className="text-sm font-semibold text-subtle">{locale === 'bn' ? 'হোস্ট' : 'Host'}</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-2 text-muted">
-              <Users className="size-5" aria-hidden />
-            </span>
-            <p className="min-w-0 font-semibold text-muted">{meeting.participantCount ? t.inCall.replace('{n}', String(meeting.participantCount)) : t.nobody}</p>
-          </div>
+          <LobbyPresence key={meeting.code} code={meeting.code} />
         </div>
         {error && <p role="alert" className="mt-5 rounded-2xl bg-danger-soft px-4 py-3 text-sm font-semibold text-danger">{error}</p>}
         <Button size="lg" block className="mt-6" loading={phase === 'joining'} onClick={() => void join({ mic, cam, blur, videoDevice: videoDevice || undefined, audioDevice: audioDevice || undefined })}>
@@ -309,6 +313,71 @@ function Lobby() {
         </Link>
       </div>
     </motion.div>
+  );
+}
+
+function LobbyPresence({ code }: { code: string }) {
+  const { locale, digits } = useI18n();
+  const t = copy[locale];
+  const profiles = useChat((state) => state.profiles);
+  const [presence, setPresence] = useState<MeetingLobbyPresence | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+
+  useEffect(() => {
+    let pending: AbortController | null = null;
+    const refresh = async () => {
+      if (pending || document.visibilityState !== 'visible') return;
+      const request = new AbortController();
+      pending = request;
+      const timeout = window.setTimeout(() => request.abort(), 10_000);
+      try {
+        const next = await api<MeetingLobbyPresence>(`/meet/meetings/${encodeURIComponent(code)}/lobby`, { signal: request.signal });
+        if (pending !== request) return;
+        setPresence(next);
+        setUnavailable(false);
+        void loadProfiles(next.participantIds);
+      } catch {
+        if (pending === request) {
+          setPresence(null);
+          setUnavailable(true);
+        }
+      } finally {
+        window.clearTimeout(timeout);
+        if (pending === request) pending = null;
+      }
+    };
+    const check = () => void refresh();
+    check();
+    const timer = window.setInterval(check, 12_000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      const request = pending;
+      pending = null;
+      request?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [code]);
+
+  const people = (presence?.participantIds ?? []).flatMap((id) => profiles[id] ? [profiles[id]] : []);
+  const extra = (presence?.participantCount ?? 0) - people.length;
+  const label = !presence ? (unavailable ? t.presenceUnavailable : t.checkingPresence)
+    : presence.participantCount === 0 ? t.nobody
+      : !people.length ? t.inCall.replace('{n}', digits(presence.participantCount))
+        : people.map((person) => person.displayName || person.username).join(', ') + (extra > 0 ? t.morePeople.replace('{n}', digits(extra)) : '');
+  return (
+    <div className="flex min-h-10 items-center gap-3" role="status">
+      {people.length ? (
+        <span className="flex shrink-0 -space-x-2" aria-hidden>
+          {people.map((person) => <Avatar key={person.id} name={person.displayName || person.username} src={person.avatarUrl} size={30} className="ring-2 ring-surface" />)}
+        </span>
+      ) : (
+        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-2 text-muted">
+          <Users className="size-5" aria-hidden />
+        </span>
+      )}
+      <p className="min-w-0 text-sm text-muted [overflow-wrap:anywhere]">{label}</p>
+    </div>
   );
 }
 

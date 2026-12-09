@@ -298,7 +298,7 @@ export function Composer({
                 }}
                 placeholder={s.message}
                 aria-label={s.message}
-                className="max-h-42 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-[0.97rem] leading-6 outline-none placeholder:text-subtle"
+                className="max-h-42 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-[0.97rem] font-normal leading-6 [letter-spacing:normal] outline-none placeholder:text-subtle"
               />
               {!editing && (
                 <div className="shrink-0 [&>div>div[role=menu]]:top-auto [&>div>div[role=menu]]:bottom-full [&>div>div[role=menu]]:mb-2">

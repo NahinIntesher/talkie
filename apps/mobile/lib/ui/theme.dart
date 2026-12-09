@@ -87,12 +87,14 @@ ThemeData buildTheme(Brightness brightness, {required bool bangla, String? font}
     scaffoldBackgroundColor: p.bg,
     colorScheme: ColorScheme.fromSeed(seedColor: p.brand, brightness: brightness).copyWith(primary: p.brand, surface: p.surface, error: p.danger),
     textTheme: text.copyWith(
-      headlineMedium: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.5),
-      titleLarge: text.titleLarge?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.3),
-      titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-      bodyMedium: text.bodyMedium?.copyWith(fontSize: 15, fontWeight: FontWeight.w500),
+      headlineMedium: text.headlineMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: bangla ? 0 : -0.5),
+      titleLarge: text.titleLarge?.copyWith(fontWeight: FontWeight.w600, letterSpacing: bangla ? 0 : -0.3),
+      titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w600, letterSpacing: 0),
+      bodyLarge: text.bodyLarge?.copyWith(letterSpacing: 0),
+      bodyMedium: text.bodyMedium?.copyWith(fontSize: 15, fontWeight: FontWeight.w400, letterSpacing: 0),
+      bodySmall: text.bodySmall?.copyWith(letterSpacing: 0),
     ),
-    appBarTheme: AppBarTheme(systemOverlayStyle: _bars(brightness), backgroundColor: p.bg, toolbarHeight: 64, foregroundColor: p.text, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleLarge?.copyWith(fontSize: 23, fontWeight: FontWeight.w800, letterSpacing: -0.4, height: 1.25, leadingDistribution: TextLeadingDistribution.even)),
+    appBarTheme: AppBarTheme(systemOverlayStyle: _bars(brightness), backgroundColor: p.bg, toolbarHeight: 64, foregroundColor: p.text, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleLarge?.copyWith(fontSize: 23, fontWeight: FontWeight.w600, letterSpacing: bangla ? 0 : -0.4, height: 1.25, leadingDistribution: TextLeadingDistribution.even)),
     dividerTheme: DividerThemeData(color: p.border, thickness: 1, space: 1),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -102,7 +104,7 @@ ThemeData buildTheme(Brightness brightness, {required bool bangla, String? font}
       // A focused field: one thin gold line, no heavy outline (same as the web app).
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: p.brand.withValues(alpha: 0.6), width: 1)),
       errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: p.danger, width: 1.5)),
-      hintStyle: TextStyle(color: p.subtle, fontWeight: FontWeight.w500),
+      hintStyle: TextStyle(color: p.subtle, fontWeight: FontWeight.w400),
     ),
     snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: p.text, contentTextStyle: TextStyle(color: p.bg, fontWeight: FontWeight.w600), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
     bottomSheetTheme: BottomSheetThemeData(backgroundColor: p.surface, showDragHandle: true, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28)))),

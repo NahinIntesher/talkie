@@ -61,8 +61,8 @@ class _MessageBubbleState extends State<MessageBubble> {
 
     final time = Wrap(spacing: 3, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.end, children: [
       if (m.starred) Icon(LucideIcons.star, size: 11, color: meta),
-      if (m.editedAt != null && !m.deleted) Text('${t('সম্পাদিত', 'edited')} · ', style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
-      Text(clock(m.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600, shadows: overlayTime ? const [Shadow(color: Color(0x99000000), blurRadius: 4)] : null)),
+      if (m.editedAt != null && !m.deleted) Text('${t('সম্পাদিত', 'edited')} · ', style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w400)),
+      Text(clock(m.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: overlayTime ? FontWeight.w500 : FontWeight.w400, shadows: overlayTime ? const [Shadow(color: Color(0x99000000), blurRadius: 4)] : null)),
       if (mine) Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: overlayTime, color: meta, readColor: overlayTime ? const Color(0xffc7f0ff) : colors.receipt),
     ]);
 
@@ -390,11 +390,15 @@ class _LinkText extends StatelessWidget {
     final names = {for (final m in members) chat.nameOf(m.userId, you: chat.profiles[m.userId]?.name ?? '')}
       ..removeWhere((n) => n.isEmpty || n == '…');
     final sorted = names.toList()..sort((a, b) => b.length.compareTo(a.length));
-    final pattern = RegExp('@(${sorted.map(RegExp.escape).join('|')})');
+    if (sorted.isEmpty) {
+      spans.add(TextSpan(text: part));
+      return;
+    }
+    final pattern = RegExp('@(${sorted.map(RegExp.escape).join('|')})' r'(?![\p{L}\p{M}\p{N}_\u200c\u200d])', unicode: true);
     var at = 0;
     for (final match in pattern.allMatches(part)) {
       if (match.start > at) spans.add(TextSpan(text: part.substring(at, match.start)));
-      spans.add(TextSpan(text: match[0], style: const TextStyle(fontWeight: FontWeight.w800)));
+      spans.add(TextSpan(text: match[0], style: const TextStyle(fontWeight: FontWeight.w700)));
       at = match.end;
     }
     if (at < part.length) spans.add(TextSpan(text: part.substring(at)));
@@ -429,7 +433,9 @@ class _LinkText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final emojiOnly = text.runes.length <= 3 && !RegExp(r'[A-Za-z0-9ঀ-৿]').hasMatch(text);
-    final style = TextStyle(color: color, fontSize: emojiOnly ? 38 : 15.5, height: 1.35, fontWeight: FontWeight.w500);
+    // Material's default letter spacing can separate Bengali headline strokes.
+    final style = TextStyle(color: color, fontSize: emojiOnly ? 38 : 15.5, height: 1.4,
+      fontWeight: FontWeight.w400, letterSpacing: 0);
     final spans = <InlineSpan>[];
     var last = 0;
     for (final match in _link.allMatches(text)) {

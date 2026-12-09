@@ -5,7 +5,7 @@ import { Check } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 
 const presets = {
-  gold: { en: 'Talkie Gold', bn: 'টকি গোল্ড', paper: ['#f6efe6', '#10191e'], bubble: ['#ffcd57', '#a05027'], ink: ['#2a1700', '#fff8f0'] },
+  gold: { en: 'Talkie Gold', bn: 'টকি গোল্ড', paper: ['#f6efe6', '#10191e'], bubble: ['#ffcd57', '#735015'], ink: ['#2a1700', '#ffffff'] },
   sage: { en: 'Soft Sage', bn: 'সেইজ', paper: ['#e5ece2', '#14221e'], bubble: ['#c5edbd', '#225341'], ink: ['#163526', '#e9fff1'] },
   sand: { en: 'Warm Sand', bn: 'বালুকাবেলা', paper: ['#f2e9de', '#261f1b'], bubble: ['#efdbb4', '#5a412d'], ink: ['#3e2b1d', '#fff0de'] },
   ocean: { en: 'Blue Hour', bn: 'নীল সন্ধ্যা', paper: ['#e3edf9', '#122032'], bubble: ['#c5dafa', '#244771'], ink: ['#172b4d', '#e7f2ff'] },
@@ -73,7 +73,7 @@ export function chatThemeStyle(preset: Preset, preview = false): CSSProperties {
     '--wallpaper': `light-dark(${paper.join(', ')})`,
     '--bubble-out': `light-dark(${bubble.join(', ')})`,
     '--bubble-out-text': `light-dark(${ink.join(', ')})`,
-    '--bubble-out-meta': preset === 'gold' ? 'light-dark(#634020, #ffeadb)' : 'var(--bubble-out-text)',
+    '--bubble-out-meta': preset === 'gold' ? 'light-dark(#634020, #f8e8bc)' : 'var(--bubble-out-text)',
     '--bubble-out-receipt': `light-dark(${receiptColors[preset]})`,
     '--chat-doodle': preset === 'gold' ? 'var(--gold-chat-doodle)' : 'doodle' in theme ? `url('/chat-wallpapers/${preset}.png')` : 'initial',
     '--chat-doodle-size': preset === 'gold' ? (preview ? '52px 49px' : '104px 98px') : 'doodle' in theme ? (preview ? '57.6px 54.4px' : '115.2px 108.8px') : '26px 26px',
