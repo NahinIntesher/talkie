@@ -123,6 +123,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final items = thread?.items ?? [];
     final selected = items.where((m) => selectedIds.contains(m.id) && _selectable(m)).toList();
     final selecting = selected.isNotEmpty;
+    final pins = chat.activePins(widget.conversationId);
+    final pinnedIds = pins.map((pin) => pin.id).toSet();
+    final canPin = _canManagePins && selecting && selected.every((message) => !message.deleted);
+    final unpinSelection = canPin && selected.every((message) => pinnedIds.contains(message.id));
     final bnCount = MaterialLocalizations.of(context).formatDecimal(selected.length);
     final typing = chat.typingIn(widget.conversationId).where((u) => u != chat.me).toList();
 
@@ -153,8 +157,14 @@ class _ThreadScreenState extends State<ThreadScreen> {
         actions: [
           if (selected.every((m) => (m.text ?? '').isNotEmpty))
             IconButton(tooltip: t('কপি', 'Copy'), icon: const Icon(LucideIcons.copy), onPressed: processingSelection ? null : () => _copy(selected)),
-          if (selected.every(Chat.canForward))
+          if (selected.every(Chat.canForward) && (!canPin || selected.length > 1))
             IconButton(tooltip: t('ফরওয়ার্ড', 'Forward'), icon: const Icon(LucideIcons.forward), onPressed: processingSelection ? null : () => _forward(selected)),
+          if (canPin)
+            IconButton(
+              tooltip: unpinSelection ? t('পিন সরান', 'Unpin') : t('পিন করুন', 'Pin'),
+              icon: Icon(unpinSelection ? LucideIcons.pinOff : LucideIcons.pin),
+              onPressed: processingSelection ? null : () => _changePins(selected.map((message) => message.id).toList(), pinned: !unpinSelection),
+            ),
           IconButton(tooltip: t('মুছুন', 'Delete'), icon: const Icon(LucideIcons.trash2), onPressed: processingSelection ? null : () => _delete(selected)),
           if (selected.length == 1)
             IconButton(tooltip: t('আরও অপশন', 'More options'), icon: const Icon(LucideIcons.ellipsisVertical), onPressed: processingSelection ? null : () => _actions(selected.single)),
@@ -222,6 +232,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         ],
       ),
       body: SafeArea(top: false, child: Column(children: [
+        if (pins.isNotEmpty && !selecting && !searching) _pinnedBar(pins),
         if (items.any((m) => m.unreadable == 'not_for_this_device'))
           TextButton.icon(icon: const Icon(Icons.history), label: Text(t('এই ডিভাইসে পুরোনো বার্তা খুলতে ব্যাকআপ দেখুন', 'Check backup to open older messages')),
             onPressed: () async {
@@ -393,6 +404,149 @@ class _ThreadScreenState extends State<ThreadScreen> {
   bool _selectable(ChatMessage m) => m.kind != 'system' && m.local == null;
 
   void _clearSelection() => setState(selectedIds.clear);
+
+  bool get _canManagePins {
+    final conversation = chat.conversations[widget.conversationId];
+    return conversation != null && conversation.active &&
+        (conversation.group?['editInfoPolicy'] != 'admins' || conversation.isAdmin);
+  }
+
+  Future<void> _changePins(List<String> ids, {required bool pinned}) async {
+    if (processingSelection) return;
+    final t = context.read<Prefs>().t;
+    final active = chat.activePins(widget.conversationId).map((pin) => pin.id).toSet();
+    final targets = ids.where((id) => active.contains(id) != pinned).toList();
+    if (targets.isEmpty) return;
+    int? seconds;
+    if (pinned) {
+      if (active.length + targets.length > ChatPin.limit) {
+        showMessage(context, t('সর্বোচ্চ ১০টি বার্তা পিন করা যাবে। আগে একটি পিন সরান।', 'You can pin up to 10 messages. Unpin a message to make room.'), error: true);
+        return;
+      }
+      var duration = 604800;
+      final choice = await showModalBottomSheet<int>(
+        context: context,
+        isScrollControlled: true,
+        builder: (sheet) => StatefulBuilder(builder: (sheet, update) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              Text(targets.length == 1 ? t('বার্তা পিন করুন', 'Pin message') : t('বার্তাগুলো পিন করুন', 'Pin messages'),
+                style: Theme.of(sheet).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              RadioGroup<int>(
+                groupValue: duration,
+                onChanged: (value) { if (value != null) update(() => duration = value); },
+                child: Column(children: [
+                  RadioListTile(value: 86400, title: Text(t('২৪ ঘণ্টার জন্য', 'For 24 hours'))),
+                  RadioListTile(value: 604800, title: Text(t('৭ দিনের জন্য', 'For 7 days'))),
+                  RadioListTile(value: 0, title: Text(t('পিন না সরানো পর্যন্ত', 'Until unpinned'))),
+                ]),
+              ),
+              const SizedBox(height: 8),
+              FilledButton(onPressed: () => Navigator.pop(sheet, duration), child: Text(t('পিন করুন', 'Pin'))),
+            ]),
+          ),
+        )),
+      );
+      if (!mounted || choice == null) return;
+      seconds = choice == 0 ? null : choice;
+    }
+    setState(() => processingSelection = true);
+    try {
+      await chat.changePins(widget.conversationId, targets, pinned: pinned, seconds: seconds);
+      if (mounted) {
+        _clearSelection();
+        showMessage(context, pinned ? t('বার্তা পিন হয়েছে', 'Messages pinned') : t('পিন সরানো হয়েছে', 'Messages unpinned'));
+      }
+    } catch (error) {
+      if (mounted) {
+        final limit = error is ApiError && error.details?['reason'] == 'pin_limit';
+        showMessage(context, limit
+            ? t('সর্বোচ্চ ১০টি বার্তা পিন করা যাবে। আগে একটি পিন সরান।', 'You can pin up to 10 messages. Unpin a message to make room.')
+            : t('পিন আপডেট হয়নি। আবার চেষ্টা করুন।', 'Couldn’t update pins. Try again.'), error: true);
+      }
+    } finally {
+      if (mounted) setState(() => processingSelection = false);
+    }
+  }
+
+  String _pinPreview(ChatPin pin, Prefs prefs) {
+    final latest = chat.threads[widget.conversationId]?.items.where((message) => message.id == pin.id).firstOrNull;
+    final text = preview(latest ?? pin.message, chat, prefs);
+    return text.isEmpty ? prefs.t('পিন করা বার্তা', 'Pinned message') : text;
+  }
+
+  Widget _pinnedBar(List<ChatPin> pins) {
+    final prefs = context.read<Prefs>();
+    final t = prefs.t;
+    final p = context.palette;
+    final label = t('পিন করা বার্তা', 'Pinned messages');
+    return Material(
+      color: p.surface,
+      shape: Border(bottom: BorderSide(color: p.border)),
+      child: Row(children: [
+        Expanded(child: ListTile(
+          dense: true,
+          leading: Icon(LucideIcons.pin, color: p.brand, size: 20),
+          title: Text(pins.length == 1 ? t('পিন করা বার্তা', 'Pinned message') : '$label · ${digits(pins.length.toString(), prefs)}',
+            style: TextStyle(color: p.brand, fontSize: 12, fontWeight: FontWeight.w600)),
+          subtitle: Text(_pinPreview(pins.first, prefs), maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: p.text, fontSize: 14)),
+          onTap: () => _focus(pins.first.id),
+        )),
+        IconButton(
+          tooltip: t('সব পিন দেখুন', 'View pinned messages'),
+          icon: Icon(LucideIcons.list, color: p.text, size: 20),
+          onPressed: _showPins,
+        ),
+        const SizedBox(width: 4),
+      ]),
+    );
+  }
+
+  Future<void> _showPins() async {
+    final prefs = context.read<Prefs>();
+    final t = prefs.t;
+    final choice = await showModalBottomSheet<({String id, bool unpin})>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .72),
+          child: ListenableBuilder(
+            listenable: chat,
+            builder: (_, _) {
+              final pins = chat.activePins(widget.conversationId);
+              return ListView(shrinkWrap: true, children: [
+                ListTile(title: Text(t('পিন করা বার্তা', 'Pinned messages'), style: Theme.of(sheet).textTheme.titleLarge)),
+                if (pins.isEmpty) ListTile(title: Text(t('পিন করা বার্তা নেই', 'No pinned messages'))),
+                for (final pin in pins)
+                  ListTile(
+                    leading: const Icon(LucideIcons.pin, size: 18),
+                    title: Text(_pinPreview(pin, prefs), maxLines: 2, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(pin.expiresAt == null ? t('পিন না সরানো পর্যন্ত', 'Until unpinned')
+                        : t('মেয়াদ: ${listTime(pin.expiresAt!.toLocal(), prefs)}', 'Expires ${listTime(pin.expiresAt!.toLocal(), prefs)}')),
+                    onTap: () => Navigator.pop(sheet, (id: pin.id, unpin: false)),
+                    trailing: _canManagePins ? IconButton(
+                      tooltip: t('পিন সরান', 'Unpin'),
+                      icon: const Icon(LucideIcons.pinOff, size: 18),
+                      onPressed: () => Navigator.pop(sheet, (id: pin.id, unpin: true)),
+                    ) : null,
+                  ),
+              ]);
+            },
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice.unpin) {
+      await _changePins([choice.id], pinned: false);
+    } else {
+      await _focus(choice.id);
+    }
+  }
 
   Widget _reactionBar(ChatMessage message) {
     final p = context.palette;
@@ -773,7 +927,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
       return;
     }
     final editable = mine && m.kind == 'text' && DateTime.now().difference(m.time).inMinutes < 15;
-    final pinned = chat.pins[widget.conversationId]?.contains(m.id) ?? false;
+    final pinned = chat.activePins(widget.conversationId).any((pin) => pin.id == m.id);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -797,7 +951,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
           if (!mine && chat.conversations[widget.conversationId]?.isGroup == true && m.kind != 'system')
             _item(sheet, LucideIcons.messageCircle, t('${chat.nameOf(m.senderId)}-কে মেসেজ', 'Message ${chat.nameOf(m.senderId)}'), () => _messagePrivately(m.senderId)),
           _item(sheet, m.starred ? LucideIcons.starOff : LucideIcons.star, m.starred ? t('তারকা সরান', 'Unstar') : t('তারকা দিন', 'Star'), () => chat.star(widget.conversationId, m.id, !m.starred)),
-          _item(sheet, pinned ? LucideIcons.pinOff : LucideIcons.pin, pinned ? t('পিন সরান', 'Unpin') : t('পিন করুন', 'Pin'), () => chat.pin(widget.conversationId, m.id, !pinned)),
+          if (_canManagePins && !m.deleted && m.kind != 'system')
+            _item(sheet, pinned ? LucideIcons.pinOff : LucideIcons.pin, pinned ? t('পিন সরান', 'Unpin') : t('পিন করুন', 'Pin'), () => _changePins([m.id], pinned: !pinned)),
           _item(sheet, LucideIcons.trash2, t('মুছুন', 'Delete'), () => _delete([m]), danger: true),
         ])),
       ),

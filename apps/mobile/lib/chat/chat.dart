@@ -35,7 +35,8 @@ class Chat extends ChangeNotifier {
   final Map<String, Thread> threads = {};
   final Map<String, Receipts> receipts = {};
   final Map<String, List<Member>> members = {};
-  final Map<String, List<String>> pins = {};
+  final Map<String, List<ChatPin>> pins = {};
+  final _pinReloads = <String, Object>{};
   final Map<String, Profile> profiles = {};
   final Map<String, Map<String, int>> typing = {};
   final Map<String, bool> online = {};
@@ -396,11 +397,26 @@ class Chat extends ChangeNotifier {
   }
 
   Future<Json?> reload(String conversationId, {bool throwOnFailure = false}) async {
+    final request = _pinReloads[conversationId] = Object();
     try {
       final data = await retryTemporary(() => api.get('/chat/conversations/$conversationId')) as Json;
       await _storeSummaries([data['conversation'] as Json]);
       members[conversationId] = (data['members'] as List).map((m) => Member(m['userId'] as String, m['role'] as String)).toList();
-      pins[conversationId] = List<String>.from(data['pinnedMessageIds'] as List? ?? []);
+      if (data['pinnedMessages'] case final List raw) {
+        final rows = raw.cast<Json>();
+        final messages = await _decrypt(rows.map((row) => row['message'] as Json).toList());
+        if (_disposed) return null;
+        final expiry = {for (final row in rows) (row['message'] as Json)['id']: DateTime.tryParse(row['expiresAt'] as String? ?? '')};
+        if (_pinReloads[conversationId] == request) {
+          pins[conversationId] = [
+            for (final message in messages)
+              if (!message.deleted && !_messageChanges.containsKey(message.id))
+                ChatPin(message.id, message: message, expiresAt: expiry[message.id]),
+          ];
+        }
+      } else if (!_disposed && _pinReloads[conversationId] == request) {
+        pins[conversationId] = (data['pinnedMessageIds'] as List? ?? []).cast<String>().map(ChatPin.new).toList();
+      }
       loadProfiles(members[conversationId]!.map((m) => m.userId));
       _deviceCache.remove(conversationId);
       _changed();
@@ -408,12 +424,15 @@ class Chat extends ChangeNotifier {
     } on ApiError catch (error) {
       if (error.status == 404) {
         conversations.remove(conversationId);
+        pins.remove(conversationId);
         if (activeId == conversationId) activeId = null;
         _changed();
         return null;
       }
       if (throwOnFailure) rethrow;
       return null;
+    } finally {
+      if (_pinReloads[conversationId] == request) _pinReloads.remove(conversationId);
     }
   }
 
@@ -826,8 +845,8 @@ class Chat extends ChangeNotifier {
         summary!.json['lastMessage'] = _visibleWire(wire);
       }
       if (existing != null) _upsert(conversationId, existing.deletedNotice(deletedAt));
-      pins[conversationId]?.remove(messageId);
     }
+    pins[conversationId]?.removeWhere((pin) => pin.id == messageId);
     _persistSoon();
     _changed();
   }
@@ -874,8 +893,17 @@ class Chat extends ChangeNotifier {
     return messages;
   }
 
-  Future<void> pin(String conversationId, String messageId, bool pinned) async {
-    await api.put('/chat/messages/$messageId/pin', {'pinned': pinned, 'seconds': 604800});
+  List<ChatPin> activePins(String conversationId) {
+    final now = DateTime.now();
+    return (pins[conversationId] ?? const <ChatPin>[]).where((pin) => !pin.expired(now)).toList();
+  }
+
+  Future<void> changePins(String conversationId, List<String> ids, {required bool pinned, int? seconds}) async {
+    if (ids.length == 1) {
+      await api.put('/chat/messages/${ids.single}/pin', {'pinned': pinned, 'seconds': seconds});
+    } else {
+      await api.put('/chat/conversations/$conversationId/pins', {'messageIds': ids, 'pinned': pinned, 'seconds': seconds});
+    }
     await reload(conversationId);
   }
 
@@ -945,6 +973,8 @@ class Chat extends ChangeNotifier {
   void _forget(String conversationId) {
     conversations.remove(conversationId);
     threads.remove(conversationId);
+    pins.remove(conversationId);
+    _pinReloads.remove(conversationId);
     _cachedPages.remove(conversationId);
     _persistSoon();
     if (activeId == conversationId) activeId = null;
@@ -972,6 +1002,8 @@ class Chat extends ChangeNotifier {
   Future<void> clearChat(String conversationId) async {
     await api.post('/chat/conversations/$conversationId/clear');
     threads.remove(conversationId);
+    pins.remove(conversationId);
+    _pinReloads.remove(conversationId);
     _cachedPages.remove(conversationId);
     _persistSoon();
     conversations[conversationId]?.last = null;
@@ -1119,6 +1151,7 @@ class Chat extends ChangeNotifier {
       loadConversations().then((_) {
         if (activeId case final id?) {
           _loadNewer(id);
+          unawaited(reload(id).catchError((_) => null));
           unawaited(loadOlder(id, initial: true).catchError((_) {}));
         }
       }).catchError((_) {});
@@ -1170,7 +1203,7 @@ class Chat extends ChangeNotifier {
       }
       if (threads[conversationId]?.items.any((m) => m.id == messageId) == true) {
         _refreshMessage(conversationId, messageId);
-      } else if (conversations[conversationId]?.last?.id == messageId) {
+      } else if (conversations[conversationId]?.last?.id == messageId || pins[conversationId]?.any((pin) => pin.id == messageId) == true) {
         reload(conversationId);
       }
     });
@@ -1252,7 +1285,7 @@ class Chat extends ChangeNotifier {
       }
     }));
 
-    // Expire stale typing indicators.
+    // Expire typing indicators and timed pins while a thread is open.
     _timers.add(Timer.periodic(const Duration(seconds: 1), (_) {
       final now = DateTime.now().millisecondsSinceEpoch;
       var changed = false;
@@ -1260,6 +1293,13 @@ class Chat extends ChangeNotifier {
         final before = people.length;
         people.removeWhere((_, until) => until < now);
         if (people.length != before) changed = true;
+      }
+      final active = pins[activeId];
+      if (active != null) {
+        final before = active.length;
+        final time = DateTime.fromMillisecondsSinceEpoch(now);
+        active.removeWhere((pin) => pin.expired(time));
+        if (before != active.length) changed = true;
       }
       if (changed) _changed();
     }));
@@ -1295,7 +1335,7 @@ class Chat extends ChangeNotifier {
     final conversationId = activeId;
     if (conversationId == null || _disposed) return;
     try {
-      await _loadNewer(conversationId);
+      await Future.wait([_loadNewer(conversationId), reload(conversationId)]);
     } catch (_) {}
   }
 }

@@ -139,7 +139,7 @@ export default function MeetPage() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [created, setCreated] = useState<MeetingInfo | null>(null);
   const [draft, setDraft] = useState<MeetingDraft | null>(null);
-  const [showDraftInvitees, setShowDraftInvitees] = useState(false);
+  const [draftInvitees, setDraftInvitees] = useState<string[] | null>(null);
   const [scheduling, setScheduling] = useState(false);
   const [busy, setBusy] = useState(false);
   const [inviting, setInviting] = useState<MeetingInfo | null>(null);
@@ -260,7 +260,7 @@ export default function MeetPage() {
       if (open) router.push(`/meet/${meeting.code}`);
       else {
         setDraft(null);
-        setShowDraftInvitees(false);
+        setDraftInvitees(null);
         setCreated(meeting);
         void load();
       }
@@ -287,8 +287,19 @@ export default function MeetPage() {
     if (busy) return;
     setDraft(null);
     setCreated(null);
-    setShowDraftInvitees(false);
+    setDraftInvitees(null);
   }, [busy]);
+
+  const closeInvitePicker = useCallback(() => {
+    setDraftInvitees(null);
+    setInviting(null);
+  }, []);
+
+  const applyInvitees = () => {
+    if (draftInvitees === null) return;
+    setDraft((previous) => previous && { ...previous, inviteeIds: draftInvitees });
+    closeInvitePicker();
+  };
 
   const joinCode = (event: FormEvent) => {
     event.preventDefault();
@@ -517,25 +528,42 @@ export default function MeetPage() {
         </div>
       </div>
 
-      <Dialog open={!!inviting} onClose={() => setInviting(null)} title={locale === 'bn' ? 'মিটিংয়ে আমন্ত্রণ' : 'Invite to meeting'}>
+      <Dialog open={!!inviting || draftInvitees !== null} onClose={closeInvitePicker} title={locale === 'bn' ? 'মিটিংয়ে আমন্ত্রণ' : 'Invite to meeting'}>
         <div className="max-h-[55vh] space-y-1 overflow-y-auto px-5 pb-5">
-          {contacts.map((item) => (
-            <button key={item.id} type="button" onClick={() => inviting && item.peerId && void invite(inviting, item.peerId)} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left font-semibold transition-colors hover:bg-surface-2">
-              <Avatar name={conversationTitle(chat, item)} src={item.peerId ? chat.profiles[item.peerId]?.avatarUrl : null} size={40} />
-              <span className="min-w-0 flex-1 truncate">{conversationTitle(chat, item)}</span>
-              {item.peerId && inviting?.inviteeIds.includes(item.peerId) ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success-soft px-2.5 py-1 text-xs font-extrabold text-success">
-                  <Check className="size-3.5" aria-hidden />
-                  {locale === 'bn' ? 'আমন্ত্রিত' : 'Invited'}
-                </span>
-              ) : (
-                <UserPlus className="size-4 shrink-0 text-subtle" aria-hidden />
-              )}
-            </button>
-          ))}
+          {!contacts.length && <p className="p-2 text-sm text-muted">{locale === 'bn' ? 'কোনো চ্যাট নেই' : 'No chats available'}</p>}
+          {contacts.map((item) => {
+            const userId = item.peerId!;
+            const name = conversationTitle(chat, item);
+            const selected = (draftInvitees ?? inviting?.inviteeIds)?.includes(userId) ?? false;
+            return (
+              <button key={item.id} type="button" aria-pressed={selected} disabled={draftInvitees !== null && !selected && draftInvitees.length >= 500} onClick={() => {
+                if (draftInvitees !== null) {
+                  setDraftInvitees((previous) => previous && (previous.includes(userId)
+                    ? previous.filter((id) => id !== userId)
+                    : [...previous, userId]));
+                } else if (inviting) void invite(inviting, userId);
+              }} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left font-semibold transition-colors hover:bg-surface-2 disabled:opacity-50">
+                <Avatar name={name} src={chat.profiles[userId]?.avatarUrl} size={40} />
+                <span className="min-w-0 flex-1 truncate">{name}</span>
+                {selected ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success-soft px-2.5 py-1 text-xs font-extrabold text-success">
+                    <Check className="size-3.5" aria-hidden />
+                    {draftInvitees !== null ? (locale === 'bn' ? 'নির্বাচিত' : 'Selected') : (locale === 'bn' ? 'আমন্ত্রিত' : 'Invited')}
+                  </span>
+                ) : (
+                  <UserPlus className="size-4 shrink-0 text-subtle" aria-hidden />
+                )}
+              </button>
+            );
+          })}
         </div>
+        {draftInvitees !== null && (
+          <div className="px-5 pb-5">
+            <Button block onClick={applyInvitees}>{locale === 'bn' ? 'ঠিক আছে' : 'Done'}</Button>
+          </div>
+        )}
       </Dialog>
-      <Dialog open={!!linkCode} onClose={closeLink} title={created ? t.meetingCreated : t.ready}>
+      <Dialog open={!!linkCode && draftInvitees === null} onClose={closeLink} title={created ? t.meetingCreated : t.ready}>
         {linkCode && (
           <div className="min-h-0 space-y-4 overflow-y-auto px-5 pb-6">
             <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2">
@@ -543,34 +571,15 @@ export default function MeetPage() {
               <Button size="sm" variant="secondary" className="min-h-11 !px-3" aria-label={t.copy} title={t.copy} onClick={() => void copyLink(linkCode)}>
                 <Copy className="size-4" aria-hidden />
               </Button>
-              <Button size="sm" variant="secondary" className="min-h-11" disabled={busy} aria-expanded={draft ? showDraftInvitees : undefined} onClick={() => {
+              <Button size="sm" variant="secondary" className="min-h-11" disabled={busy} aria-haspopup="dialog" onClick={() => {
                 if (created) {
                   setCreated(null);
                   setInviting(created);
-                } else setShowDraftInvitees((open) => !open);
+                } else if (draft) setDraftInvitees(draft.inviteeIds);
               }}>
-                {t.invite}
+                {draft?.inviteeIds.length ? `${t.invite} (${draft.inviteeIds.length})` : t.invite}
               </Button>
             </div>
-            {draft && showDraftInvitees && (
-              <div className="max-h-44 space-y-1 overflow-y-auto rounded-xl bg-surface-2 p-2">
-                {!contacts.length && <p className="p-2 text-sm text-muted">{locale === 'bn' ? 'কোনো চ্যাট নেই' : 'No chats available'}</p>}
-                {contacts.map((item) => {
-                  const userId = item.peerId!;
-                  const selected = draft.inviteeIds.includes(userId);
-                  return (
-                    <label key={item.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-surface-3">
-                      <Avatar name={conversationTitle(chat, item)} src={chat.profiles[userId]?.avatarUrl} size={30} />
-                      <span className="min-w-0 flex-1 truncate">{conversationTitle(chat, item)}</span>
-                      <input type="checkbox" checked={selected} disabled={busy || (!selected && draft.inviteeIds.length >= 500)} className="size-4 accent-current" onChange={() => setDraft((previous) => previous && ({
-                        ...previous,
-                        inviteeIds: selected ? previous.inviteeIds.filter((id) => id !== userId) : [...previous.inviteeIds, userId],
-                      }))} />
-                    </label>
-                  );
-                })}
-              </div>
-            )}
             {draft && (
               <>
                 <AccessPicker compact disabled={busy} value={draft.access} onChange={(access) => setDraft((previous) => previous && { ...previous, access })} />

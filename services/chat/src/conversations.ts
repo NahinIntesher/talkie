@@ -147,19 +147,30 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: Context) {
   app.get('/chat/conversations/:id', auth, async (request) => {
     const me = caller(request);
     const { id } = z.object({ id: contract.id }).parse(request.params);
-    await membership(db, id, me.userId, false);
+    const member = await membership(db, id, me.userId, false);
     const members = await db.query<{ user_id: string; role: contract.MemberInfo['role']; joined_at: Date }>(
       "SELECT user_id, role, joined_at FROM conversation_members WHERE conversation_id = ? AND left_at IS NULL ORDER BY FIELD(role, 'owner', 'admin', 'member'), joined_at",
       [id],
     );
-    const pins = await db.query<{ message_id: string }>(
-      'SELECT message_id FROM conversation_pins WHERE conversation_id = ? AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP(3)) ORDER BY pinned_at DESC',
-      [id],
+    const pins = await db.query<MessageRow & { pin_expires_at: Date | null }>(
+      `SELECT ${MESSAGE_COLUMNS}, p.expires_at AS pin_expires_at
+       FROM conversation_pins p JOIN messages m ON m.id = p.message_id
+       LEFT JOIN message_keys k ON k.message_id = m.id AND k.device_id = ?
+       WHERE p.conversation_id = ? AND m.id >= ? AND m.created_at >= ? ${member.left_at ? 'AND m.created_at <= ?' : ''}
+         AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > CURRENT_TIMESTAMP(3))
+         AND (p.expires_at IS NULL OR p.expires_at > CURRENT_TIMESTAMP(3))
+         AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.user_id = ? AND h.message_id = m.id)
+       ORDER BY p.pinned_at DESC, p.message_id DESC`,
+      [me.deviceId, id, member.cleared_before_message_id, member.joined_at, ...(member.left_at ? [member.left_at] : []), me.userId],
     );
     return {
       conversation: await one(me.userId, me.deviceId, id),
       members: members.map((m) => ({ userId: m.user_id, role: m.role, joinedAt: m.joined_at.toISOString() })),
-      pinnedMessageIds: pins.map((p) => p.message_id),
+      pinnedMessageIds: pins.map((pin) => pin.id),
+      pinnedMessages: (await toWire(db, pins, me.userId)).map((message, index) => ({
+        message,
+        expiresAt: pins[index]!.pin_expires_at?.toISOString() ?? null,
+      })),
     };
   });
 

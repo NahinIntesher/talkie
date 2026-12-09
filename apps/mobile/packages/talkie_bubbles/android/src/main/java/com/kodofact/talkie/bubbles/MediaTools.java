@@ -1,5 +1,8 @@
 package com.kodofact.talkie.bubbles;
 
+import android.Manifest;
+import android.content.Context;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
 import android.os.Build;
@@ -14,13 +17,16 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** A still picture from a video file (its first frame), for the preview in a chat, as WhatsApp shows. */
+/** Native chat media operations available in both the main and floating chat. */
 final class MediaTools implements MethodChannel.MethodCallHandler {
+    private final Context context;
     private final MethodChannel channel;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService exportWorker = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    MediaTools(BinaryMessenger messenger) {
+    MediaTools(Context context, BinaryMessenger messenger) {
+        this.context = context;
         channel = new MethodChannel(messenger, "talkie/media");
         channel.setMethodCallHandler(this);
     }
@@ -28,10 +34,31 @@ final class MediaTools implements MethodChannel.MethodCallHandler {
     void dispose() {
         channel.setMethodCallHandler(null);
         worker.shutdown();
+        exportWorker.shutdown();
     }
 
     @Override
     public void onMethodCall(MethodCall call, MethodChannel.Result result) {
+        if ("saveAttachment".equals(call.method)) {
+            if (Build.VERSION.SDK_INT < 29 && context.checkSelfPermission(
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                result.error("storage_permission", "Storage permission is required.", null);
+                return;
+            }
+            String path = call.argument("path");
+            String name = call.argument("name");
+            String mime = call.argument("mime");
+            String type = call.argument("destination");
+            exportWorker.execute(() -> {
+                try {
+                    AttachmentExport.save(context, path, name, mime, type);
+                    main.post(() -> result.success(null));
+                } catch (Exception error) {
+                    main.post(() -> result.error("attachment_save", "Could not save the attachment.", null));
+                }
+            });
+            return;
+        }
         if (!"videoFrame".equals(call.method)) {
             result.notImplemented();
             return;

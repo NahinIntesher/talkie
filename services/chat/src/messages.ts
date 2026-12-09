@@ -357,37 +357,63 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: Context) {
     return { messages: await toWire(db, rows, me.userId) };
   });
 
-  app.put('/chat/messages/:id/pin', auth, async (request) => {
-    const me = caller(request);
-    const { id } = z.object({ id: contract.id }).parse(request.params);
-    const { pinned, seconds } = z
-      .object({ pinned: z.boolean(), seconds: z.union([z.literal(86_400), z.literal(604_800), z.literal(2_592_000), z.null()]).default(604_800) })
-      .parse(request.body);
-    const { row } = await loadOne(id, me);
-    const member = await membership(db, row.conversation_id, me.userId);
-    if (member.kind === 'group' && !isAdmin(member)) {
-      const group = await db.one<{ edit_info_policy: string }>('SELECT edit_info_policy FROM `groups` WHERE conversation_id = ?', [row.conversation_id]);
-      if (group?.edit_info_policy === 'admins') fail('forbidden', 'Only group admins can pin messages.');
-    }
-    if (row.deleted_at || row.kind === 'system') fail('bad_request', 'This message cannot be pinned.');
+  const pinChange = z.object({ pinned: z.boolean(), seconds: contract.pinDuration.default(604_800) });
+  const changePins = async (conversationId: string, me: AuthContext, ids: string[], { pinned, seconds }: z.infer<typeof pinChange>) => {
+    const marks = ids.map(() => '?').join(',');
     await db.tx(async (tx) => {
-      if (pinned) {
-        await tx.run('DELETE FROM conversation_pins WHERE conversation_id = ? AND expires_at IS NOT NULL AND expires_at < CURRENT_TIMESTAMP(3)', [row.conversation_id]);
-        const count = await tx.one<{ total: number }>('SELECT COUNT(*) AS total FROM conversation_pins WHERE conversation_id = ? AND message_id <> ?', [row.conversation_id, id]);
-        if (Number(count?.total ?? 0) >= contract.MAX_PINS) {
-          // Like popular messengers: pinning a fourth message replaces the oldest pin.
-          await tx.run('DELETE FROM conversation_pins WHERE conversation_id = ? ORDER BY pinned_at ASC LIMIT 1', [row.conversation_id]);
-        }
+      // Both pin APIs serialize updates to the same chat before counting existing pins.
+      await tx.one('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [conversationId]);
+      const member = await membership(tx, conversationId, me.userId);
+      if (member.kind === 'group' && !isAdmin(member)) {
+        const group = await tx.one<{ edit_info_policy: string }>('SELECT edit_info_policy FROM `groups` WHERE conversation_id = ?', [conversationId]);
+        if (group?.edit_info_policy === 'admins') fail('forbidden', 'Only group admins can manage pinned messages.');
+      }
+      const visible = await tx.query<{ id: string }>(
+        `SELECT m.id FROM messages m WHERE m.conversation_id = ? AND m.id IN (${marks})
+         AND m.id >= ? AND m.created_at >= ? AND m.deleted_at IS NULL AND m.kind <> 'system'
+         AND (m.expires_at IS NULL OR m.expires_at > CURRENT_TIMESTAMP(3))
+         AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.user_id = ? AND h.message_id = m.id)
+         ORDER BY m.id FOR UPDATE`,
+        [conversationId, ...ids, member.cleared_before_message_id, member.joined_at, me.userId],
+      );
+      if (visible.length !== ids.length) fail('not_found', 'One or more selected messages are unavailable.');
+      if (!pinned) {
+        await tx.run(`DELETE FROM conversation_pins WHERE conversation_id = ? AND message_id IN (${marks})`, [conversationId, ...ids]);
+      } else {
         await tx.run(
-          `INSERT INTO conversation_pins (conversation_id, message_id, pinned_by, expires_at) VALUES (?, ?, ?, ?)
-           ON DUPLICATE KEY UPDATE pinned_by = VALUES(pinned_by), pinned_at = CURRENT_TIMESTAMP(3), expires_at = VALUES(expires_at)`,
-          [row.conversation_id, id, me.userId, seconds ? new Date(Date.now() + seconds * 1000) : null],
+          `DELETE p FROM conversation_pins p JOIN messages m ON m.id = p.message_id
+           WHERE p.conversation_id = ? AND (p.expires_at <= CURRENT_TIMESTAMP(3) OR m.expires_at <= CURRENT_TIMESTAMP(3) OR m.deleted_at IS NOT NULL)`,
+          [conversationId],
         );
-      } else await tx.run('DELETE FROM conversation_pins WHERE conversation_id = ? AND message_id = ?', [row.conversation_id, id]);
-      await emit(tx, ctx, 'conversation.updated', row.conversation_id, await activeMemberIds(tx, row.conversation_id), { change: 'pins' });
+        const existing = await tx.query<{ message_id: string }>('SELECT message_id FROM conversation_pins WHERE conversation_id = ? FOR UPDATE', [conversationId]);
+        if (new Set([...existing.map((pin) => pin.message_id), ...ids]).size > contract.MAX_PINS) {
+          fail('conflict', 'You can pin up to 10 messages. Unpin a message to make room.', { reason: 'pin_limit' });
+        }
+        const expiresAt = seconds === null ? null : new Date(Date.now() + seconds * 1000);
+        await tx.run(
+          `INSERT INTO conversation_pins (conversation_id, message_id, pinned_by, expires_at) VALUES ${ids.map(() => '(?, ?, ?, ?)').join(',')}
+           ON DUPLICATE KEY UPDATE pinned_by = VALUES(pinned_by), pinned_at = CURRENT_TIMESTAMP(3), expires_at = VALUES(expires_at)`,
+          ids.flatMap((id) => [conversationId, id, me.userId, expiresAt]),
+        );
+      }
+      await emit(tx, ctx, 'conversation.updated', conversationId, await activeMemberIds(tx, conversationId), { change: 'pins' });
     });
     ctx.relay.kick();
     return { ok: true };
+  };
+
+  app.put('/chat/messages/:id/pin', auth, async (request) => {
+    const me = caller(request);
+    const { id } = z.object({ id: contract.id }).parse(request.params);
+    const input = pinChange.parse(request.body);
+    const { row } = await loadOne(id, me);
+    return changePins(row.conversation_id, me, [id], input);
+  });
+
+  app.put('/chat/conversations/:id/pins', auth, async (request) => {
+    const { id } = z.object({ id: contract.id }).parse(request.params);
+    const { messageIds, ...input } = pinChange.extend({ messageIds: z.array(contract.id).min(1).max(contract.MAX_PINS) }).parse(request.body);
+    return changePins(id, caller(request), [...new Set(messageIds)], input);
   });
 
   // ───────── Receipts ─────────

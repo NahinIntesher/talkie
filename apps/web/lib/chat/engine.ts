@@ -5,9 +5,9 @@ import * as e2ee from '@talkie/e2ee';
 import { api, ApiError, refreshSession, retryTemporary } from '../api';
 import { connectRealtime, disconnectRealtime, onConnectionState, realtime, renewRealtimeToken } from '../realtime';
 import { deviceKeys, ensureDeviceKeys, forgetDeviceKeys, isKeyOwner, rememberKeys, senderKeys } from './keys';
-import { resetChat, useChat, type ChatMessage, type Profile, type Thread } from './store';
+import { pinExpired, resetChat, useChat, type ChatMessage, type ChatPin, type Profile, type Thread } from './store';
 import { clearAttachmentCache, kindOf, prepareImage, prepareVideo, primeAttachment, uploadEncrypted } from './media';
-import type { AttachmentRef, MessageKind, PollBody } from '@talkie/contracts';
+import type { AttachmentRef, MessageKind, PinDuration, PollBody } from '@talkie/contracts';
 
 /**
  * The chat engine: loads conversations, decrypts and sends messages, and keeps everything current from live
@@ -22,6 +22,7 @@ const catchUps = new Map<string, { task: Promise<void>; rerun: boolean }>();
 const readSent = new Map<string, string>();
 const deliveredSent = new Map<string, string>();
 const messageChanges = new Map<string, string | null>();
+const pinReloads = new Map<string, symbol>();
 let started = false;
 let startupGeneration = 0;
 let cleanup: Array<() => void> = [];
@@ -159,18 +160,34 @@ export async function loadConversations() {
 }
 
 async function reloadConversation(conversationId: string) {
+  const generation = startupGeneration;
+  const request = Symbol();
+  pinReloads.set(conversationId, request);
   try {
-    const data = await retryTemporary(() => api<{ conversation: ConversationSummary; members: MemberInfo[]; pinnedMessageIds: string[] }>(
+    const data = await retryTemporary(() => api<{ conversation: ConversationSummary; members: MemberInfo[]; pinnedMessageIds: string[]; pinnedMessages?: { message: WireMessage; expiresAt: string | null }[] }>(
       `/chat/conversations/${conversationId}`, { signal: AbortSignal.timeout(10_000) },
     ));
-    await storeSummaries([data.conversation]);
-    set((state) => ({ members: { ...state.members, [conversationId]: data.members }, pins: { ...state.pins, [conversationId]: data.pinnedMessageIds } }));
+    const messages = data.pinnedMessages ? await decrypt(data.pinnedMessages.map((pin) => pin.message)) : null;
+    if (generation !== startupGeneration) return null;
+    await storeSummaries([data.conversation], false, generation);
+    if (generation !== startupGeneration) return null;
+    const pins: ChatPin[] = messages
+      ? messages.flatMap((message, index) => message.deletedAt || messageChanges.has(message.id) ? [] : [
+          { id: message.id, message, expiresAt: data.pinnedMessages![index]!.expiresAt },
+        ])
+      : data.pinnedMessageIds.filter((id) => !messageChanges.has(id)).map((id) => ({ id, message: null, expiresAt: null }));
+    set((state) => ({
+      members: { ...state.members, [conversationId]: data.members },
+      ...(pinReloads.get(conversationId) === request ? { pins: { ...state.pins, [conversationId]: pins } } : {}),
+    }));
     void loadProfiles(data.members.map((m) => m.userId));
     deviceCache.delete(conversationId);
     return data;
   } catch (error) {
-    if (error instanceof ApiError && error.status === 404) forgetConversation(conversationId);
+    if (generation === startupGeneration && error instanceof ApiError && error.status === 404) forgetConversation(conversationId);
     return null;
+  } finally {
+    if (pinReloads.get(conversationId) === request) pinReloads.delete(conversationId);
   }
 }
 
@@ -178,12 +195,15 @@ async function reloadConversation(conversationId: string) {
 function forgetConversation(conversationId: string) {
   olderPages.delete(conversationId);
   catchUps.delete(conversationId);
+  pinReloads.delete(conversationId);
   set((state) => {
     const conversations = { ...state.conversations };
     const threads = { ...state.threads };
+    const pins = { ...state.pins };
     delete conversations[conversationId];
     delete threads[conversationId];
-    return { conversations, threads, activeId: state.activeId === conversationId ? null : state.activeId };
+    delete pins[conversationId];
+    return { conversations, threads, pins, activeId: state.activeId === conversationId ? null : state.activeId };
   });
 }
 
@@ -197,10 +217,11 @@ export async function clearConversation(conversationId: string) {
   await api(`/chat/conversations/${conversationId}/clear`, { method: 'POST' });
   olderPages.delete(conversationId);
   catchUps.delete(conversationId);
+  pinReloads.delete(conversationId);
   set((state) => {
     const threads = { ...state.threads };
     delete threads[conversationId];
-    return { threads };
+    return { threads, pins: { ...state.pins, [conversationId]: [] } };
   });
   await loadOlder(conversationId, true);
 }
@@ -664,8 +685,8 @@ function applyMessageChange(conversationId: string, messageId: string, deletedAt
     return {
       ...(thread && items ? { threads: { ...state.threads, [conversationId]: { ...thread, items } } } : {}),
       ...(summary && wasLast ? { conversations: { ...state.conversations, [conversationId]: { ...summary, lastMessage: last, lastBody: last?.body ?? null } } } : {}),
-      ...(deletedAt && state.pins[conversationId]?.includes(messageId) ? {
-        pins: { ...state.pins, [conversationId]: state.pins[conversationId]!.filter((id) => id !== messageId) },
+      ...(state.pins[conversationId]?.some((pin) => pin.id === messageId) ? {
+        pins: { ...state.pins, [conversationId]: state.pins[conversationId]!.filter((pin) => pin.id !== messageId) },
       } : {}),
     };
   });
@@ -707,8 +728,12 @@ export async function star(conversationId: string, messageId: string, starred: b
   await refreshMessage(conversationId, messageId);
 }
 
-export async function pin(conversationId: string, messageId: string, pinned: boolean) {
-  await api(`/chat/messages/${messageId}/pin`, { method: 'PUT', body: { pinned, seconds: 604_800 } });
+export async function changePins(conversationId: string, ids: string[], pinned: boolean, seconds: PinDuration) {
+  if (ids.length === 1) {
+    await api(`/chat/messages/${ids[0]}/pin`, { method: 'PUT', body: { pinned, seconds } });
+  } else {
+    await api(`/chat/conversations/${conversationId}/pins`, { method: 'PUT', body: { messageIds: ids, pinned, seconds } });
+  }
   await reloadConversation(conversationId);
 }
 
@@ -819,7 +844,7 @@ function bindRealtime() {
     // Catch up on anything missed while offline.
     void loadConversations().then(() => {
       const active = get().activeId;
-      if (active) return Promise.all([loadNewer(active), loadOlder(active, true)]);
+      if (active) return Promise.all([reloadConversation(active), loadNewer(active), loadOlder(active, true)]);
     }).catch(() => {});
   });
 
@@ -870,7 +895,7 @@ function bindRealtime() {
       return;
     }
     if (get().threads[conversationId]?.items.some((m) => m.id === messageId)) void refreshMessage(conversationId, messageId);
-    else if (get().conversations[conversationId]?.lastMessage?.id === messageId) void reloadConversation(conversationId);
+    else if (get().conversations[conversationId]?.lastMessage?.id === messageId || get().pins[conversationId]?.some((pin) => pin.id === messageId)) void reloadConversation(conversationId);
   });
 
   on('chat:receipt', async ({ conversationId, userId, kind }: { conversationId: string; userId: string; kind?: string }) => {
@@ -930,7 +955,7 @@ function bindRealtime() {
   }, 10 * 60_000);
   cleanup.push(() => clearInterval(timer));
 
-  // Expire stale typing indicators.
+  // Expire stale typing indicators and timed pins in the open conversation.
   const typingSweep = setInterval(() => {
     const now = Date.now();
     const typing = get().typing;
@@ -941,6 +966,11 @@ function bindRealtime() {
       if (Object.keys(next[conversationId]!).length !== Object.keys(people).length) changed = true;
     }
     if (changed) set({ typing: next });
+    const { activeId, pins } = get();
+    const active = activeId ? pins[activeId] : undefined;
+    if (activeId && active?.some((pin) => pinExpired(pin, now))) {
+      set({ pins: { ...pins, [activeId]: active.filter((pin) => !pinExpired(pin, now)) } });
+    }
   }, 1000);
   cleanup.push(() => clearInterval(typingSweep));
 }

@@ -22,6 +22,7 @@ class _TestChat extends Chat {
 
   final deleted = <String>[];
   final reactions = <String>[];
+  final pinChanges = <({List<String> ids, bool pinned, int? seconds})>[];
 
   void replaceMessages(String conversationId, List<ChatMessage> messages) {
     threads[conversationId]!.items = messages;
@@ -39,6 +40,18 @@ class _TestChat extends Chat {
   @override
   Future<void> deleteMessage(String conversationId, String messageId, String scope) async {
     deleted.add('$messageId:$scope');
+  }
+
+  @override
+  Future<void> changePins(String conversationId, List<String> ids, {required bool pinned, int? seconds}) async {
+    pinChanges.add((ids: ids, pinned: pinned, seconds: seconds));
+    final entries = pins.putIfAbsent(conversationId, () => []);
+    if (pinned) {
+      entries.addAll(ids.map((id) => ChatPin(id)));
+    } else {
+      entries.removeWhere((pin) => ids.contains(pin.id));
+    }
+    notifyListeners();
   }
 }
 
@@ -468,5 +481,84 @@ void main() {
     expect(bounds.right, 692);
     expect(bounds.bottom, 312);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ready documents show Download while pending documents cannot be saved', (tester) async {
+    final chat = _TestChat();
+    final message = ChatMessage(id: '11', conversationId: '10', senderId: '2', senderDeviceId: '3',
+      kind: 'document', createdAt: '2026-12-09T10:00:00Z');
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: MaterialApp(home: Scaffold(body: Column(children: [
+        AttachmentView(message: message, mine: false,
+          attachment: const {'mediaId': '41', 'name': 'notes.pdf', 'mime': 'application/pdf', 'key': 'ready'}),
+        AttachmentView(message: message, mine: true,
+          attachment: const {'mediaId': '42', 'name': 'pending.pdf', 'mime': 'application/pdf'}),
+      ]))),
+    ));
+    expect(find.byTooltip('Download'), findsOneWidget);
+    expect(find.text('Sending…'), findsOneWidget);
+    await tester.tap(find.byTooltip('Download'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Couldn’t save. Try again.'), findsOneWidget);
+    final button = find.ancestor(of: find.byTooltip('Download'), matching: find.byType(IconButton));
+    expect(tester.widget<IconButton>(button).onPressed, isNotNull);
+  });
+
+  testWidgets('the full-screen image viewer provides a Gallery action', (tester) async {
+    await tester.pumpWidget(ChangeNotifierProvider<Prefs>.value(
+      value: Prefs()..locale = 'en',
+      child: const MaterialApp(home: MediaViewer(
+        attachment: {'mediaId': '41', 'name': 'photo.jpg', 'key': 'ready'}, video: false,
+      )),
+    ));
+    await tester.pump();
+    expect(find.byTooltip('Save to Gallery'), findsOneWidget);
+  });
+
+  testWidgets('selected messages can be pinned together with a duration and unpinned', (tester) async {
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'group', 'active': true});
+    chat.threads['10'] = Thread()..loaded = true..items = [
+      for (final id in ['41', '42'])
+        ChatMessage(id: id, conversationId: '10', senderId: '1', senderDeviceId: '3',
+          kind: 'text', createdAt: '2026-12-09T10:00:00Z', body: {'text': 'Message $id'}),
+    ];
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: const MaterialApp(home: ThreadScreen(conversationId: '10')),
+    ));
+    Future<void> selectBoth() async {
+      final first = find.text('Message 41', findRichText: true).last;
+      final second = find.text('Message 42', findRichText: true).last;
+      await tester.longPress(first);
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(second));
+      await tester.pumpAndSettle();
+    }
+    await selectBoth();
+    await tester.tap(find.byTooltip('Pin'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('For 24 hours'));
+    await tester.tap(find.text('Pin'));
+    await tester.pumpAndSettle();
+    expect(chat.pinChanges.single.ids, ['41', '42']);
+    expect(chat.pinChanges.single.pinned, isTrue);
+    expect(chat.pinChanges.single.seconds, 86400);
+    expect(find.byTooltip('View pinned messages'), findsOneWidget);
+    await selectBoth();
+    await tester.tap(find.byTooltip('Unpin'));
+    await tester.pumpAndSettle();
+    expect(chat.pinChanges.last.ids, ['41', '42']);
+    expect(chat.pinChanges.last.pinned, isFalse);
+    expect(chat.pinChanges.last.seconds, isNull);
+    expect(find.byTooltip('View pinned messages'), findsNothing);
   });
 }

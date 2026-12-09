@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:open_filex/open_filex.dart';
@@ -353,6 +353,60 @@ class _GalleryThumbnail extends StatelessWidget {
   }
 }
 
+class _SaveAttachmentButton extends StatefulWidget {
+  const _SaveAttachmentButton({required this.attachment, required this.destination, required this.color});
+  final Json attachment;
+  final AttachmentDestination destination;
+  final Color color;
+
+  @override
+  State<_SaveAttachmentButton> createState() => _SaveAttachmentButtonState();
+}
+
+class _SaveAttachmentButtonState extends State<_SaveAttachmentButton> {
+  bool saving = false;
+
+  Future<void> save() async {
+    if (saving) return;
+    final t = context.read<Prefs>().t;
+    final gallery = widget.destination != AttachmentDestination.downloads;
+    setState(() => saving = true);
+    try {
+      await Media.saveAttachment(widget.attachment, widget.destination);
+      if (mounted) {
+        showMessage(context, gallery
+            ? t('গ্যালারিতে সেভ হয়েছে', 'Saved to Gallery')
+            : t('Downloads-এ সেভ হয়েছে', 'Saved to Downloads'));
+      }
+    } catch (error) {
+      if (mounted) {
+        final permission = error is PlatformException && error.code == 'storage_permission';
+        showMessage(context, permission
+            ? t('সেভ করতে স্টোরেজের অনুমতি দিন।', 'Allow storage access to save the attachment.')
+            : t('সেভ হয়নি। আবার চেষ্টা করুন।', 'Couldn’t save. Try again.'), error: true);
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.watch<Prefs>().t;
+    final label = widget.destination == AttachmentDestination.downloads
+        ? t('ডাউনলোড করুন', 'Download')
+        : t('গ্যালারিতে সেভ করুন', 'Save to Gallery');
+    return IconButton(
+      color: widget.color,
+      tooltip: saving ? t('সেভ হচ্ছে…', 'Saving…') : label,
+      onPressed: saving ? null : save,
+      icon: saving
+          ? SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: widget.color))
+          : const Icon(LucideIcons.download, size: 20),
+    );
+  }
+}
+
 /// Full-screen photo or video.
 class MediaViewer extends StatefulWidget {
   const MediaViewer({super.key, required this.attachment, required this.video, this.title, this.footer,
@@ -428,7 +482,15 @@ class _MediaViewerState extends State<MediaViewer> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white,
-        title: widget.title == null ? null : Text(widget.title!)),
+        title: widget.title == null ? null : Text(widget.title!),
+        actions: [
+          if (Media.canExport && widget.attachment['key'] is String && (widget.attachment['key'] as String).isNotEmpty)
+            _SaveAttachmentButton(
+              attachment: widget.attachment,
+              destination: widget.video ? AttachmentDestination.video : AttachmentDestination.image,
+              color: Colors.white,
+            ),
+        ]),
       body: SafeArea(top: false, child: Center(
         child: failed
             ? const Icon(LucideIcons.imageOff, color: Colors.white54, size: 48)
@@ -671,6 +733,8 @@ class _DocumentState extends State<_Document> {
           const SizedBox(width: 8),
           if ((loading || widget.pending) && !widget.failed)
             SizedBox.square(dimension: 18, child: CircularProgressIndicator(value: widget.progress, strokeWidth: 2, color: fg))
+          else if (Media.canExport && !widget.failed && !widget.pending)
+            _SaveAttachmentButton(attachment: a, destination: AttachmentDestination.downloads, color: fg)
           else Icon(widget.failed ? LucideIcons.circleAlert : LucideIcons.arrowUpRight, size: 18, color: fg),
         ]),
       ),

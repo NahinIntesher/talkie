@@ -1,22 +1,24 @@
 {
-  "version": 4056,
-  "versionName": "0.1.6",
-  "minimumSupportedBuild": 4056,
-  "sizeBytes": 66570798,
-  "sha256": "cdeac801c886bd3fa574a82b937349f5dc5870fa05233dc9b013e0ac10ed9138",
+  "version": 4059,
+  "versionName": "0.1.9",
+  "minimumSupportedBuild": 4059,
+  "sizeBytes": 66603098,
+  "sha256": "c4da8ed38177565e32c0129cd2cbbffb6da213716a7bf79a7250eceb0c79b25d",
   "abis": [
     "armeabi-v7a",
     "arm64-v8a",
     "x86_64"
   ],
   "notes": {
-    "bn": [
-      "লাইট মোডে কালো Talkie শিরোনাম",
-      "একটি স্প্ল্যাশের আড়ালে আপডেট যাচাই"
-    ],
     "en": [
-      "Black Talkie title in light mode",
-      "One branded splash with a silent update check"
+      "Pin and unpin up to 10 chat messages with a choice of duration",
+      "Clearer Meet leave controls and restored meeting invites",
+      "Save chat photos, videos and files to the device"
+    ],
+    "bn": [
+      "মেয়াদ বেছে সর্বোচ্চ ১০টি চ্যাট বার্তা পিন বা আনপিন করুন",
+      "Meet থেকে বের হওয়ার পপআপে স্পষ্ট লেখা ও আমন্ত্রণ বাছাই",
+      "চ্যাটের ছবি, ভিডিও ও ফাইল ফোনে সেভ করুন"
     ]
   }
 }

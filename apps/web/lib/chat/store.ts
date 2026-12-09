@@ -34,6 +34,17 @@ export interface Thread {
   pageFailed?: boolean;
 }
 
+export interface ChatPin {
+  id: string;
+  message: ChatMessage | null;
+  expiresAt: string | null;
+}
+
+export function pinExpired(pin: ChatPin, now: number) {
+  return (!!pin.expiresAt && Date.parse(pin.expiresAt) <= now)
+    || (!!pin.message?.expiresAt && Date.parse(pin.message.expiresAt) <= now);
+}
+
 export interface ChatState {
   ready: boolean;
   me: { userId: string; deviceId: string } | null;
@@ -42,7 +53,7 @@ export interface ChatState {
   threads: Record<string, Thread>;
   receipts: Record<string, Receipts>;
   members: Record<string, MemberInfo[]>;
-  pins: Record<string, string[]>;
+  pins: Record<string, ChatPin[]>;
   profiles: Record<string, Profile>;
   typing: Record<string, Record<string, number>>;
   presence: Record<string, { online: boolean; lastSeenAt?: string }>;

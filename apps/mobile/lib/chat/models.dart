@@ -2,6 +2,19 @@
 
 typedef Json = Map<String, dynamic>;
 
+class ChatPin {
+  ChatPin(this.id, {this.message, this.expiresAt});
+  static const limit = 10;
+  final String id;
+  final ChatMessage? message;
+  final DateTime? expiresAt;
+
+  bool expired(DateTime now) {
+    final messageExpiry = DateTime.tryParse(message?.expiresAt ?? '');
+    return (expiresAt != null && !expiresAt!.isAfter(now)) || (messageExpiry != null && !messageExpiry.isAfter(now));
+  }
+}
+
 class Profile {
   Profile(this.json);
   final Json json;

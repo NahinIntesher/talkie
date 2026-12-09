@@ -502,7 +502,7 @@ export function MeetingRoom() {
         </div>
       </Dialog>
 
-      <Dialog open={leaveStep !== null} onClose={() => setLeaveStep(null)} title={leaveStep === 'confirm' ? t.endAsk : t.leaveTitle}>
+      <Dialog open={leaveStep !== null} onClose={() => setLeaveStep(null)} title={leaveStep === 'confirm' ? t.endAsk : t.leaveTitle} className="text-text">
         <div className="grid gap-2 px-5 pb-5">
           {leaveStep === 'choose' && <p className="mb-2 text-sm text-muted">{t.leaveNote}</p>}
           {leaveStep === 'choose' ? (
@@ -510,7 +510,7 @@ export function MeetingRoom() {
           ) : (
             <Button variant="secondary" block onClick={() => setLeaveStep('choose')}>{t.back}</Button>
           )}
-          <Button variant="danger" block leading={<PhoneOff className="size-4" />} onClick={() => {
+          <Button variant="secondary" block className="bg-danger-soft! text-[#a51f38]! hover:brightness-95 dark:text-danger! dark:hover:brightness-125" leading={<PhoneOff className="size-4" />} onClick={() => {
             if (leaveStep === 'confirm') {
               setLeaveStep(null);
               void meet.endForAll();

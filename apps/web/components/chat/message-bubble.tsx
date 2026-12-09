@@ -62,6 +62,7 @@ export const MessageBubble = memo(function MessageBubble({
   firstOfRun,
   lastOfRun,
   pinned,
+  canManagePins,
   canModerate,
   actions,
   highlighted,
@@ -72,6 +73,7 @@ export const MessageBubble = memo(function MessageBubble({
   firstOfRun: boolean;
   lastOfRun: boolean;
   pinned: boolean;
+  canManagePins: boolean;
   canModerate: boolean;
   actions: BubbleActions;
   highlighted: boolean;
@@ -151,7 +153,7 @@ export const MessageBubble = memo(function MessageBubble({
     { label: locale === 'bn' ? 'ফরওয়ার্ড' : 'Forward', icon: <Reply className="-scale-x-100" />, run: () => actions.forward(message), show: canForward(message) },
     { label: s.edit, icon: <Pencil />, run: () => actions.edit(message), show: canEdit },
     { label: message.starred ? s.unstar : s.star, icon: message.starred ? <StarOff /> : <Star />, run: () => actions.star(message), show: !deleted && !local },
-    { label: pinned ? s.unpin : s.pin, icon: pinned ? <PinOff /> : <Pin />, run: () => actions.pin(message, !pinned), show: !deleted && !local },
+    { label: pinned ? s.unpin : s.pin, icon: pinned ? <PinOff /> : <Pin />, run: () => actions.pin(message, !pinned), show: canManagePins && message.kind !== 'system' && !deleted && !local },
     { label: s.info, icon: <Info />, run: () => actions.info(message), show: mine && !local && !deleted },
     {
       label: locale === 'bn' ? `${nameOf(state, message.senderId, s.you)}-কে মেসেজ` : `Message ${nameOf(state, message.senderId, s.you)}`,

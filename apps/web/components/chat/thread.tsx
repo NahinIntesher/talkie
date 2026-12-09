@@ -5,8 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { NewChatDialog } from './new-chat-dialog';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Archive, ArrowLeft, BellOff, BellRing, ChevronDown, ChevronUp, Copy, Images, Search, UserPlus, UsersRound, Eraser, Forward, MailOpen, MoreVertical, Palette, Phone, Pin, PinOff, Reply, Trash2, Users, Video, X } from 'lucide-react';
-import { DELETE_FOR_EVERYONE_WINDOW_MS } from '@talkie/contracts';
+import { Archive, ArrowLeft, BellOff, BellRing, ChevronDown, ChevronUp, Copy, Images, List, Search, UserPlus, UsersRound, Eraser, Forward, MailOpen, MoreVertical, Palette, Phone, Pin, PinOff, Reply, Trash2, Users, Video, X } from 'lucide-react';
+import { DELETE_FOR_EVERYONE_WINDOW_MS, MAX_PINS, type PinDuration } from '@talkie/contracts';
 import { Avatar, Button, IconButton } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
 import { ChatPicker } from './chat-picker';
@@ -14,7 +14,7 @@ import { MediaDialog } from './media-dialog';
 import { useToast } from '@/components/ui/toast';
 import { api, ApiError } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
-import { conversationTitle, nameOf, useChat, type ChatMessage } from '@/lib/chat/store';
+import { conversationTitle, nameOf, pinExpired, useChat, type ChatMessage, type ChatPin } from '@/lib/chat/store';
 import { chatStrings, dayLabel, lastSeenText } from '@/lib/chat/strings';
 import * as engine from '@/lib/chat/engine';
 import { startCall } from '@/lib/call/engine';
@@ -25,10 +25,25 @@ import { MessageBubble, QUICK_REACTIONS, type BubbleActions } from './message-bu
 import { previewText } from './text';
 
 const canSelect = (message: ChatMessage) => message.kind !== 'system' && !message.local && !message.id.startsWith('local:');
+const pinCopy = {
+  en: {
+    list: 'Pinned messages', view: 'View pinned messages', empty: 'No pinned messages', one: 'Pinned message',
+    pinOne: 'Pin message', pinMany: 'Pin messages', day: 'For 24 hours', week: 'For 7 days', permanent: 'Until unpinned',
+    limit: 'You can pin up to 10 messages. Unpin a message to make room.', expired: 'Expires',
+    saved: 'Messages pinned', removed: 'Messages unpinned',
+  },
+  bn: {
+    list: 'পিন করা বার্তা', view: 'সব পিন দেখুন', empty: 'পিন করা বার্তা নেই', one: 'পিন করা বার্তা',
+    pinOne: 'বার্তা পিন করুন', pinMany: 'বার্তাগুলো পিন করুন', day: '২৪ ঘণ্টার জন্য', week: '৭ দিনের জন্য', permanent: 'পিন না সরানো পর্যন্ত',
+    limit: 'সর্বোচ্চ ১০টি বার্তা পিন করা যাবে। আগে একটি পিন সরান।', expired: 'মেয়াদ',
+    saved: 'বার্তা পিন হয়েছে', removed: 'পিন সরানো হয়েছে',
+  },
+};
 
 export function Thread({ conversationId, onBack, onInfo }: { conversationId: string; onBack: () => void; onInfo: () => void }) {
   const { locale } = useI18n();
   const s = chatStrings(locale);
+  const pinText = pinCopy[locale];
   const toast = useToast();
   const state = useChat();
   const conversation = state.conversations[conversationId];
@@ -49,6 +64,9 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const [reactionsBelow, setReactionsBelow] = useState(false);
   const [bulkDelete, setBulkDelete] = useState(false);
   const [processingSelection, setProcessingSelection] = useState(false);
+  const [pinListOpen, setPinListOpen] = useState(false);
+  const [pinDraft, setPinDraft] = useState<string[] | null>(null);
+  const [pinDuration, setPinDuration] = useState<PinDuration>(604_800);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
@@ -72,6 +90,8 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   useEffect(() => {
     setReplyTo(null);
     setEditing(null);
+    setPinDraft(null);
+    setPinListOpen(false);
     const summary = useChat.getState().conversations[conversationId];
     if (!summary?.unreadCount) return setUnreadMark(null);
     const items = useChat.getState().threads[conversationId]?.items ?? [];
@@ -101,13 +121,13 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   }, []);
   useEffect(() => cancelPress, [cancelPress]);
   useEffect(() => {
-    if (!selecting || bulkDelete || forwarding || processingSelection) return;
+    if (!selecting || bulkDelete || forwarding || processingSelection || pinDraft || pinListOpen) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') clearSelection();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selecting, bulkDelete, forwarding, processingSelection, clearSelection]);
+  }, [selecting, bulkDelete, forwarding, processingSelection, pinDraft, pinListOpen, clearSelection]);
   const lastId = items.at(-1)?.id;
 
   // Stick to the bottom when new messages arrive while already at the bottom (or when I send).
@@ -214,6 +234,38 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
 
   const fail = useCallback((error: unknown) => toast(error instanceof ApiError && error.code !== 'network' ? error.message : locale === 'bn' ? 'কিছু একটা সমস্যা হয়েছে।' : 'Something went wrong.', 'error'), [toast, locale]);
 
+  const applyPinChange = useCallback(async (ids: string[], pinned: boolean, seconds: PinDuration) => {
+    setProcessingSelection(true);
+    try {
+      await engine.changePins(conversationId, ids, pinned, seconds);
+      setPinDraft(null);
+      clearSelection();
+      toast(pinned ? pinText.saved : pinText.removed, 'success');
+    } catch (error) {
+      if (error instanceof ApiError && error.details?.reason === 'pin_limit') toast(pinText.limit, 'error');
+      else fail(error);
+    } finally {
+      setProcessingSelection(false);
+    }
+  }, [conversationId, clearSelection, pinText, toast, fail]);
+
+  const changePins = useCallback((ids: string[], pinned: boolean) => {
+    const now = Date.now();
+    const current = new Set((useChat.getState().pins[conversationId] ?? []).filter((pin) => !pinExpired(pin, now)).map((pin) => pin.id));
+    const targets = ids.filter((id) => current.has(id) !== pinned);
+    if (!targets.length || processingSelection) return;
+    if (!pinned) {
+      void applyPinChange(targets, false, null);
+      return;
+    }
+    if (current.size + targets.length > MAX_PINS) {
+      toast(pinText.limit, 'error');
+      return;
+    }
+    setPinDuration(604_800);
+    setPinDraft(targets);
+  }, [conversationId, processingSelection, applyPinChange, pinText, toast]);
+
   const actions = useMemo<BubbleActions>(
     () => ({
       reply: (message) => {
@@ -227,7 +279,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
       remove: (message) => setDeleting(message),
       react: (message, emoji) => void engine.react(conversationId, message.id, emoji).catch(fail),
       star: (message) => void engine.star(conversationId, message.id, !message.starred).catch(fail),
-      pin: (message, pinned) => void engine.pin(conversationId, message.id, pinned).catch(fail),
+      pin: (message, pinned) => changePins([message.id], pinned),
       info: async (message) => {
         try {
           const data = await api<{ readBy: string[]; deliveredTo: string[] }>(`/chat/messages/${message.id}/info`);
@@ -243,7 +295,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
       forward: (message) => setForwarding([message]),
       select: toggleSelection,
     }),
-    [conversationId, fail, jumpTo, toast, s.copied, toggleSelection],
+    [conversationId, fail, jumpTo, toast, s.copied, toggleSelection, changePins],
   );
 
   if (!conversation) return (
@@ -264,7 +316,15 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const myRole = members?.find((m) => m.userId === me)?.role ?? conversation.role;
   const isAdmin = myRole === 'admin' || myRole === 'owner';
   const canAddMembers = conversation.kind === 'group' && conversation.active && (isAdmin || conversation.group?.addMemberPolicy === 'all');
-  const pins = (state.pins[conversationId] ?? []).map((id) => items.find((m) => m.id === id)).filter((m): m is ChatMessage => !!m);
+  const canManagePins = conversation.active && (isAdmin || conversation.group?.editInfoPolicy !== 'admins');
+  const pins = (state.pins[conversationId] ?? []).filter((pin) => !pinExpired(pin, Date.now()));
+  const pinnedIds = new Set(pins.map((pin) => pin.id));
+  const canPinSelection = canManagePins && selecting && selected.every((message) => !message.deletedAt);
+  const unpinSelection = canPinSelection && selected.every((message) => pinnedIds.has(message.id));
+  const pinPreview = (pin: ChatPin) => {
+    const message = items.find((item) => item.id === pin.id) ?? pin.message;
+    return message ? previewText(state, message, message.body, s) || pinText.one : pinText.one;
+  };
 
   const subtitle = (() => {
     if (typers.length) return conversation.kind === 'group' ? s.typingIn.replace('{name}', nameOf(state, typers[0]!, s.you)) : s.typing;
@@ -349,6 +409,10 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
             }).catch(fail);
           }}><Copy className="size-5" /></IconButton>}
           {selected.every(engine.canForward) && <IconButton label={forwardLabel} disabled={processingSelection} onClick={() => setForwarding(selected)}><Forward className="size-5" /></IconButton>}
+          {canPinSelection && <IconButton label={unpinSelection ? s.unpin : s.pin} disabled={processingSelection}
+            onClick={() => changePins(selected.map((message) => message.id), !unpinSelection)}>
+            {unpinSelection ? <PinOff className="size-5" /> : <Pin className="size-5" />}
+          </IconButton>}
           <IconButton label={s.delete} disabled={processingSelection} onClick={() => setBulkDelete(true)}><Trash2 className="size-5" /></IconButton>
         </header>
       ) : searching ? (
@@ -439,15 +503,50 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
       </header>}
 
       {/* Pinned messages */}
-      {pins.length > 0 && (
-        <button onClick={() => void jumpTo(pins[0]!.id)} className="flex items-center gap-3 border-b border-border bg-surface/95 px-4 py-2 text-left backdrop-blur transition-colors hover:bg-surface-2">
-          <Pin className="size-4 shrink-0 rotate-45 text-brand" aria-hidden />
-          <span className="min-w-0">
-            <span className="block text-xs font-bold text-brand">{s.pinned}{pins.length > 1 ? ` · ${pins.length}` : ''}</span>
-            <span className="block truncate text-sm text-muted">{previewText(state, pins[0]!, pins[0]!.body, s)}</span>
-          </span>
-        </button>
+      {pins.length > 0 && !selecting && !searching && (
+        <div className="flex shrink-0 items-center gap-1 border-b border-border bg-surface pr-2">
+          <button type="button" onClick={() => void jumpTo(pins[0]!.id)} className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-surface-2">
+            <Pin className="size-4 shrink-0 text-brand" aria-hidden />
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold text-brand">{pins.length === 1 ? pinText.one : `${pinText.list} · ${pins.length.toLocaleString(locale === 'bn' ? 'bn-BD' : 'en')}`}</span>
+              <span className="block truncate text-sm text-text">{pinPreview(pins[0]!)}</span>
+            </span>
+          </button>
+          <IconButton label={pinText.view} onClick={() => setPinListOpen(true)}><List className="size-5" /></IconButton>
+        </div>
       )}
+      <Dialog open={pinListOpen} onClose={() => setPinListOpen(false)} title={pinText.list}>
+        <ul className="min-h-0 divide-y divide-border overflow-y-auto px-4 pb-5">
+          {!pins.length && <li className="p-3 text-sm text-muted">{pinText.empty}</li>}
+          {pins.map((pin) => (
+            <li key={pin.id} className="flex items-center gap-1">
+              <button type="button" onClick={() => { setPinListOpen(false); void jumpTo(pin.id); }}
+                className="min-w-0 flex-1 rounded-xl px-3 py-2.5 text-left hover:bg-surface-2">
+                <span className="block truncate text-sm text-text">{pinPreview(pin)}</span>
+                <span className="block text-xs text-muted">{pin.expiresAt
+                  ? `${pinText.expired} ${new Intl.DateTimeFormat(locale === 'bn' ? 'bn-BD' : 'en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(pin.expiresAt))}`
+                  : pinText.permanent}</span>
+              </button>
+              {canManagePins && <IconButton label={s.unpin} disabled={processingSelection}
+                onClick={() => changePins([pin.id], false)}><PinOff className="size-4" /></IconButton>}
+            </li>
+          ))}
+        </ul>
+      </Dialog>
+      <Dialog open={pinDraft !== null} onClose={() => { if (!processingSelection) setPinDraft(null); }}
+        title={pinDraft?.length === 1 ? pinText.pinOne : pinText.pinMany}>
+        <form className="space-y-3 px-5 pb-5" onSubmit={(event) => { event.preventDefault(); if (pinDraft) void applyPinChange(pinDraft, true, pinDuration); }}>
+          <fieldset disabled={processingSelection} className="space-y-1">
+            {([[86_400, pinText.day], [604_800, pinText.week], [null, pinText.permanent]] as const).map(([seconds, label]) => (
+              <label key={label} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl bg-surface-2 px-3 text-sm text-text">
+                <input type="radio" name="pin-duration" checked={pinDuration === seconds} onChange={() => setPinDuration(seconds)} className="size-4 accent-current" />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          <Button type="submit" block loading={processingSelection}>{s.pin}</Button>
+        </form>
+      </Dialog>
 
       {/* Messages */}
       {me && <Dialog open={themeOpen} onClose={() => setThemeOpen(false)} title={themeLabel}>
@@ -538,7 +637,8 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
                     isGroup={conversation.kind === 'group'}
                     firstOfRun={newDay || !sameRun(previous, message)}
                     lastOfRun={!sameRun(message, next)}
-                    pinned={(state.pins[conversationId] ?? []).includes(message.id)}
+                    pinned={pinnedIds.has(message.id)}
+                    canManagePins={canManagePins}
                     canModerate={isAdmin}
                     actions={actions}
                     highlighted={highlight === message.id}

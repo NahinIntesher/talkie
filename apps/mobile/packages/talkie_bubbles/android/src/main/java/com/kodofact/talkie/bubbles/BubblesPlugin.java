@@ -81,7 +81,7 @@ public final class BubblesPlugin implements FlutterPlugin, ActivityAware, Method
             }
         });
         audioRoutes = new AudioRoutes(context, engine.getBinaryMessenger());
-        mediaTools = new MediaTools(engine.getBinaryMessenger());
+        mediaTools = new MediaTools(context, engine.getBinaryMessenger());
     }
 
     @SuppressWarnings("deprecation")

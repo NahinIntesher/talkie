@@ -5,7 +5,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:mime/mime.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../core/api.dart';
 import '../core/crypto.dart';
@@ -141,6 +143,41 @@ class Media {
   static const _tools = MethodChannel('talkie/media');
   static final _frames = <String, Future<VideoFrame?>>{};
 
+  static bool get canExport => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Copies an authenticated, decrypted attachment out of Talkie's private cache.
+  static Future<void> saveAttachment(Json ref, AttachmentDestination destination) async {
+    final device = _cacheDevice();
+    final file = await open(ref);
+    final name = (ref['name'] as String?)?.trim();
+    final extensionMime = name == null ? null : lookupMimeType(name);
+    final mime = ref['mime'] as String?;
+    final (prefix, fallbackMime, fallbackName) = switch (destination) {
+      AttachmentDestination.image => ('image/', 'image/jpeg', 'photo.jpg'),
+      AttachmentDestination.video => ('video/', 'video/mp4', 'video.mp4'),
+      AttachmentDestination.downloads => ('', 'application/octet-stream', 'attachment'),
+    };
+    final type = [mime, extensionMime].whereType<String>().firstWhere(
+      (value) => value.contains('/') && value != 'application/octet-stream' && value.startsWith(prefix),
+      orElse: () => fallbackMime,
+    );
+    Future<void> save() {
+      _checkDevice(device);
+      return _tools.invokeMethod<void>('saveAttachment', {
+        'path': file.path,
+        'name': name == null || name.isEmpty ? fallbackName : name,
+        'mime': type,
+        'destination': destination.name,
+      });
+    }
+    try {
+      await save();
+    } on PlatformException catch (error) {
+      if (error.code != 'storage_permission' || !(await Permission.storage.request()).isGranted) rethrow;
+      await save();
+    }
+  }
+
   /// The first picture of a video file (JPEG), for its preview in the chat. Null where the phone can't read it.
   static Future<VideoFrame?> videoFrame(String path, {int size = 640, int quality = 80}) {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return Future.value(null);
@@ -168,3 +205,5 @@ class Media {
 
 /// A still from a video: JPEG bytes and the picture's real size (turned the right way up).
 typedef VideoFrame = ({Uint8List bytes, int width, int height});
+
+enum AttachmentDestination { image, video, downloads }

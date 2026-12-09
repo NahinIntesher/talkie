@@ -169,17 +169,21 @@ export function DocumentAttachment({ attachment, uploading, mine, delivery }: { 
   const Icon = docIcon(attachment.name.toLowerCase(), attachment.mime);
   const extension = attachment.name.includes('.') ? attachment.name.split('.').pop()!.toUpperCase().slice(0, 5) : '';
   const pdf = extension === 'PDF' || attachment.mime === 'application/pdf';
-  const busy = delivery === 'sending' || progress !== null;
+  const busy = delivery === 'sending' || uploading !== null || progress !== null;
+  const available = delivery !== 'failed' && !attachment.mediaId.startsWith('local-');
+  const className = clsx('mb-1 flex w-72 max-w-full items-center gap-2.5 rounded-xl p-2.5 text-left', mine ? 'bg-[color-mix(in_srgb,var(--bubble-out-inset)_6%,transparent)]' : 'bg-surface-3/55');
   const save = async () => {
-    const fileUrl = url ?? await load()?.catch(() => undefined);
+    const fileUrl = await load()?.catch(() => undefined);
     if (!fileUrl) return;
     const link = document.createElement('a');
     link.href = fileUrl;
     link.download = attachment.name;
+    document.body.append(link);
     link.click();
+    link.remove();
   };
-  return (
-    <button onClick={() => void save()} disabled={busy || delivery === 'failed'} className={clsx('mb-1 flex w-72 max-w-full items-center gap-2.5 rounded-xl p-2.5 text-left', mine ? 'bg-[color-mix(in_srgb,var(--bubble-out-inset)_6%,transparent)]' : 'bg-surface-3/55')}>
+  const contents = (
+    <>
       <span className={clsx('inline-flex size-10 shrink-0 items-center justify-center rounded-lg', pdf ? 'bg-[#993e53] text-white' : 'bg-current/10')}>
         {pdf ? <span className="text-[0.65rem] font-extrabold">PDF</span> : <Icon className="size-5" aria-hidden />}
       </span>
@@ -189,11 +193,15 @@ export function DocumentAttachment({ attachment, uploading, mine, delivery }: { 
           {delivery === 'failed' ? s.failed : uploading !== null ? `${s.uploading} ${Math.round(uploading * 100)}%` : delivery === 'sending' ? s.uploading : progress !== null ? `${Math.round(progress * 100)}%` : failed ? s.downloadFailed : [pdf ? 'PDF' : extension, formatBytes(attachment.size, locale)].filter(Boolean).join(' · ')}
         </span>
       </span>
-      <span className="shrink-0" aria-label={s.download}>
-        {busy ? <Loader2 className="size-5 animate-spin" /> : failed ? <RotateCw className="size-5" /> : url ? <Check className="size-5" /> : <Download className="size-5" />}
+      <span className="shrink-0" aria-hidden>
+        {busy ? <Loader2 className="size-5 animate-spin" /> : failed ? <RotateCw className="size-5" /> : <Download className="size-5" />}
       </span>
-    </button>
+    </>
   );
+  const label = `${s.download} ${attachment.name}`;
+  return url && available && !busy
+    ? <a href={url} download={attachment.name} aria-label={label} className={className}>{contents}</a>
+    : <button type="button" onClick={() => void save()} disabled={busy || !available} aria-label={!busy && available ? label : undefined} className={className}>{contents}</button>;
 }
 
 // ───────── Voice note ─────────
@@ -438,6 +446,7 @@ function GalleryItem({ attachment, video, onClose, ...nav }: GalleryNavigation &
 
 export function Lightbox({ open, onClose, url, name, kind, previous, next, footer, placeholder }: GalleryNavigation & { open: boolean; onClose: () => void; url: string | null; name: string; kind: 'image' | 'video'; placeholder?: React.ReactNode }) {
   const { locale } = useI18n();
+  const download = chatStrings(locale).download;
   const gesture = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -458,7 +467,7 @@ export function Lightbox({ open, onClose, url, name, kind, previous, next, foote
           <div className="flex shrink-0 items-center justify-between p-3 text-white">
             <span className="truncate px-2 text-sm font-medium">{name}</span>
             <div className="flex gap-1">
-              {url && <a href={url} download={name} className="inline-flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Download">
+              {url && <a href={url} download={name} className="inline-flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label={download} title={download}>
                 <Download className="size-5" />
               </a>}
               <button onClick={onClose} className="inline-flex size-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Close">

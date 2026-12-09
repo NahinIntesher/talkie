@@ -142,7 +142,9 @@ export const GROUP_DESCRIPTION_MAX = 2048;
 export const GROUP_MAX_MEMBERS = 1024;
 export const EDIT_WINDOW_MS = 15 * 60_000;
 export const DELETE_FOR_EVERYONE_WINDOW_MS = 48 * 3_600_000;
-export const MAX_PINS = 3;
+export const MAX_PINS = 10;
+export const pinDuration = z.union([z.literal(86_400), z.literal(604_800), z.literal(2_592_000), z.null()]);
+export type PinDuration = z.infer<typeof pinDuration>;
 export const DISAPPEARING_OPTIONS = [86_400, 604_800, 7_776_000] as const;
 
 /** Base64url without padding (libsodium's default). */

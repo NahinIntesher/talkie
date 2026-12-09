@@ -13,6 +13,7 @@ import '../call/audio_output.dart';
 import '../call/screen_view.dart';
 import 'access_picker.dart';
 import 'activities.dart';
+import 'leave_sheet.dart';
 import '../call/calls.dart';
 import '../chat/models.dart';
 import '../core/api.dart';
@@ -748,7 +749,7 @@ class _MeetingLinkDialog extends StatefulWidget {
 class _MeetingLinkDialogState extends State<_MeetingLinkDialog> {
   String access = 'trusted';
   final invitees = <String>{};
-  bool inviting = false, saving = false, created = false;
+  bool saving = false, created = false;
   String? status;
   bool failed = false;
 
@@ -776,16 +777,23 @@ class _MeetingLinkDialogState extends State<_MeetingLinkDialog> {
     }
   }
 
+  Future<void> pickInvitees() async {
+    if (created) return inviteToMeeting(context, widget.code);
+    final selected = await _pickMeetingInvitees(context, invitees, draft: true);
+    if (!mounted || selected == null) return;
+    setState(() {
+      invitees
+        ..clear()
+        ..addAll(selected);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.watch<Prefs>().t;
     final p = context.palette;
-    final chat = context.watch<Chat>();
     final link = '${Config.origin}/meet/${widget.code}';
-    final contacts = inviting ? {
-      for (final contact in chat.ordered())
-        if (contact.active && contact.peerId != null && contact.peerId != chat.me) contact.peerId!: contact,
-    }.values.toList() : const <Conversation>[];
+    final inviteLabel = t('আমন্ত্রণ', 'Invite');
 
     return PopScope(
       canPop: !saving,
@@ -826,48 +834,10 @@ class _MeetingLinkDialogState extends State<_MeetingLinkDialog> {
                 },
               ),
               TextButton(
-                onPressed: saving ? null : () {
-                  if (created) {
-                    inviteToMeeting(context, widget.code);
-                  } else {
-                    setState(() => inviting = !inviting);
-                  }
-                },
-                child: Text(t('আমন্ত্রণ', 'Invite')),
+                onPressed: saving ? null : pickInvitees,
+                child: Text(!created && invitees.isNotEmpty ? '$inviteLabel (${invitees.length})' : inviteLabel),
               ),
             ]),
-            if (inviting && !created) ...[
-              const SizedBox(height: 8),
-              if (contacts.isEmpty)
-                Text(t('কোনো চ্যাট নেই', 'No chats available'), style: TextStyle(color: p.muted))
-              else
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 168),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    primary: false,
-                    itemCount: contacts.length,
-                    itemBuilder: (_, index) {
-                      final contact = contacts[index];
-                      final userId = contact.peerId!;
-                      final selected = invitees.contains(userId);
-                      return CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        value: selected,
-                        title: Text(chat.titleOf(contact), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        secondary: Avatar(name: chat.titleOf(contact), url: chat.avatarOf(contact), size: 32),
-                        onChanged: saving || (!selected && invitees.length >= 500) ? null : (enabled) => setState(() {
-                          if (enabled == true) {
-                            invitees.add(userId);
-                          } else {
-                            invitees.remove(userId);
-                          }
-                        }),
-                      );
-                    },
-                  ),
-                ),
-            ],
             if (!created) ...[
               const SizedBox(height: 16),
               AccessPicker(value: access, compact: true, onChanged: saving ? null : (value) => setState(() => access = value)),
@@ -891,10 +861,7 @@ class _MeetingLinkDialogState extends State<_MeetingLinkDialog> {
 
 /// Invites someone you chat with to a meeting (it appears under their Meet → Invitations).
 Future<void> inviteToMeeting(BuildContext context, String meetingCode) async {
-  final chat = context.read<Chat>();
   final t = context.read<Prefs>().t;
-  final p = context.palette;
-  final contacts = chat.ordered().where((c) => c.peerId != null && c.active).toList();
   // Who is already invited, so the host can take an invitation back from the same list.
   var invited = <String>{};
   try {
@@ -902,32 +869,9 @@ Future<void> inviteToMeeting(BuildContext context, String meetingCode) async {
     invited = ((r['meeting'] as Json)['inviteeIds'] as List? ?? const []).cast<String>().toSet();
   } catch (_) {}
   if (!context.mounted) return;
-  final userId = await showModalBottomSheet<String>(context: context, isScrollControlled: true, builder: (sheet) =>
-    SafeArea(child: ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.7),
-      child: ListView(shrinkWrap: true, children: [
-        ListTile(title: Text(t('মিটিংয়ে আমন্ত্রণ', 'Invite to meeting'), style: Theme.of(sheet).textTheme.titleLarge)),
-        if (contacts.isEmpty) EmptyState(kind: EmptyKind.people, compact: true, title: t('কোনো চ্যাট নেই', 'No chats available')),
-        for (final contact in contacts)
-          ListTile(
-            leading: Avatar(name: chat.titleOf(contact), url: chat.avatarOf(contact), size: 40),
-            title: Text(chat.titleOf(contact), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-            trailing: invited.contains(contact.peerId)
-                ? Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(color: p.success.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(99)),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(LucideIcons.check, size: 14, color: p.success),
-                      const SizedBox(width: 4),
-                      Text(t('আমন্ত্রিত', 'Invited'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: p.success)),
-                    ]),
-                  )
-                : Icon(LucideIcons.userPlus, size: 18, color: p.subtle),
-            onTap: () => Navigator.pop(sheet, contact.peerId),
-          ),
-      ]),
-    )));
-  if (userId == null || !context.mounted) return;
+  final picked = await _pickMeetingInvitees(context, invited);
+  if (picked == null || !context.mounted) return;
+  final userId = picked.single;
   try {
     if (invited.contains(userId)) {
       await api.delete('/meet/meetings/$meetingCode/invitees/$userId');
@@ -939,6 +883,79 @@ Future<void> inviteToMeeting(BuildContext context, String meetingCode) async {
   } catch (error) {
     if (context.mounted) showMessage(context, '$error', error: true);
   }
+}
+
+Future<Set<String>?> _pickMeetingInvitees(BuildContext context, Set<String> invitees, {bool draft = false}) {
+  final chat = context.read<Chat>();
+  final t = context.read<Prefs>().t;
+  final contacts = {
+    for (final contact in chat.ordered())
+      if (contact.active && contact.peerId != null && contact.peerId != chat.me) contact.peerId!: contact,
+  }.values.toList();
+  final selected = {...invitees};
+  return showModalBottomSheet<Set<String>>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    useSafeArea: true,
+    builder: (sheet) => StatefulBuilder(builder: (sheet, update) {
+      final p = sheet.palette;
+      return SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.7),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            ListTile(title: Text(t('মিটিংয়ে আমন্ত্রণ', 'Invite to meeting'), style: Theme.of(sheet).textTheme.titleLarge)),
+            if (contacts.isEmpty)
+              EmptyState(kind: EmptyKind.people, compact: true, title: t('কোনো চ্যাট নেই', 'No chats available'))
+            else Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: const EdgeInsets.only(bottom: 8),
+                itemCount: contacts.length,
+                itemBuilder: (_, index) {
+                  final contact = contacts[index];
+                  final id = contact.peerId!;
+                  final picked = selected.contains(id);
+                  final name = chat.titleOf(contact);
+                  return Semantics(
+                    selected: picked,
+                    child: ListTile(
+                      leading: Avatar(name: name, url: chat.avatarOf(contact), size: 40),
+                      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      trailing: picked
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(color: p.success.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(99)),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                Icon(LucideIcons.check, size: 14, color: p.success),
+                                const SizedBox(width: 4),
+                                Text(draft ? t('নির্বাচিত', 'Selected') : t('আমন্ত্রিত', 'Invited'),
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: p.success)),
+                              ]),
+                            )
+                          : Icon(LucideIcons.userPlus, size: 18, color: p.subtle),
+                      onTap: draft && !picked && selected.length >= 500 ? null : () {
+                        if (!draft) return Navigator.pop(sheet, {id});
+                        update(() {
+                          if (!selected.remove(id)) selected.add(id);
+                        });
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+            if (draft)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: FilledButton(onPressed: () => Navigator.pop(sheet, selected), child: Text(t('ঠিক আছে', 'Done'))),
+              ),
+          ]),
+        ),
+      );
+    }),
+  );
 }
 
 class MeetingHub extends ChangeNotifier {
@@ -997,8 +1014,12 @@ class _Room extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = context.watch<Meeting>();
-    final t = context.watch<Prefs>().t;
-    final dark = Theme.of(context).copyWith(brightness: Brightness.dark);
+    final prefs = context.watch<Prefs>();
+    final t = prefs.t;
+    final currentTheme = Theme.of(context);
+    final dark = currentTheme.brightness == Brightness.dark
+        ? currentTheme
+        : buildTheme(Brightness.dark, bangla: prefs.bn, font: prefs.font);
     final title = (m.meeting?['title'] as String?)?.isNotEmpty == true ? m.meeting!['title'] as String : m.code;
     Widget center(IconData icon, String text, {Widget? action}) => Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1030,14 +1051,17 @@ class _Room extends StatelessWidget {
     }
     return Theme(
       data: dark,
-      child: PopScope(
-        canPop: m.phase != MeetPhase.joining,
-        child: Scaffold(
-          backgroundColor: Palette.dark.bg,
-          appBar: m.phase == MeetPhase.inRoom
-              ? null
-              : AppBar(backgroundColor: Colors.transparent, foregroundColor: Colors.white, title: Text(title, style: const TextStyle(color: Colors.white))),
-          body: body,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: systemBars(Brightness.dark),
+        child: PopScope(
+          canPop: m.phase != MeetPhase.joining,
+          child: Scaffold(
+            backgroundColor: Palette.dark.bg,
+            appBar: m.phase == MeetPhase.inRoom
+                ? null
+                : AppBar(backgroundColor: Colors.transparent, foregroundColor: Colors.white, title: Text(title, style: const TextStyle(color: Colors.white))),
+            body: body,
+          ),
         ),
       ),
     );
@@ -1986,61 +2010,14 @@ class _InRoomState extends State<_InRoom> {
 
   Future<void> _hangUp(BuildContext context, Meeting m) async {
     final t = context.read<Prefs>().t;
-    final p = context.palette;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (m.isHost) {
-      var confirmingEnd = false;
-      final choice = await showModalBottomSheet<String>(
-        context: context,
-        showDragHandle: true,
-        isScrollControlled: true,
-        builder: (sheet) => StatefulBuilder(
-          builder: (_, setSheet) => SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                Row(children: [
-                  Expanded(child: Text(
-                    confirmingEnd ? t('সবার জন্য মিটিং শেষ করবেন?', 'End meeting for everyone?') : t('মিটিং ছেড়ে যাবেন?', 'Leave meeting?'),
-                    style: Theme.of(sheet).textTheme.titleLarge,
-                  )),
-                  IconButton(
-                    tooltip: t('বন্ধ করুন', 'Close'),
-                    onPressed: () => Navigator.pop(sheet),
-                    icon: const Icon(LucideIcons.x),
-                  ),
-                ]),
-                if (!confirmingEnd)
-                  Text(t(
-                    'সবার জন্য মিটিং শেষ করতে না চাইলে শুধু কল ছেড়ে যেতে পারেন।',
-                    "You can just leave the call if you don't want to end it for everyone else",
-                  ), style: TextStyle(color: p.muted)),
-                const SizedBox(height: 14),
-                ListTile(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  tileColor: p.surface2,
-                  leading: Icon(confirmingEnd ? LucideIcons.arrowLeft : LucideIcons.logOut),
-                  title: Text(confirmingEnd ? t('ফিরে যান', 'Go back') : t('শুধু মিটিং ছেড়ে যান', 'Just leave the meeting')),
-                  onTap: confirmingEnd ? () => setSheet(() => confirmingEnd = false) : () => Navigator.pop(sheet, 'leave'),
-                ),
-                const SizedBox(height: 8),
-                ListTile(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  tileColor: p.danger.withValues(alpha: .12),
-                  leading: Icon(LucideIcons.phoneOff, color: p.danger),
-                  title: Text(t('সবার জন্য মিটিং শেষ করুন', 'End meeting for everyone'), style: TextStyle(color: p.danger)),
-                  onTap: confirmingEnd ? () => Navigator.pop(sheet, 'end') : () => setSheet(() => confirmingEnd = true),
-                ),
-              ]),
-            ),
-          ),
-        ),
-      );
+      final choice = await showMeetLeaveSheet(context);
       if (choice == null || !context.mounted) return;
       // Close the room screen first: no one should be left looking at a disconnected (black) call while it ends.
       navigator.pop();
-      if (choice == 'end') {
+      if (choice == MeetLeaveChoice.end) {
         try {
           await m.endForAll();
           messenger?.showSnackBar(SnackBar(content: Text(t('সবার জন্য মিটিং শেষ করা হয়েছে', 'Meeting ended for everyone'))));
