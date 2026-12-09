@@ -37,7 +37,7 @@ export interface BubbleActions {
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Text with tappable links and group members' @names in bold. */
+/** Text with tappable links and slightly emphasized group mentions. */
 const linkify = (text: string, names: string[] = []) => {
   const mention = names.length ? new RegExp(`(@(?:${[...names].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')}))(?![\\p{L}\\p{M}\\p{N}_\\u200c\\u200d])`, 'gu') : null;
   return text.split(/(https?:\/\/[^\s]+)/g).flatMap((part, index) =>
@@ -46,7 +46,7 @@ const linkify = (text: string, names: string[] = []) => {
         {part}
       </a>
     ) : mention && part.includes('@') ? (
-      part.split(mention).map((piece, at) => (at % 2 ? <strong key={`${index}-${at}`} className="font-bold">{piece}</strong> : piece))
+      part.split(mention).map((piece, at) => (at % 2 ? <strong key={`${index}-${at}`} className="font-medium">{piece}</strong> : piece))
     ) : (
       part
     ),
@@ -200,7 +200,7 @@ export const MessageBubble = memo(function MessageBubble({
             message.local === 'failed' && 'ring-2 ring-danger/60',
           )}
         >
-          {named && <p className={clsx('text-[0.8rem] font-bold', bare ? 'mb-1 px-1' : 'mb-0.5', photo && !bare && 'px-1.5', senderTone(message.senderId))}>{nameOf(state, message.senderId, s.you)}</p>}
+          {named && <p className={clsx('text-[0.8rem] font-medium', bare ? 'mb-1 px-1' : 'mb-0.5', photo && !bare && 'px-1.5', senderTone(message.senderId))}>{nameOf(state, message.senderId, s.you)}</p>}
           {message.forwardedCount > 0 && !deleted && (
             <p className="mb-0.5 flex items-center gap-1 text-xs font-medium">
               <Forward className="size-3.5" aria-hidden />
@@ -212,7 +212,7 @@ export const MessageBubble = memo(function MessageBubble({
               onClick={() => actions.jumpTo(message.replyToId!)}
               className={clsx('mb-1 block w-full rounded-lg border-l-4 px-2.5 py-1.5 text-left text-[0.82rem]', gold ? 'border-[var(--bubble-ink-70)] bg-[color-mix(in_srgb,var(--bubble-out-text)_6%,transparent)]' : 'border-brand bg-surface-2')}
             >
-              <span className={clsx('block text-xs font-bold', gold ? 'text-[var(--bubble-out-text)]' : 'text-brand')}>{reply ? nameOf(state, reply.senderId, s.you) : '…'}</span>
+              <span className={clsx('block text-xs font-medium', gold ? 'text-[var(--bubble-out-text)]' : 'text-brand')}>{reply ? nameOf(state, reply.senderId, s.you) : '…'}</span>
               <span className="line-clamp-2">{reply ? previewText(state, reply, reply.body, s) : '…'}</span>
             </button>
           )}

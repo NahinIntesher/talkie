@@ -1,19 +1,19 @@
 {
-  "version": 4052,
-  "versionName": "0.1.2",
-  "minimumSupportedBuild": 4052,
+  "version": 4053,
+  "versionName": "0.1.3",
+  "minimumSupportedBuild": 4053,
   "sizeBytes": 53257283,
-  "sha256": "febf729bb0b45a59b2456f44ad0105db04a329ff178c69dacf4d013bfacb96d3",
+  "sha256": "4496e5b6c8a36b5b55c4afdc3bfb3d4c1ad0da488d379533917ebb166923c96b",
   "notes": {
     "bn": [
-      "মিটিংয়ে যোগ দেওয়ার আগে কারা আছেন দেখুন",
-      "লাইট ও ডার্ক মোডে টকি গোল্ড মেসেজ বাবল",
-      "বাংলা মেসেজের স্পষ্ট অক্ষর ও সাধারণ লেখায় হালকা ফন্ট"
+      "পাঠানোর সময় ও পাঠানো হয়ে গেলে মেসেজে রেগুলার ফন্ট",
+      "চ্যাট তালিকায় বড় ও রেগুলার নাম",
+      "চ্যাট ও সেটিংসের সাধারণ লেখায় হালকা ফন্ট"
     ],
     "en": [
-      "See who is in the meeting before you join",
-      "Talkie Gold message bubbles in light and dark mode",
-      "Clearer Bangla message text and lighter everyday labels"
+      "Regular message text while sending and after delivery",
+      "Larger chat names with regular weight",
+      "Lighter typography for everyday chat and settings labels"
     ]
   }
 }

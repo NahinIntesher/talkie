@@ -111,7 +111,7 @@ class _MessageBubbleState extends State<MessageBubble> {
     final bubble = callEntry ? _CallHistoryCard(message: m, mine: mine, shape: shape) : bare ? ConstrainedBox(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
       child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        if (named) Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 4), child: Text(chat.nameOf(m.senderId), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.brand))),
+        if (named) Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 4), child: Text(chat.nameOf(m.senderId), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.brand))),
         widget.firstOfRun && !named ? _TailedMedia(mine: mine, child: content) : ClipRRect(borderRadius: radius, child: content),
         if (progress != null) Padding(padding: const EdgeInsets.only(top: 5), child: SizedBox(width: 120, child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: p.brand, backgroundColor: p.text.withValues(alpha: 0.16)))),
       ]),
@@ -126,7 +126,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
         Align(widthFactor: 1, alignment: Alignment.centerLeft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (named)
-          Padding(padding: EdgeInsets.fromLTRB(media ? 6 : 0, media ? 4 : 0, 0, 3), child: Text(chat.nameOf(m.senderId), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: p.brand))),
+          Padding(padding: EdgeInsets.fromLTRB(media ? 6 : 0, media ? 4 : 0, 0, 3), child: Text(chat.nameOf(m.senderId), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.brand))),
         if (m.forwardedCount > 0)
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
@@ -329,12 +329,12 @@ class _CallHistoryCard extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Flexible(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, style: TextStyle(fontWeight: FontWeight.w800, color: fg)),
+                Text(title, style: TextStyle(fontWeight: FontWeight.w500, color: fg)),
                 const SizedBox(height: 2),
-                if (seconds > 0) Text(length, style: TextStyle(fontSize: 12, color: meta, fontWeight: FontWeight.w600)),
+                if (seconds > 0) Text(length, style: TextStyle(fontSize: 12, color: meta)),
               ])),
               const SizedBox(width: 12),
-              Text(clock(message.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w600)),
+              Text(clock(message.time, prefs), style: TextStyle(fontSize: 11, color: meta)),
             ]),
           ),
         ),
@@ -365,7 +365,7 @@ class _ReplyQuote extends StatelessWidget {
         border: Border(left: BorderSide(color: mine ? colors.ink : p.brand, width: 3)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(quoted == null ? '…' : chat.nameOf(quoted.senderId, you: prefs.t('আপনি', 'You')), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: mine ? colors.ink : p.brand)),
+        Text(quoted == null ? '…' : chat.nameOf(quoted.senderId, you: prefs.t('আপনি', 'You')), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: mine ? colors.ink : p.brand)),
         Text(preview(quoted, chat, prefs), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: mine ? colors.ink : p.muted)),
       ]),
     );
@@ -379,7 +379,7 @@ class _LinkText extends StatelessWidget {
   final Color color;
   final String? conversationId;
 
-  /// Plain text with group members' @names in bold.
+  /// Plain text with slightly emphasized group mentions.
   void _plain(BuildContext context, String part, List<InlineSpan> spans) {
     final chat = context.read<Chat>();
     final members = conversationId == null ? null : chat.members[conversationId];
@@ -398,7 +398,7 @@ class _LinkText extends StatelessWidget {
     var at = 0;
     for (final match in pattern.allMatches(part)) {
       if (match.start > at) spans.add(TextSpan(text: part.substring(at, match.start)));
-      spans.add(TextSpan(text: match[0], style: const TextStyle(fontWeight: FontWeight.w700)));
+      spans.add(TextSpan(text: match[0], style: const TextStyle(fontWeight: FontWeight.w500)));
       at = match.end;
     }
     if (at < part.length) spans.add(TextSpan(text: part.substring(at)));
@@ -436,6 +436,7 @@ class _LinkText extends StatelessWidget {
     // Material's default letter spacing can separate Bengali headline strokes.
     final style = TextStyle(color: color, fontSize: emojiOnly ? 38 : 15.5, height: 1.4,
       fontWeight: FontWeight.w400, letterSpacing: 0);
+    if (!text.contains('@') && !_link.hasMatch(text)) return Text(text, style: style);
     final spans = <InlineSpan>[];
     var last = 0;
     for (final match in _link.allMatches(text)) {
@@ -452,7 +453,7 @@ class _LinkText extends StatelessWidget {
       last = match.end;
     }
     if (last < text.length) _plain(context, text.substring(last), spans);
-    return Text.rich(TextSpan(style: style, children: spans));
+    return Text.rich(TextSpan(children: spans), style: style);
   }
 }
 

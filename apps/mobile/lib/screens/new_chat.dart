@@ -209,7 +209,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
           ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
             leading: Avatar(name: own.name, url: own.avatarUrl, size: 48),
-            title: Text('${own.name} (${t('আপনি', 'You')})', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+            title: Text('${own.name} (${t('আপনি', 'You')})', maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(selfTitle),
             enabled: !busy,
             onTap: busy ? null : () => pick(own),
@@ -239,7 +239,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
               return ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
                 leading: Avatar(name: person.name, url: person.avatarUrl, size: 48),
-                title: Text(person.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                title: Text(person.name),
                 subtitle: Text('@${person.username}', style: TextStyle(color: p.subtle, fontWeight: FontWeight.w500)),
                 trailing: picking ? Checkbox(value: checked, onChanged: (_) => pick(person), shape: const CircleBorder(), activeColor: p.brand) : null,
                 onTap: () => pick(person),

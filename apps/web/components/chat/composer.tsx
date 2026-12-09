@@ -149,7 +149,7 @@ export function Composer({
             <div className="mb-2 flex items-center gap-3 rounded-2xl bg-surface-2 py-2 pr-2 pl-3">
               <span className="text-brand">{editing ? <Pencil className="size-4" /> : <Reply className="size-4" />}</span>
               <div className="min-w-0 flex-1 border-l-2 border-brand pl-3">
-                <p className="text-xs font-bold text-brand">{editing ? s.editing : s.replyingTo.replace('{name}', nameOf(state, banner.senderId, s.you))}</p>
+                <p className="text-xs font-medium text-brand">{editing ? s.editing : s.replyingTo.replace('{name}', nameOf(state, banner.senderId, s.you))}</p>
                 <p className="truncate text-sm text-muted">{previewText(state, banner, banner.body, s)}</p>
               </div>
               <button
@@ -189,7 +189,7 @@ export function Composer({
               >
                 <Avatar name={nameOf(state, userId)} src={state.profiles[userId]?.avatarUrl} size={34} />
                 <span className="min-w-0">
-                  <span className="block truncate text-sm font-semibold">{nameOf(state, userId)}</span>
+                  <span className="block truncate text-sm font-normal">{nameOf(state, userId)}</span>
                   {state.profiles[userId]?.username && <span className="block truncate text-xs text-muted">@{state.profiles[userId]!.username}</span>}
                 </span>
               </button>

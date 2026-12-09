@@ -11,6 +11,7 @@ import 'package:talkie/screens/attachments.dart';
 import 'package:talkie/screens/bubble.dart';
 import 'package:talkie/screens/chats.dart';
 import 'package:talkie/screens/thread.dart';
+import 'package:talkie/status/status.dart';
 import 'package:talkie/ui/chat_theme.dart';
 import 'package:talkie/ui/format.dart';
 import 'package:talkie/ui/theme.dart';
@@ -21,6 +22,11 @@ class _TestChat extends Chat {
 
   final deleted = <String>[];
   final reactions = <String>[];
+
+  void replaceMessages(String conversationId, List<ChatMessage> messages) {
+    threads[conversationId]!.items = messages;
+    notifyListeners();
+  }
 
   @override
   Future<void> open(String? conversationId, {bool floating = false}) async {}
@@ -34,6 +40,13 @@ class _TestChat extends Chat {
   Future<void> deleteMessage(String conversationId, String messageId, String scope) async {
     deleted.add('$messageId:$scope');
   }
+}
+
+class _TestStatuses extends Statuses {
+  _TestStatuses(super.chat);
+
+  @override
+  Future<void> load() async {}
 }
 
 void main() {
@@ -56,13 +69,65 @@ void main() {
         home: const ThreadScreen(conversationId: '10')),
     ));
     final message = find.byWidgetPredicate((widget) => widget is Text && widget.textSpan?.toPlainText() == text);
-    final span = tester.widget<Text>(message).textSpan! as TextSpan;
-    expect(span.style?.fontWeight, FontWeight.w400);
-    expect(span.style?.letterSpacing, 0);
-    expect(span.style?.color, Colors.white);
+    final widget = tester.widget<Text>(message);
+    final span = widget.textSpan! as TextSpan;
+    expect(widget.style?.fontWeight, FontWeight.w400);
+    expect(widget.style?.letterSpacing, 0);
+    expect(widget.style?.color, Colors.white);
     final parts = span.children!.cast<TextSpan>();
     expect(parts.map((part) => part.text), ['বাংলা যুক্তাক্ষর @নামি এবং ', '@নাম']);
-    expect(parts.last.style?.fontWeight, FontWeight.w700);
+    expect(parts.last.style?.fontWeight, FontWeight.w500);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('outgoing plain text stays regular as a pending message becomes sent', (tester) async {
+    const text = 'বাংলা মেসেজ, sent with regular text';
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2'});
+    ChatMessage message(String id, {String? local}) => ChatMessage(
+      id: id, local: local, conversationId: '10', senderId: '1', senderDeviceId: '3',
+      kind: 'text', createdAt: '2026-12-09T10:00:00Z', body: {'text': text},
+    );
+    chat.threads['10'] = Thread()..loaded = true..items = [message('local:send', local: 'sending')];
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: MaterialApp(theme: buildTheme(Brightness.dark, bangla: false),
+        home: const ThreadScreen(conversationId: '10')),
+    ));
+    TextStyle? actualStyle() => tester.widget<RichText>(find.byWidgetPredicate(
+      (widget) => widget is RichText && widget.text.toPlainText() == text,
+    )).text.style;
+    expect(actualStyle()?.fontWeight, FontWeight.w400);
+    chat.replaceMessages('10', [message('11')]);
+    await tester.pump();
+    expect(actualStyle()?.fontWeight, FontWeight.w400);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('home uses larger regular contact names for both read and unread chats', (tester) async {
+    final chat = _TestChat()..ready = true;
+    chat.profiles['2'] = Profile({'id': '2', 'displayName': 'Read contact'});
+    chat.profiles['3'] = Profile({'id': '3', 'displayName': 'Unread contact'});
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2'});
+    chat.conversations['11'] = Conversation({'id': '11', 'kind': 'direct', 'peerId': '3', 'unreadCount': 9});
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+        ChangeNotifierProvider<Statuses>(create: (_) => _TestStatuses(chat)),
+      ],
+      child: const MaterialApp(home: Scaffold(body: ChatsScreen())),
+    ));
+    await tester.pumpAndSettle();
+    for (final name in ['Read contact', 'Unread contact']) {
+      final style = tester.widget<Text>(find.text(name)).style!;
+      expect(style.fontSize, 18);
+      expect(style.fontWeight, FontWeight.w400);
+    }
+    expect(find.text('9'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

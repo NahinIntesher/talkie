@@ -59,7 +59,7 @@ class SettingsScreen extends StatelessWidget {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge),
                       const SizedBox(height: 2),
-                      Text('@${user['username'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.subtle, fontWeight: FontWeight.w600)),
+                      Text('@${user['username'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.subtle)),
                     ]),
                   ),
                   Container(
@@ -327,7 +327,7 @@ class _SettingsIntro extends StatelessWidget {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(title, style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
-          Text(description, style: TextStyle(color: p.muted, fontWeight: FontWeight.w600)),
+          Text(description, style: TextStyle(color: p.muted)),
         ])),
       ]),
     );
@@ -422,12 +422,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 4),
           leading: Icon(LucideIcons.atSign, color: p.muted),
-          title: Text('${user['username'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+          title: Text('${user['username'] ?? ''}'),
         ),
         ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 4),
           leading: Icon(LucideIcons.mail, color: p.muted),
-          title: Text('${user['email'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+          title: Text('${user['email'] ?? ''}'),
         ),
         const SizedBox(height: 20),
         GradientButton(label: t('সংরক্ষণ', 'Save'), loading: saving, onPressed: save),
@@ -515,7 +515,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
               SwitchListTile(
                 value: readReceipts,
                 activeThumbColor: p.brand,
-                title: Text(t('পড়ার রসিদ', 'Read receipts'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                title: Text(t('পড়ার রসিদ', 'Read receipts')),
                 secondary: Icon(LucideIcons.checkCheck, color: p.brand),
                 onChanged: (v) {
                   setState(() => readReceipts = v);
@@ -758,13 +758,13 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     backgroundColor: p.brandSoft,
                     child: Icon(d['platform'] == 'web' ? LucideIcons.monitor : LucideIcons.smartphone, color: p.brand, size: 20),
                   ),
-                  title: Text(d['name'] as String? ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  title: Text(d['name'] as String? ?? ''),
                   subtitle: Text([
                     if (d['current'] == true) t('এই ডিভাইস', 'This device'),
                     switch (d['platform']) { 'android' => 'Android', 'ios' => 'iOS', 'web' => 'Web', _ => 'Desktop' },
                     '${t('সংযুক্ত', 'Linked')} ${listTime(DateTime.parse(d['createdAt'] as String).toLocal(), prefs)}',
                     '${t('সর্বশেষ সক্রিয়', 'Last active')} ${listTime(DateTime.parse(d['lastActiveAt'] as String).toLocal(), prefs)}',
-                  ].join(' · '), style: TextStyle(color: d['current'] == true ? p.success : p.subtle, fontWeight: FontWeight.w600)),
+                  ].join(' · '), style: TextStyle(color: d['current'] == true ? p.success : p.subtle)),
                   trailing: d['current'] == true
                       ? null
                       : IconButton(

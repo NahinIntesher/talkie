@@ -197,9 +197,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
                     if (status.isNotEmpty)
-                      Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: typing.isNotEmpty ? p.brand : status == t('অনলাইন', 'online') ? p.success : p.subtle)),
+                      Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w400, color: typing.isNotEmpty ? p.brand : status == t('অনলাইন', 'online') ? p.success : p.subtle)),
                   ]),
                 ),
               ]),

@@ -131,7 +131,7 @@ export function ConversationList({
             aria-selected={filter === value}
             onClick={() => setFilter(value)}
             className={clsx(
-              'h-8 shrink-0 rounded-full px-3.5 text-sm font-semibold transition-colors',
+              'h-8 shrink-0 rounded-full px-3.5 text-sm font-medium transition-colors',
               filter === value ? 'bg-brand-soft text-brand' : 'bg-surface-2 text-muted hover:text-text',
             )}
           >
@@ -313,14 +313,14 @@ const Row = memo(function Row({
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-2">
-          <span className={clsx('truncate text-[0.98rem]', unread ? 'font-bold' : 'font-medium')}>{title}</span>
-          {last && <span className={clsx('shrink-0 text-xs', unread ? 'font-semibold text-brand' : 'text-subtle')}>{listTime(last.createdAt, locale)}</span>}
+          <span className="truncate text-lg font-normal leading-tight">{title}</span>
+          {last && <span className={clsx('shrink-0 text-xs', unread ? 'text-brand' : 'text-subtle')}>{listTime(last.createdAt, locale)}</span>}
         </span>
         <span className="mt-0.5 flex items-center gap-1.5">
           <span className={clsx('flex min-w-0 flex-1 items-center gap-1 truncate text-sm', unread ? 'text-text' : 'text-muted')}>
             {draft ? (
               <span className="truncate">
-                <span className="font-semibold text-danger">{locale === 'bn' ? 'খসড়া: ' : 'Draft: '}</span>
+                <span className="font-medium text-danger">{locale === 'bn' ? 'খসড়া: ' : 'Draft: '}</span>
                 {draft.replace(/\s+/g, ' ')}
               </span>
             ) : typers.length ? (

@@ -664,8 +664,8 @@ class _DocumentState extends State<_Document> {
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w700)),
-              Text(status, style: TextStyle(fontSize: 12, color: fg, fontWeight: FontWeight.w600)),
+              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w500)),
+              Text(status, style: TextStyle(fontSize: 12, color: fg, fontWeight: FontWeight.w400)),
             ]),
           ),
           const SizedBox(width: 8),
@@ -731,7 +731,7 @@ class PollView extends StatelessWidget {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
-                      Expanded(child: Text(options[i], style: TextStyle(color: fg, fontWeight: FontWeight.w600))),
+                      Expanded(child: Text(options[i], style: TextStyle(color: fg, fontWeight: FontWeight.w400))),
                       Text(digits('${votes[i]?.length ?? 0}', prefs), style: TextStyle(color: fg, fontWeight: FontWeight.w700)),
                     ]),
                     const SizedBox(height: 4),

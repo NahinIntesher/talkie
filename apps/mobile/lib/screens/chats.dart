@@ -423,7 +423,7 @@ class _ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
                         selected: filter == key,
                         onSelected: (_) => setState(() => filter = key),
                         showCheckmark: false,
-                        labelStyle: TextStyle(fontWeight: FontWeight.w700, color: filter == key ? p.brand : p.muted),
+                        labelStyle: TextStyle(fontWeight: FontWeight.w500, color: filter == key ? p.brand : p.muted),
                         selectedColor: p.brandSoft,
                         backgroundColor: p.surface2,
                         side: BorderSide.none,
@@ -438,8 +438,8 @@ class _ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
               child: ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 24),
                 leading: Icon(LucideIcons.archive, color: p.muted),
-                title: Text(t('আর্কাইভ', 'Archived'), style: const TextStyle(fontWeight: FontWeight.w700)),
-                trailing: Text(digits('$archivedCount', prefs), style: TextStyle(color: p.brand, fontWeight: FontWeight.w800)),
+                title: Text(t('আর্কাইভ', 'Archived'), style: const TextStyle(fontWeight: FontWeight.w400)),
+                trailing: Text(digits('$archivedCount', prefs), style: TextStyle(color: p.brand, fontWeight: FontWeight.w500)),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChatsScreen(archived: true))),
               ),
             ),
@@ -567,19 +567,19 @@ class _ChatRow extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, fontWeight: unread ? FontWeight.w700 : FontWeight.w500, color: p.text))),
-                if (last != null) Text(listTime(last.time, prefs), style: TextStyle(fontSize: 12, fontWeight: unread ? FontWeight.w600 : FontWeight.w400, color: unread ? p.brand : p.subtle)),
+                Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400, color: p.text))),
+                if (last != null) Text(listTime(last.time, prefs), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: unread ? p.brand : p.subtle)),
               ]),
               const SizedBox(height: 3),
               Row(children: [
-                if (draft != null) Text(prefs.t('খসড়া: ', 'Draft: '), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: p.danger)),
+                if (draft != null) Text(prefs.t('খসড়া: ', 'Draft: '), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: p.danger)),
                 if (mine && typing.isEmpty && draft == null) ...[Ticks(message: last, receipts: r, size: 16), const SizedBox(width: 3)],
                 Expanded(
                   child: Text(
                     line,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, color: typing.isNotEmpty ? p.brand : (unread ? p.text : p.muted), fontWeight: typing.isNotEmpty || unread ? FontWeight.w500 : FontWeight.w400),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: typing.isNotEmpty ? p.brand : (unread ? p.text : p.muted)),
                   ),
                 ),
                 if (muted) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(LucideIcons.bellOff, size: 15, color: p.subtle)),

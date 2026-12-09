@@ -377,9 +377,9 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
             <Avatar name={title} src={conversation.group?.avatarUrl ?? peer?.avatarUrl} size={40} />
           )}
           <span className="min-w-0">
-            <span className="block truncate font-bold">{title}</span>
+            <span className="block truncate text-lg font-normal leading-tight">{title}</span>
             <AnimatePresence mode="wait" initial={false}>
-              <motion.span key={subtitle} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.15 }} className={clsx('block truncate text-xs', typers.length || subtitle === s.online ? 'font-semibold text-success' : 'text-subtle')}>
+              <motion.span key={subtitle} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.15 }} className={clsx('block truncate text-xs', typers.length || subtitle === s.online ? 'text-success' : 'text-subtle')}>
                 {subtitle}
               </motion.span>
             </AnimatePresence>
@@ -491,7 +491,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
             <div key={message.id}>
               {newDay && (
                 <div className="sticky top-1 z-[5] my-3 flex justify-center">
-                  <span className="rounded-xl bg-surface/95 px-3 py-1 text-xs font-semibold text-muted shadow-soft backdrop-blur">{day}</span>
+                  <span className="rounded-xl bg-surface/95 px-3 py-1 text-xs text-muted shadow-soft backdrop-blur">{day}</span>
                 </div>
               )}
               {message.id === unreadMark && (

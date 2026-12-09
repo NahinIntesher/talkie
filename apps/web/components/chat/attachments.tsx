@@ -184,7 +184,7 @@ export function DocumentAttachment({ attachment, uploading, mine, delivery }: { 
         {pdf ? <span className="text-[0.65rem] font-extrabold">PDF</span> : <Icon className="size-5" aria-hidden />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold">{attachment.name}</span>
+        <span className="block truncate text-sm font-medium">{attachment.name}</span>
         <span className="block text-xs">
           {delivery === 'failed' ? s.failed : uploading !== null ? `${s.uploading} ${Math.round(uploading * 100)}%` : delivery === 'sending' ? s.uploading : progress !== null ? `${Math.round(progress * 100)}%` : failed ? s.downloadFailed : [pdf ? 'PDF' : extension, formatBytes(attachment.size, locale)].filter(Boolean).join(' · ')}
         </span>
@@ -350,7 +350,7 @@ export function PollView({ poll, conversationId, messageId, votes: raw, mine }: 
                 <span className={clsx('inline-flex size-5 shrink-0 items-center justify-center border-2', poll.multiple ? 'rounded-md' : 'rounded-full', selected ? (mine ? 'border-[var(--bubble-out-text)] bg-[var(--bubble-out-text)] text-[var(--bubble-out)]' : 'border-brand bg-brand text-[var(--surface)]') : 'border-current opacity-60')}>
                   {selected && <Check className="size-3" strokeWidth={3.5} />}
                 </span>
-                <span className="flex-1 text-sm font-medium">{option}</span>
+                <span className="flex-1 text-sm">{option}</span>
                 <span className="text-sm font-semibold tabular-nums">{count}</span>
               </span>
               <span className={clsx('mt-1.5 ml-7.5 block h-1.5 overflow-hidden rounded-full', mine ? 'bg-[var(--bubble-ink-25)]' : 'bg-surface-3')}>

@@ -163,7 +163,7 @@ export function NewChatDialog({
             <div className="scrollbar-thin min-h-48 flex-1 overflow-y-auto px-3 pb-3">
               {showSelf && <button type="button" disabled={busy} onClick={() => void openDirect(me.id)} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-surface-2 disabled:opacity-60">
                 <Avatar name={me.displayName} src={me.avatarUrl} size={44} />
-                <span className="min-w-0"><span className="block truncate font-semibold">{me.displayName} ({s.you})</span><span className="block text-sm text-muted">{s.selfChat}</span></span>
+                <span className="min-w-0"><span className="block truncate font-normal">{me.displayName} ({s.you})</span><span className="block text-sm text-muted">{s.selfChat}</span></span>
               </button>}
               {mode === 'pick' && !query && (
                 <button onClick={() => setMode('group-members')} className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-surface-2">
@@ -192,7 +192,7 @@ export function NewChatDialog({
                       )}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">{person.nickname || person.displayName}</span>
+                      <span className="block truncate font-normal">{person.nickname || person.displayName}</span>
                       <span className="block truncate text-sm text-subtle">{person.about || `@${person.username}`}</span>
                     </span>
                     {mode === 'pick' && !person.isContact && <UserPlus className="size-4 text-subtle" aria-hidden />}

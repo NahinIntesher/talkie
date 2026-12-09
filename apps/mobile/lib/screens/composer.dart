@@ -407,7 +407,7 @@ class _ComposerState extends State<Composer> {
                     child: Column(children: [
                       Container(width: 56, height: 56, decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(18)), child: Icon(icon, color: color)),
                       const SizedBox(height: 6),
-                      Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.muted)),
+                      Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: p.muted)),
                     ]),
                   ),
                 ),
@@ -484,7 +484,7 @@ class _ComposerState extends State<Composer> {
                   ListTile(
                     dense: true,
                     leading: Avatar(name: chat.nameOf(id), url: chat.profiles[id]?.avatarUrl, size: 34),
-                    title: Text(chat.nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: p.text)),
+                    title: Text(chat.nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text)),
                     subtitle: (chat.profiles[id]?.username ?? '').isEmpty ? null : Text('@${chat.profiles[id]!.username}', style: TextStyle(color: p.muted, fontSize: 12)),
                     onTap: () => _mention(id),
                   ),
@@ -500,7 +500,7 @@ class _ComposerState extends State<Composer> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(widget.editing != null ? t('সম্পাদনা', 'Editing') : chat.nameOf(quoted.senderId, you: t('আপনি', 'You')), style: TextStyle(fontWeight: FontWeight.w800, color: p.brand, fontSize: 13)),
+                    Text(widget.editing != null ? t('সম্পাদনা', 'Editing') : chat.nameOf(quoted.senderId, you: t('আপনি', 'You')), style: TextStyle(fontWeight: FontWeight.w500, color: p.brand, fontSize: 13)),
                     Text(preview(quoted, chat, prefs), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 13)),
                   ]),
                 ),
