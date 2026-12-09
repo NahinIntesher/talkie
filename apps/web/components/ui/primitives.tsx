@@ -14,11 +14,11 @@ export function LogoMark({ size = 36, className }: { size?: number; className?: 
   );
 }
 
-export function Logo({ className }: { className?: string }) {
+export function Logo({ className, homeNav = false }: { className?: string; homeNav?: boolean }) {
   return (
     <span className={clsx('inline-flex items-center gap-2.5', className)}>
       <LogoMark size={34} />
-      <span className="talkie-wordmark text-[1.3rem] font-bold tracking-tight">Talkie</span>
+      <span className={clsx('text-[1.3rem] font-bold tracking-tight', homeNav ? 'talkie-home-wordmark' : 'talkie-wordmark')}>Talkie</span>
     </span>
   );
 }

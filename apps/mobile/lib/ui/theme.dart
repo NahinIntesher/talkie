@@ -29,8 +29,6 @@ class Palette {
 
   /// Text and icons on the gold gradient fills.
   static const onBrand = Color(0xFF1F1300);
-  static const wordmark = Color(0xFFFFB800);
-  static const wordmarkEdge = Color(0xFF986000);
   static const fill = [Color(0xFFFCC93A), Color(0xFFF59E0B), Color(0xFFE08A0B)];
 
   static const light = Palette(

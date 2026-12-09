@@ -89,7 +89,7 @@ export function ConversationList({
         <SelectionBar count={selected.length} items={actions.items(selected, { all: visibleIds })} onCancel={clearSelection} moreLabel={actions.moreLabel} cancelLabel={s.cancel} />
       ) : (
         <div className="flex h-[4.25rem] items-center justify-between px-5 pt-2">
-          <h1 className="text-2xl font-bold tracking-tight"><span className="talkie-wordmark">Talkie</span><span className="sr-only"> · {t.app.chats}</span></h1>
+          <h1 className="text-2xl font-bold tracking-tight"><span className="talkie-home-wordmark">Talkie</span><span className="sr-only"> · {t.app.chats}</span></h1>
           <div className="flex items-center gap-1">
             <ConnectionBadge />
             <IconButton label={locale === 'bn' ? 'তারকাচিহ্নিত বার্তা' : 'Starred messages'} onClick={() => setStarred(true)}>

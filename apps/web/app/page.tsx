@@ -63,7 +63,7 @@ export default function Landing() {
         <div className="glass border-b border-border/60">
           <nav className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6" aria-label="Main">
             <Link href="/" aria-label="Talkie home">
-              <Logo />
+              <Logo homeNav />
             </Link>
             <div className="hidden items-center gap-1 md:flex">
               {[

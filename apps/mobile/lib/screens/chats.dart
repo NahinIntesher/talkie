@@ -607,17 +607,10 @@ class _TalkieWordmark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const type = TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -.5);
-    if (Theme.of(context).brightness == Brightness.dark) {
-      return Text('Talkie', style: type.copyWith(color: context.palette.text));
-    }
-    return Stack(
-      children: [
-        ExcludeSemantics(child: Text('Talkie', style: type.copyWith(
-          foreground: Paint()..color = Palette.wordmarkEdge..style = PaintingStyle.stroke..strokeWidth = 1.1,
-        ))),
-        const Text('Talkie', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -.5, color: Palette.wordmark)),
-      ],
+    final color = Theme.of(context).brightness == Brightness.light ? Colors.black : context.palette.text;
+    return Text(
+      'Talkie',
+      style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -.5, color: color),
     );
   }
 }

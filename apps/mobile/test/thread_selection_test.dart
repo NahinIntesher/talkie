@@ -146,6 +146,7 @@ void main() {
       child: const MaterialApp(home: Scaffold(body: ChatsScreen())),
     ));
     await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.text('Talkie')).style?.color, Colors.black);
     for (final name in ['Read contact', 'Unread contact']) {
       final style = tester.widget<Text>(find.text(name)).style!;
       expect(style.fontSize, 18);

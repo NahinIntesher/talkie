@@ -186,6 +186,9 @@
     -webkit-text-stroke: 0.55px var(--wordmark-edge);
     paint-order: stroke fill;
   }
+  .talkie-home-wordmark {
+    color: light-dark(#000, var(--text));
+  }
   .text-gradient {
     background: linear-gradient(110deg, var(--brand) 0%, var(--brand-2) 45%, var(--accent) 100%);
     -webkit-background-clip: text;

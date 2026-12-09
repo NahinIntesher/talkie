@@ -25,17 +25,25 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   ErrorReport.install();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-  await Future.wait([Crypto.init(), initializeDateFormatting('bn'), initializeDateFormatting('en')]);
   final prefs = Prefs();
-  await prefs.load();
   final initialRoute = WidgetsBinding.instance.platformDispatcher.defaultRouteName;
   final floating = initialRoute.startsWith('/floating-chat');
+  final updates = AppUpdates();
+  final initialUpdate = updates.check();
+  await Future.wait([Crypto.init(), initializeDateFormatting('bn'), initializeDateFormatting('en'), prefs.load()]);
   if (!floating) await push.init(bangla: prefs.bn);
+  final session = floating ? null : Session();
+  final restore = session?.restore();
+  // Keep Android's branded launch window up until startup can render a destination directly.
+  if (updates.supported) {
+    await initialUpdate;
+    if (!updates.required && restore != null) await restore;
+  }
   runApp(MultiProvider(
     providers: [
       ChangeNotifierProvider.value(value: prefs),
-      if (!floating) ChangeNotifierProvider(create: (_) => Session()..restore()),
-      ChangeNotifierProvider(lazy: false, create: (_) => AppUpdates()..start()),
+      if (session != null) ChangeNotifierProvider(create: (_) => session),
+      ChangeNotifierProvider(lazy: false, create: (_) => updates..start()),
     ],
     child: floating
         ? MandatoryUpdateGate(waitForInitialCheck: true, child: FloatingChatApp(prefs: prefs, route: initialRoute))
