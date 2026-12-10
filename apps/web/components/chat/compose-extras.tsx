@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type PointerEventHandler } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEventHandler, type RefObject } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
 import { Camera, FileText, Mic, Pause, Play, Plus, SendHorizontal, Trash2, X } from 'lucide-react';
@@ -255,6 +255,51 @@ export function PollDialog({ open, onClose, onCreate }: { open: boolean; onClose
 /** Voice note recorder bar: live level, timer, cancel and send. */
 export type RecordingMode = 'hands-free' | 'held' | 'send' | 'cancel';
 
+const liveBars = 37;
+const barPitch = 4;
+
+function RecordingWaveform({ recording, active }: { recording: RefObject<Recording | null>; active: boolean }) {
+  const bars = useRef<SVGGElement>(null);
+  const levels = useRef(new Array<number>(liveBars).fill(-1));
+  useEffect(() => {
+    const group = bars.current;
+    if (!active || !group) return;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const rects = Array.from(group.children);
+    let transition: Animation | undefined;
+    const timer = setInterval(() => {
+      const rec = recording.current;
+      if (!rec) return;
+      levels.current.copyWithin(0, 1);
+      levels.current[liveBars - 1] = rec.level();
+      rects.forEach((rect, index) => {
+        const level = levels.current[index] ?? -1;
+        const height = Math.max(2, 2 + level * 20);
+        rect.setAttribute('height', String(height));
+        rect.setAttribute('y', String((24 - height) / 2));
+        rect.setAttribute('opacity', level < 0 ? '.26' : '1');
+      });
+      transition?.cancel();
+      if (!reduceMotion.matches) {
+        transition = group.animate([{ transform: 'translateX(0)' }, { transform: `translateX(-${barPitch}px)` }], 64);
+      }
+    }, 70);
+    return () => {
+      clearInterval(timer);
+      transition?.cancel();
+    };
+  }, [active, recording]);
+
+  return <svg className={clsx('h-6 min-w-0 flex-1 overflow-hidden', active ? 'text-brand' : 'text-muted')}
+    viewBox={`0 0 ${(liveBars - 1) * barPitch} 24`} preserveAspectRatio="none" aria-hidden>
+    <g ref={bars} fill="currentColor" transform={`translate(-${barPitch} 0)`}>
+      {Array.from({ length: liveBars }, (_, index) => (
+        <rect key={index} x={index * barPitch + 1} y="11" width="2" height="2" rx="1" opacity=".26" />
+      ))}
+    </g>
+  </svg>;
+}
+
 export function VoiceRecorder({ mode, onSend, onCancel }: {
   mode: RecordingMode;
   onSend: (result: { blob: Blob; durationMs: number; waveform: number[] }) => void;
@@ -264,10 +309,10 @@ export function VoiceRecorder({ mode, onSend, onCancel }: {
   const s = chatStrings(locale);
   const toast = useToast();
   const recording = useRef<Recording | null>(null);
-  const [elapsed, setElapsed] = useState(0);
-  const [levels, setLevels] = useState<number[]>([]);
+  const [seconds, setSeconds] = useState(0);
   const [ready, setReady] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [finishing, setFinishing] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -277,18 +322,12 @@ export function VoiceRecorder({ mode, onSend, onCancel }: {
         if (cancelled) return rec.cancel();
         recording.current = rec;
         setReady(true);
-        let lastSample = 0;
         timer = setInterval(() => {
           if (recording.current !== rec) return;
           const at = rec.elapsed();
-          setElapsed(at);
-          if (at > lastSample) {
-            const level = rec.level();
-            setLevels((list) => [...list.slice(-39), level]);
-          }
-          lastSample = at;
+          setSeconds(Math.floor(at / 1000));
           if (at >= 15 * 60_000) void finish();
-        }, 100);
+        }, 250);
       })
       .catch(() => {
         if (cancelled) return;
@@ -307,6 +346,7 @@ export function VoiceRecorder({ mode, onSend, onCancel }: {
     const rec = recording.current;
     recording.current = null;
     if (!rec) return;
+    setFinishing(true);
     try {
       const result = await rec.stop();
       if (result.durationMs < 700 || !result.blob.size) return onCancel();
@@ -326,6 +366,7 @@ export function VoiceRecorder({ mode, onSend, onCancel }: {
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-1 items-center gap-2" aria-label={s.recording}>
       <button
+        type="button" disabled={finishing}
         onClick={() => {
           recording.current?.cancel();
           recording.current = null;
@@ -336,17 +377,16 @@ export function VoiceRecorder({ mode, onSend, onCancel }: {
       >
         <Trash2 className="size-5" />
       </button>
-      <div className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-[1.5rem] bg-surface-2 px-3">
-        <span className={clsx('size-2 shrink-0 rounded-full bg-danger', !paused && 'motion-safe:animate-pulse')} />
-        <span className="min-w-8 shrink-0 tabular-nums">{formatDuration(elapsed)}</span>
-        {mode === 'held' && <span className="shrink-0 text-xs text-muted">{locale === 'bn' ? '← টেনে বাতিল' : '← Slide to cancel'}</span>}
-        <div className="flex h-7 min-w-0 flex-1 items-center justify-end gap-[2px] overflow-hidden" aria-hidden>
-          {levels.map((level, index) => (
-            <span key={index} className="w-[3px] shrink-0 rounded-full bg-brand" style={{ height: `${Math.max(10, level * 100)}%` }} />
-          ))}
+      <div className="flex min-h-12 min-w-0 flex-1 flex-col justify-center rounded-[1.5rem] bg-surface-2 px-3 py-1">
+        <div className="flex min-w-0 items-center gap-2">
+          {paused ? <Pause className="size-3 shrink-0 text-muted" aria-label={locale === 'bn' ? 'রেকর্ডিং থামানো আছে' : 'Recording paused'} />
+            : <span className={clsx('size-2 shrink-0 rounded-full', ready && !finishing ? 'bg-danger motion-safe:animate-pulse' : 'bg-border-strong')} aria-hidden />}
+          <span className="min-w-8 shrink-0 tabular-nums">{formatDuration(seconds * 1000)}</span>
+          <RecordingWaveform recording={recording} active={ready && !paused && !finishing} />
         </div>
+        {mode === 'held' && <span className="text-center text-xs text-muted">{locale === 'bn' ? '← টেনে বাতিল' : '← Slide to cancel'}</span>}
       </div>
-      {mode === 'hands-free' && <button type="button" disabled={!ready} onClick={() => {
+      {mode === 'hands-free' && <button type="button" disabled={!ready || finishing} onClick={() => {
         const rec = recording.current;
         if (!rec) return;
         if (paused) rec.resume();
@@ -356,7 +396,7 @@ export function VoiceRecorder({ mode, onSend, onCancel }: {
         className="grid size-11 shrink-0 place-items-center rounded-full bg-surface-2 text-text">
         {paused ? <Play className="size-5" /> : <Pause className="size-5" />}
       </button>}
-      <motion.button whileTap={{ scale: 0.9 }} disabled={!ready || mode !== 'hands-free'} onClick={() => void finish()} aria-label={s.send} className="bg-brand-gradient inline-flex size-12 shrink-0 items-center justify-center rounded-full text-on-brand shadow-card">
+      <motion.button type="button" whileTap={{ scale: 0.9 }} disabled={!ready || finishing || mode !== 'hands-free'} onClick={() => void finish()} aria-label={s.send} className="bg-brand-gradient inline-flex size-12 shrink-0 items-center justify-center rounded-full text-on-brand shadow-card disabled:opacity-60">
         <SendHorizontal className="size-5" />
       </motion.button>
     </motion.div>

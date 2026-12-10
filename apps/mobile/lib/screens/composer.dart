@@ -49,6 +49,8 @@ class _ComposerState extends State<Composer> {
   bool emoji = false;
   final recordClock = Stopwatch();
   final levels = <double>[];
+  final sampleCount = ValueNotifier(0);
+  final elapsedSeconds = ValueNotifier(0);
   StreamSubscription<Amplitude>? ampSub;
   Timer? recordTick;
 
@@ -151,6 +153,8 @@ class _ComposerState extends State<Composer> {
     }
     ampSub?.cancel();
     recordTick?.cancel();
+    sampleCount.dispose();
+    elapsedSeconds.dispose();
     recorder.dispose();
     text.dispose();
     focus.dispose();
@@ -469,14 +473,19 @@ class _ComposerState extends State<Composer> {
       chat.stopVoice(widget.conversationId);
       HapticFeedback.mediumImpact();
       levels.clear();
+      sampleCount.value = 0;
+      elapsedSeconds.value = 0;
       recordClock..reset()..start();
-      ampSub = recorder.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) {
-        if (!recordingPaused) levels.add(((a.current + 60) / 60).clamp(0, 1) * 100);
+      ampSub = recorder.onAmplitudeChanged(const Duration(milliseconds: 70)).listen((a) {
+        if (!mounted || !recordClock.isRunning || !a.current.isFinite) return;
+        levels.add(((a.current + 60) / 60).clamp(0, 1) * 100);
+        sampleCount.value = levels.length;
       });
-      recordTick = Timer.periodic(const Duration(milliseconds: 100), (_) {
-        if (!mounted || recordingPaused) return;
-        setState(() {});
-        if (recordClock.elapsed >= const Duration(minutes: 15)) unawaited(stopRecording(send: true));
+      recordTick = Timer.periodic(const Duration(milliseconds: 250), (_) {
+        if (!mounted || !recordClock.isRunning) return;
+        final seconds = recordClock.elapsed.inSeconds;
+        elapsedSeconds.value = seconds;
+        if (seconds >= 15 * 60) unawaited(stopRecording(send: true));
       });
       setState(() => recording = true);
     } catch (_) {
@@ -504,6 +513,7 @@ class _ComposerState extends State<Composer> {
       } else {
         await recorder.pause();
         recordClock.stop();
+        if (mounted) elapsedSeconds.value = recordClock.elapsed.inSeconds;
       }
       if (mounted) setState(() => recordingPaused = !recordingPaused);
     } catch (_) {
@@ -572,7 +582,6 @@ class _ComposerState extends State<Composer> {
       icon: Icon(LucideIcons.trash2, color: p.danger),
     ),
     if (holdingMic) ...[
-      Text(duration(recordClock.elapsedMilliseconds), style: TextStyle(color: p.text, fontFeatures: const [FontFeature.tabularFigures()])),
       const Spacer(),
       Flexible(child: Text(t('মুছতে বামে টানুন', 'Slide left to cancel'), overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 12))),
       const SizedBox(width: 8),
@@ -652,20 +661,22 @@ class _ComposerState extends State<Composer> {
                 ),
               ]),
             ),
-          if (recording && !holdingMic)
+          if (recording)
             Container(
               margin: const EdgeInsets.fromLTRB(10, 6, 10, 0),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(16)),
               child: Row(children: [
-                Icon(LucideIcons.mic, size: 17, color: recordingPaused ? p.muted : p.danger),
+                Icon(recordingPaused ? LucideIcons.pause : LucideIcons.mic,
+                  size: 17, color: recordingPaused ? p.muted : p.danger,
+                  semanticLabel: recordingPaused ? t('রেকর্ডিং থামানো আছে', 'Recording paused') : t('রেকর্ড হচ্ছে', 'Recording')),
                 const SizedBox(width: 8),
-                Text(duration(recordClock.elapsedMilliseconds),
-                  style: TextStyle(color: p.text, fontFeatures: const [FontFeature.tabularFigures()])),
+                ValueListenableBuilder<int>(valueListenable: elapsedSeconds, builder: (_, seconds, _) => Text(
+                  duration(seconds * 1000), style: TextStyle(color: p.text, fontFeatures: const [FontFeature.tabularFigures()]),
+                )),
                 const SizedBox(width: 10),
-                Expanded(child: SizedBox(height: 25, child: VoiceWaveform(
-                  samples: levels.skip(max(0, levels.length - 36)).toList(),
-                  color: recordingPaused ? p.muted : p.brand, activeColor: p.brand,
+                Expanded(child: SizedBox(height: 25, child: LiveVoiceWaveform(
+                  samples: levels, sampleCount: sampleCount, color: recordingPaused ? p.muted : p.brand,
                 ))),
               ]),
             ),

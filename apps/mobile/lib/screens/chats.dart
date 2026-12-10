@@ -660,6 +660,7 @@ class Ticks extends StatelessWidget {
           color: read ? seenColor : base,
           doubleTick: read || delivered,
           outlined: read && (onBubble || needsOutline(surface)),
+          seen: read,
         ),
       ),
     );
@@ -667,27 +668,28 @@ class Ticks extends StatelessWidget {
 }
 
 class _ReceiptPainter extends CustomPainter {
-  const _ReceiptPainter({required this.color, required this.doubleTick, required this.outlined});
+  const _ReceiptPainter({required this.color, required this.doubleTick, required this.outlined, required this.seen});
   final Color color;
-  final bool doubleTick, outlined;
+  final bool doubleTick, outlined, seen;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 24, size.height / 24);
     final path = doubleTick
-        ? (Path()..moveTo(3, 12)..lineTo(7, 16)..lineTo(17, 6)..moveTo(11, 16)..lineTo(21, 6))
+        ? (Path()..moveTo(3, 12)..lineTo(7, 16)..lineTo(16.5, 6.5)
+          ..moveTo(11.5, 14.5)..lineTo(13, 16)..lineTo(22.5, 6.5))
         : (Path()..moveTo(5, 12)..lineTo(9, 16)..lineTo(19, 6));
     final stroke = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    if (outlined) canvas.drawPath(path, stroke..color = Ticks.outlineColor..strokeWidth = 3.8);
-    canvas.drawPath(path, stroke..color = color..strokeWidth = 2);
+    if (outlined) canvas.drawPath(path, stroke..color = Ticks.outlineColor..strokeWidth = 2.5);
+    canvas.drawPath(path, stroke..color = color..strokeWidth = seen ? 1.8 : 2);
   }
 
   @override
   bool shouldRepaint(_ReceiptPainter oldDelegate) =>
-      color != oldDelegate.color || doubleTick != oldDelegate.doubleTick || outlined != oldDelegate.outlined;
+      color != oldDelegate.color || doubleTick != oldDelegate.doubleTick || outlined != oldDelegate.outlined || seen != oldDelegate.seen;
 }
 
 

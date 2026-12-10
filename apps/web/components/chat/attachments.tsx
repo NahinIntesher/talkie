@@ -302,6 +302,7 @@ export function PollView({ poll, conversationId, messageId, votes: raw, mine, me
   const s = chatStrings(locale);
   const toast = useToast();
   const me = useChat((state) => state.me?.userId ?? '');
+  const profiles = useChat((state) => state.profiles);
   const total = new Set(votes.flatMap((v) => v.userIds)).size;
   const chosen = votes.filter((v) => v.userIds.includes(me)).map((v) => v.option);
   const pending = messageId.startsWith('local:');
@@ -324,9 +325,9 @@ export function PollView({ poll, conversationId, messageId, votes: raw, mine, me
     }
   };
   return (
-    <div className={clsx('w-[19rem] max-w-full overflow-hidden rounded-xl border border-border-strong text-text',
+    <div className={clsx('w-[19rem] max-w-full overflow-hidden rounded-xl text-text',
       '[--poll-accent:light-dark(#895200,#ffc735)] [--poll-on-accent:light-dark(#fff,#211400)]',
-      mine ? 'bg-[color-mix(in_srgb,var(--bubble-out)_20%,var(--surface))]' : 'bg-surface')}>
+      mine ? 'bg-[var(--poll-out-surface)]' : 'bg-surface')}>
       <div className="px-3 pt-2.5 pb-2">
         <p className="text-base leading-snug font-semibold wrap-anywhere">{poll.question}</p>
         <p className="mt-1 flex items-center gap-1.5 text-xs text-muted">
@@ -336,23 +337,28 @@ export function PollView({ poll, conversationId, messageId, votes: raw, mine, me
       </div>
       <div className="space-y-1 px-2 pb-1" role="group" aria-label={poll.question} aria-busy={saving}>
         {poll.options.map((option, index) => {
-          const count = votes.find((v) => v.option === index)?.userIds.length ?? 0;
+          const voterIds = votes.find((v) => v.option === index)?.userIds ?? [];
           const selected = chosen.includes(index);
           return (
             <button key={index} type="button" disabled={pending || saving} onClick={() => void choose(index)}
-              className={clsx('block min-h-11 w-full rounded-[0.7rem] border px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--poll-accent)]',
-                selected ? 'border-border-strong bg-[color-mix(in_srgb,var(--poll-accent)_12%,transparent)]' : 'border-transparent hover:bg-surface-2')}
+              className="block min-h-12 w-full rounded-[0.7rem] px-2 py-1.5 text-left hover:bg-text/5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--poll-accent)]"
               aria-pressed={selected}>
               <span className="flex items-center gap-2.5">
-                <span className={clsx('grid size-[18px] shrink-0 place-items-center border', poll.multiple ? 'rounded-sm' : 'rounded-full',
+                <span className={clsx('grid size-[22px] shrink-0 place-items-center self-start rounded-full border-[1.5px]',
                   selected ? 'border-[var(--poll-accent)] bg-[var(--poll-accent)] text-[var(--poll-on-accent)]' : 'border-muted')}>
-                  {selected && <Check className="size-3" strokeWidth={3} aria-hidden />}
+                  {selected && <Check className="size-3.5" strokeWidth={2.5} aria-hidden />}
                 </span>
                 <span className="min-w-0 flex-1 text-sm wrap-anywhere">{option}</span>
-                <span className="text-xs text-muted tabular-nums">{count.toLocaleString(locale === 'bn' ? 'bn-BD' : 'en')}</span>
+                <span className="flex shrink-0 items-center gap-1 text-xs text-muted tabular-nums">
+                  {voterIds.slice(0, 2).map((id) => {
+                    const profile = profiles[id];
+                    return profile && <Avatar key={id} name={profile.nickname || profile.displayName || profile.username} src={profile.avatarUrl} size={16} />;
+                  })}
+                  {voterIds.length.toLocaleString(locale === 'bn' ? 'bn-BD' : 'en')}
+                </span>
               </span>
-              <span className="mt-1 ml-7 block h-1 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--poll-accent)_20%,transparent)]" aria-hidden>
-                <motion.span className="block h-full rounded-full bg-[var(--poll-accent)]" initial={false} animate={{ width: (total ? count / total * 100 : 0) + '%' }} />
+              <span className="mt-1.5 ml-8 block h-1.5 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--poll-accent)_20%,transparent)]" aria-hidden>
+                <motion.span className="block h-full rounded-full bg-[var(--poll-accent)]" initial={false} animate={{ width: (total ? voterIds.length / total * 100 : 0) + '%' }} />
               </span>
             </button>
           );
@@ -360,7 +366,7 @@ export function PollView({ poll, conversationId, messageId, votes: raw, mine, me
       </div>
       {meta && <div className="px-3 pb-1.5">{meta}</div>}
       {!pending && <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
-        className="min-h-11 w-full border-t border-border-strong bg-surface/55 px-2 text-center text-sm font-semibold text-[var(--poll-accent)] transition-colors hover:bg-surface">
+        className="min-h-11 w-full border-t border-text/12 px-2 text-center text-sm font-semibold text-[var(--poll-accent)] transition-colors hover:bg-surface-2">
         {s.viewVotes}
       </button>}
       {open && <PollResultsDialog poll={poll} votes={raw} onClose={close} />}

@@ -31,8 +31,9 @@ export function CallLine({ message, isGroup }: { message: ChatMessage; isGroup: 
           mine ? 'chat-bubble-out text-[var(--bubble-out-text)]' : 'chat-bubble-in text-text')}
         aria-label={locale === 'bn' ? 'আবার কল করুন' : 'Call back'}
       >
-        <span className={clsx('flex items-center gap-2.5 rounded-[0.82rem] border px-2.5 py-2',
-          mine ? 'border-[var(--bubble-ink-25)] bg-[color-mix(in_srgb,var(--bubble-out-text)_4%,transparent)]' : 'border-border bg-surface-2/45')}>
+        <span className={clsx('flex items-center gap-2.5 rounded-[0.82rem] px-2.5 py-2', mine
+          ? 'bg-[color-mix(in_srgb,var(--message-fill),black_5%)]'
+          : 'bg-[color-mix(in_srgb,var(--message-fill),var(--text)_5%)]')}>
           <span className={clsx('inline-flex size-9 shrink-0 items-center justify-center rounded-full', missed && !mine ? 'bg-danger-soft text-danger' : mine ? 'bg-[var(--bubble-ink-12)]' : 'bg-brand-soft text-brand')}>
             <Icon className="size-5" aria-hidden />
           </span>

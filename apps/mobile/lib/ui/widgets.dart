@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -40,6 +41,95 @@ class VoiceWaveform extends StatelessWidget {
         ))),
     ])));
   }
+}
+
+class LiveVoiceWaveform extends StatefulWidget {
+  const LiveVoiceWaveform({super.key, required this.samples, required this.sampleCount, required this.color});
+
+  final List<double> samples;
+  final ValueListenable<int> sampleCount;
+  final Color color;
+
+  @override
+  State<LiveVoiceWaveform> createState() => _LiveVoiceWaveformState();
+}
+
+class _LiveVoiceWaveformState extends State<LiveVoiceWaveform> with SingleTickerProviderStateMixin {
+  late final AnimationController _scroll = AnimationController(
+    vsync: this, duration: const Duration(milliseconds: 64), value: 1,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    widget.sampleCount.addListener(_onSample);
+  }
+
+  @override
+  void didUpdateWidget(LiveVoiceWaveform oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.sampleCount != oldWidget.sampleCount) {
+      oldWidget.sampleCount.removeListener(_onSample);
+      widget.sampleCount.addListener(_onSample);
+    }
+  }
+
+  void _onSample() {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.value = 1;
+    } else {
+      _scroll.forward(from: 0);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(child: RepaintBoundary(child: CustomPaint(
+    size: Size.infinite,
+    painter: _LiveVoicePainter(widget.samples, widget.sampleCount, _scroll, widget.color),
+  )));
+
+  @override
+  void dispose() {
+    widget.sampleCount.removeListener(_onSample);
+    _scroll.dispose();
+    super.dispose();
+  }
+}
+
+class _LiveVoicePainter extends CustomPainter {
+  _LiveVoicePainter(this.samples, this.sampleCount, this.scroll, this.color)
+      : super(repaint: Listenable.merge([sampleCount, scroll]));
+
+  final List<double> samples;
+  final ValueListenable<int> sampleCount;
+  final Animation<double> scroll;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final count = (size.width / 4).floor().clamp(1, 40);
+    final pitch = size.width / count;
+    final width = math.min(3.0, pitch * .58);
+    final ink = Paint();
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    for (var i = 0; i <= count; i++) {
+      final source = samples.length - 1 - i;
+      final level = source >= 0 ? samples[source] / 100 : 0.0;
+      final height = math.max(2.0, size.height * (.1 + .82 * level));
+      final x = size.width - (i - .5 + scroll.value) * pitch;
+      ink.color = source >= 0 ? color : color.withValues(alpha: .26);
+      canvas.drawRRect(RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(x, size.height / 2), width: width, height: height),
+        const Radius.circular(2),
+      ), ink);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LiveVoicePainter oldDelegate) =>
+      color != oldDelegate.color || samples != oldDelegate.samples || sampleCount != oldDelegate.sampleCount;
 }
 
 /// The Talkie app icon (assets/brand/talkie-icon.png, made from assets/brand/talkie in the repository).

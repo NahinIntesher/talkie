@@ -1083,15 +1083,13 @@ class _PollViewState extends State<PollView> {
     final surface = PollView.surface(context, widget.mine);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final accent = dark ? const Color(0xffffc735) : const Color(0xff895200);
-    final selectedSurface = Color.alphaBlend(accent.withValues(alpha: .12), surface);
-    final outline = Color.alphaBlend(p.text.withValues(alpha: .21), surface);
-    final footer = Color.alphaBlend(p.surface.withValues(alpha: .55), surface);
+    final divider = Color.alphaBlend(p.text.withValues(alpha: .12), surface);
 
     return SizedBox(
       width: 304,
       child: Material(
         color: surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13), side: BorderSide(color: outline)),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(13))),
         clipBehavior: Clip.antiAlias,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Padding(
@@ -1114,11 +1112,8 @@ class _PollViewState extends State<PollView> {
                 selected: chosen.contains(index),
                 button: true,
                 child: Material(
-                  color: chosen.contains(index) ? selectedSurface : surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(11),
-                    side: BorderSide(color: chosen.contains(index) ? outline : Colors.transparent),
-                  ),
+                  color: surface,
+                  shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(11))),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: message.local != null || saving ? null : () {
@@ -1130,31 +1125,36 @@ class _PollViewState extends State<PollView> {
                       unawaited(_vote(next.toList()));
                     },
                     child: Container(
-                      constraints: const BoxConstraints(minHeight: 46),
+                      constraints: const BoxConstraints(minHeight: 51),
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-                      child: Row(children: [
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Container(
-                          width: 18, height: 18,
+                          width: 22, height: 22,
                           decoration: BoxDecoration(
                             color: chosen.contains(index) ? accent : Colors.transparent,
-                            borderRadius: BorderRadius.circular(multiple ? 4 : 99),
-                            border: Border.all(color: chosen.contains(index) ? accent : p.muted),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: chosen.contains(index) ? accent : p.muted, width: 1.5),
                           ),
-                          child: chosen.contains(index) ? Icon(LucideIcons.check, size: 12, color: dark ? const Color(0xff211400) : Colors.white) : null,
+                          child: chosen.contains(index) ? Icon(LucideIcons.check, size: 14, color: dark ? const Color(0xff211400) : Colors.white) : null,
                         ),
                         const SizedBox(width: 9),
                         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Row(children: [
                             Expanded(child: Text(options[index], style: TextStyle(color: p.text, height: 1.35))),
                             const SizedBox(width: 6),
+                            for (final id in (votes[index] ?? const <String>[]).take(2))
+                              if (chat.profiles[id] case final profile?)
+                                Padding(padding: const EdgeInsets.only(right: 4), child: ExcludeSemantics(
+                                  child: Avatar(name: profile.name, url: profile.avatarUrl, size: 16),
+                                )),
                             Text(digits((votes[index]?.length ?? 0).toString(), prefs), style: TextStyle(color: p.muted, fontSize: 12)),
                           ]),
-                          const SizedBox(height: 5),
+                          const SizedBox(height: 7),
                           ClipRRect(
                             borderRadius: BorderRadius.circular(9),
                             child: LinearProgressIndicator(
                               value: voters == 0 ? 0 : (votes[index]?.length ?? 0) / voters,
-                              minHeight: 4,
+                              minHeight: 6,
                               color: accent,
                               backgroundColor: Color.alphaBlend(accent.withValues(alpha: .2), surface),
                             ),
@@ -1170,27 +1170,24 @@ class _PollViewState extends State<PollView> {
             Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
               child: Align(alignment: Alignment.centerRight, child: meta)),
           if (message.local == null)
-            Material(
-              color: footer,
-              child: Column(children: [
-                Divider(height: 1, color: outline),
-                SizedBox(
-                  width: double.infinity,
-                  child: TextButton(
-                    style: TextButton.styleFrom(foregroundColor: accent, minimumSize: const Size(0, 44)),
-                    onPressed: () => showModalBottomSheet<void>(
-                      context: context,
-                      useSafeArea: true,
-                      isScrollControlled: true,
-                      showDragHandle: true,
-                      backgroundColor: p.surface,
-                      builder: (_) => _PollDetails(conversationId: message.conversationId, messageId: message.id),
-                    ),
-                    child: Text(t('ভোট দেখুন', 'View votes'), style: const TextStyle(fontWeight: FontWeight.w600)),
+            Column(children: [
+              Divider(height: 1, color: divider),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  style: TextButton.styleFrom(foregroundColor: accent, minimumSize: const Size(0, 44)),
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    useSafeArea: true,
+                    isScrollControlled: true,
+                    showDragHandle: true,
+                    backgroundColor: p.surface,
+                    builder: (_) => _PollDetails(conversationId: message.conversationId, messageId: message.id),
                   ),
+                  child: Text(t('ভোট দেখুন', 'View votes'), style: const TextStyle(fontWeight: FontWeight.w600)),
                 ),
-              ]),
-            ),
+              ),
+            ]),
         ]),
       ),
     );

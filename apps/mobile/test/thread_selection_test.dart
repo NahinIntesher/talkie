@@ -118,6 +118,31 @@ class _TestStatuses extends Statuses {
 void main() {
   setUpAll(() => initializeDateFormatting('en'));
 
+  testWidgets('live recording bars move between samples without rebuilding the painter', (tester) async {
+    final samples = <double>[];
+    final sampleCount = ValueNotifier(0);
+    addTearDown(sampleCount.dispose);
+    await tester.pumpWidget(MaterialApp(home: Center(child: SizedBox(
+      width: 160,
+      height: 24,
+      child: LiveVoiceWaveform(samples: samples, sampleCount: sampleCount, color: Colors.amber),
+    ))));
+    final paint = find.descendant(of: find.byType(LiveVoiceWaveform), matching: find.byType(CustomPaint));
+    final painter = tester.widget<CustomPaint>(paint).painter;
+    samples.add(100);
+    sampleCount.value = 1;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+    RRect barAt(double x) => RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset(x, 12), width: 2.32, height: 22.08), const Radius.circular(2),
+    );
+    expect(paint, paints..rrect(rrect: barAt(160)));
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(paint, paints..rrect(rrect: barAt(158)));
+    expect(tester.widget<CustomPaint>(paint).painter, same(painter));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('the first Back on Home during a call dismisses selection without backgrounding the app', (tester) async {
     final chat = _TestChat()..ready = true;
     final calls = _ActiveCall();
@@ -318,6 +343,11 @@ void main() {
         home: const ThreadScreen(conversationId: '10')),
     ));
     await tester.pumpAndSettle();
+    final card = tester.widget<Material>(find.descendant(of: find.byType(PollView), matching: find.byType(Material)).first);
+    expect((card.shape! as RoundedRectangleBorder).side, BorderSide.none);
+    final bubble = tester.widgetList<Container>(find.ancestor(of: find.byType(PollView), matching: find.byType(Container)))
+        .map((widget) => widget.decoration).whereType<ShapeDecoration>().first;
+    expect(bubble.color, card.color);
     await tester.tap(find.text('Saturday'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Saturday'));

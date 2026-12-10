@@ -255,7 +255,9 @@ export const MessageBubble = memo(function MessageBubble({
             'relative min-w-[5rem] max-w-full text-[0.95rem] leading-relaxed chat-bubble-surface',
             bare ? '!bg-transparent p-0 !shadow-none' : media || pollWithMeta ? 'p-1' : 'px-3 pt-1.5 pb-1',
             emojiOnly && '!bg-transparent px-1 !shadow-none',
-            gold ? 'chat-bubble-out text-[var(--bubble-out-text)]' : 'chat-bubble-in text-text',
+            gold ? 'chat-bubble-out' : 'chat-bubble-in',
+            gold && !pollWithMeta ? 'text-[var(--bubble-out-text)]' : 'text-text',
+            pollWithMeta && 'chat-poll-bubble',
             !emojiOnly && !bare && firstOfRun && 'chat-bubble-first',
             'rounded-[1.125rem]',
             highlighted && 'ring-2 ring-[var(--ring)]',
@@ -272,10 +274,10 @@ export const MessageBubble = memo(function MessageBubble({
           {message.replyToId && !deleted && (
             <button
               onClick={() => actions.jumpTo(message.replyToId!)}
-              className={clsx('mb-1 flex w-full items-center gap-2 rounded-lg border-l-4 px-2.5 py-1.5 text-left text-[0.82rem]', gold ? 'border-[var(--bubble-ink-70)] bg-[color-mix(in_srgb,var(--bubble-out-inset)_6%,transparent)]' : 'border-brand bg-surface-2')}
+              className={clsx('mb-1 flex w-full items-center gap-2 rounded-lg border-l-4 px-2.5 py-1.5 text-left text-[0.82rem]', gold && !pollWithMeta ? 'border-[var(--bubble-ink-70)] bg-[color-mix(in_srgb,var(--bubble-out-inset)_6%,transparent)]' : 'border-brand bg-surface-2')}
             >
               <span className="min-w-0 flex-1">
-                <span className={clsx('block text-xs font-medium', gold ? 'text-[var(--bubble-out-text)]' : 'text-brand')}>{reply ? nameOf(state, reply.senderId, s.you) : '…'}</span>
+                <span className={clsx('block text-xs font-medium', gold && !pollWithMeta ? 'text-[var(--bubble-out-text)]' : 'text-brand')}>{reply ? nameOf(state, reply.senderId, s.you) : '…'}</span>
                 <span className="line-clamp-2">{replyMedia?.name ?? (reply ? previewText(state, reply, reply.body, s) : '…')}</span>
               </span>
               {replyThumb && <img src={replyThumb} alt="" className="size-9 shrink-0 rounded-md object-cover" />}

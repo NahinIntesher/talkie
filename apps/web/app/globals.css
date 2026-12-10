@@ -231,7 +231,12 @@
     box-shadow: 0 1px 2px light-dark(rgb(20 25 32 / .07), rgb(0 0 0 / .14));
   }
   .chat-bubble-in { --message-fill: light-dark(#fff, #20272b); }
-  .chat-bubble-out { --message-fill: var(--bubble-out); }
+  .chat-bubble-out {
+    --message-fill: var(--bubble-out);
+    --poll-out-surface: color-mix(in srgb, var(--bubble-out) 20%, var(--surface));
+  }
+  .chat-bubble-in.chat-poll-bubble { --message-fill: var(--surface); }
+  .chat-bubble-out.chat-poll-bubble { --message-fill: var(--poll-out-surface); }
   .chat-mention { color: light-dark(#4a2900, #ffe08a); font-weight: 700; }
   .chat-bubble-out .chat-mention { color: var(--bubble-out-mention, light-dark(#4a2900, #fffbea)); }
   .chat-bubble-surface .chat-mention-highlight {

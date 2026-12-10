@@ -1,9 +1,9 @@
 {
-  "version": 4062,
-  "versionName": "0.1.12",
-  "minimumSupportedBuild": 4062,
-  "sizeBytes": 66776774,
-  "sha256": "bd7f5e22a0ca595a5bbf49f7fea2c06c00615d39c8010bc6fec92fca52d7097c",
+  "version": 4063,
+  "versionName": "0.1.13",
+  "minimumSupportedBuild": 4063,
+  "sizeBytes": 66793942,
+  "sha256": "6bccf413e5775d3ab07c1ccc9cb4e49245c84c212915437d0f1eb4e37f581812",
   "abis": [
     "armeabi-v7a",
     "arm64-v8a",
@@ -11,14 +11,14 @@
   ],
   "notes": {
     "en": [
-      "Get personal mentions in muted groups and open profiles from group messages",
-      "Redesigned chat polls, closer reactions and quicker forwarding for downloaded attachments",
-      "Brighter Seen ticks, better call history and simpler Meet actions"
+      "Smoother live waveform and clearer controls when recording a voice message",
+      "Borderless chat polls with clearer voting controls and result bars",
+      "Subtle call history cards and thinner blue Seen ticks in both themes"
     ],
     "bn": [
-      "মিউট করা গ্রুপে মেনশন এলার্ট এবং গ্রুপ চ্যাট থেকে প্রোফাইল খোলার সুবিধা",
-      "নতুন পোল ডিজাইন, বাবলের সঙ্গে রিঅ্যাকশন এবং ডাউনলোডের পর ফরওয়ার্ড",
-      "উজ্জ্বল নীল Seen টিক, কল হিস্ট্রির বর্ডার ও পরিষ্কার Meet মেনু"
+      "ভয়েস রেকর্ডিংয়ের সময় মসৃণ লাইভ ওয়েভফর্ম ও স্পষ্ট কন্ট্রোল",
+      "বর্ডার ছাড়া পোল, গোল ভোট বাটন ও স্পষ্ট ফলাফলের বার",
+      "দুই থিমেই হালকা টোনের কল হিস্ট্রি কার্ড ও সরু নীল Seen টিক"
     ]
   }
 }

@@ -382,11 +382,11 @@ export function Ticks({ state, conversationId, messageId, className, seenOutline
   const seen = reached(receipts?.read);
   const delivered = reached(receipts?.delivered);
   const label = seen ? (locale === 'bn' ? 'দেখেছেন' : 'Seen') : delivered ? (locale === 'bn' ? 'পৌঁছেছে' : 'Delivered') : (locale === 'bn' ? 'পাঠানো হয়েছে' : 'Sent');
-  const path = seen || delivered ? 'm3 12 4 4L17 6m-6 10L21 6' : 'm5 12 4 4L19 6';
+  const path = seen || delivered ? 'M3 12l4 4 9.5-9.5M11.5 14.5l1.5 1.5 9.5-9.5' : 'm5 12 4 4L19 6';
   return (
     <svg className={clsx('size-4 shrink-0', className)} viewBox="0 0 24 24" fill="none" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={label}>
-      {seen && <path d={path} style={{ stroke: seenOutline }} strokeWidth="3.8" />}
-      <path d={path} style={{ stroke: seen ? 'var(--chat-receipt-seen)' : 'currentColor' }} strokeWidth="2" />
+      {seen && <path d={path} style={{ stroke: seenOutline }} strokeWidth="2.5" />}
+      <path d={path} style={{ stroke: seen ? 'var(--chat-receipt-seen)' : 'currentColor' }} strokeWidth={seen ? 1.8 : 2} />
     </svg>
   );
 }

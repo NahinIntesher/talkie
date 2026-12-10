@@ -95,11 +95,11 @@ class _MessageBubbleState extends State<MessageBubble> {
     final media = m.kind == 'image' || m.kind == 'video';
     final voiceWithMeta = m.kind == 'voice' && !m.deleted && m.unreadable == null && m.attachments.length == 1;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final fill = mine ? colors.bubble : colors.incoming;
     final gold = mine;
     final fg = gold ? colors.ink : p.text;
     final text = m.text ?? '';
     final pollWithMeta = !m.deleted && m.unreadable == null && m.poll != null && text.isEmpty;
+    final fill = pollWithMeta ? PollView.surface(context, mine) : mine ? colors.bubble : colors.incoming;
     final link = m.kind == 'text' && !m.deleted && m.unreadable == null
         ? LinkPreview.fromBody(m.body?['linkPreview'], text) : null;
     final reactionTotal = m.reactions.fold<int>(0, (total, reaction) => total + reaction.userIds.length);
@@ -122,7 +122,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       if (m.editedAt != null && !m.deleted) Text('${t('সম্পাদিত', 'edited')} · ', style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w400)),
       Text(clock(m.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: overlayTime ? FontWeight.w500 : FontWeight.w400, shadows: overlayTime ? const [Shadow(color: Color(0x99000000), blurRadius: 4)] : null)),
       if (mine) Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: overlayTime, color: meta,
-        background: pollWithMeta ? PollView.surface(context, mine) : colors.bubble),
+        background: fill),
     ]);
 
     Widget content;
@@ -172,7 +172,7 @@ class _MessageBubbleState extends State<MessageBubble> {
 
     final replyMediaId = m.body?['replyMediaId'];
     final reply = m.replyToId != null && !m.deleted ? _ReplyQuote(conversationId: m.conversationId,
-      messageId: m.replyToId!, mediaId: replyMediaId is String ? replyMediaId : null, mine: gold) : null;
+      messageId: m.replyToId!, mediaId: replyMediaId is String ? replyMediaId : null, mine: gold && !pollWithMeta) : null;
     final progress = chat.uploads[m.id];
 
     final shape = widget.firstOfRun
@@ -486,13 +486,12 @@ class _CallHistoryCard extends StatelessWidget {
     final meta = mine ? colors.meta : p.muted;
     final accent = missed ? p.danger : (mine ? colors.ink : p.brand);
     final calls = context.read<Calls?>();
-    final innerShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(13),
-      side: BorderSide(color: mine ? fg.withValues(alpha: .23) : p.border),
-    );
+    final fill = mine ? colors.bubble : colors.incoming;
+    final tint = mine ? Colors.black : p.text;
+    const innerShape = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(13)));
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: mine ? colors.bubble : colors.incoming,
+        color: fill,
         shape: shape,
         shadows: [BoxShadow(color: Colors.black.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.13 : 0.06), blurRadius: 1.5, offset: const Offset(0, 1))],
       ),
@@ -500,7 +499,7 @@ class _CallHistoryCard extends StatelessWidget {
         padding: const EdgeInsets.all(3),
         child: Material(
           shape: innerShape,
-          color: Color.alphaBlend(fg.withValues(alpha: .045), mine ? colors.bubble : colors.incoming),
+          color: Color.alphaBlend(tint.withValues(alpha: .05), fill),
           child: InkWell(
             customBorder: innerShape,
             onTap: calls == null ? null : () async {

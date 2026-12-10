@@ -291,9 +291,12 @@ export async function startRecording(): Promise<Recording> {
     for (const value of data) peak = Math.max(peak, Math.abs(value - 128) / 128);
     return Math.min(1, peak * 1.6);
   };
+  let latestLevel = 0;
   const sampler = setInterval(() => {
-    if (recorder.state === 'recording') samples.push(current());
-  }, 80);
+    if (recorder.state !== 'recording') return;
+    latestLevel = current();
+    samples.push(latestLevel);
+  }, 70);
   const chunks: Blob[] = [];
   recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
   recorder.start(250);
@@ -308,7 +311,7 @@ export async function startRecording(): Promise<Recording> {
   };
   return {
     elapsed,
-    level: current,
+    level: () => latestLevel,
     pause() {
       if (paused || recorder.state === 'inactive') return;
       recorder.pause();
