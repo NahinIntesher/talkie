@@ -9,6 +9,7 @@ import { registerConversationRoutes } from './conversations.ts';
 import { registerMessageRoutes } from './messages.ts';
 import { registerHistoryRoutes } from './history.ts';
 import { registerAdminRoutes } from './admin.ts';
+import { registerLinkPreviewRoute } from './link-preview.ts';
 
 const env = loadConfig({
   PORT: z.coerce.number().int().positive().default(4103),
@@ -33,6 +34,7 @@ const ctx: Context = { db, ids, relay, guards, env, devices: deviceDirectory(env
 registerConversationRoutes(service.app, ctx);
 registerMessageRoutes(service.app, ctx);
 registerHistoryRoutes(service.app, ctx);
+registerLinkPreviewRoute(service.app, ctx);
 registerStatusRoutes(service.app, ctx);
 registerAdminRoutes(service.app, ctx);
 

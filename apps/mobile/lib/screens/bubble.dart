@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../call/calls.dart';
 import '../chat/chat.dart';
+import '../chat/link_preview.dart';
+import '../chat/media.dart';
 import '../chat/models.dart';
 import '../core/config.dart';
 import '../core/prefs.dart';
@@ -17,13 +18,14 @@ import 'attachments.dart';
 import 'chats.dart';
 
 class MessageBubble extends StatefulWidget {
-  const MessageBubble({super.key, required this.message, required this.conversation, required this.firstOfRun, required this.lastOfRun, required this.onReply, required this.onLongPress});
+  const MessageBubble({super.key, required this.message, required this.conversation, required this.firstOfRun, required this.lastOfRun, required this.onReply, required this.onLongPress, this.onForward});
   final ChatMessage message;
   final Conversation conversation;
   final bool firstOfRun;
   final bool lastOfRun;
   final VoidCallback onReply;
   final VoidCallback onLongPress;
+  final VoidCallback? onForward;
   @override
   State<MessageBubble> createState() => _MessageBubbleState();
 }
@@ -42,10 +44,14 @@ class _MessageBubbleState extends State<MessageBubble> {
     final mine = m.senderId == chat.me;
     final callEntry = !m.deleted && m.kind == 'call';
     final media = m.kind == 'image' || m.kind == 'video';
+    final voiceWithMeta = m.kind == 'voice' && !m.deleted && m.unreadable == null && m.attachments.length == 1;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final fill = mine ? colors.bubble : colors.incoming;
     final gold = mine;
     final fg = gold ? colors.ink : p.text;
+    final text = m.text ?? '';
+    final link = m.kind == 'text' && !m.deleted && m.unreadable == null
+        ? LinkPreview.fromBody(m.body?['linkPreview'], text) : null;
     final reactionTotal = m.reactions.fold<int>(0, (total, reaction) => total + reaction.userIds.length);
     // With no caption the time sits on the picture itself; with a caption it follows the text, as in WhatsApp.
     final overlayTime = media && !m.deleted && m.unreadable == null && m.attachments.isNotEmpty && (m.text ?? '').isEmpty;
@@ -57,6 +63,7 @@ class _MessageBubbleState extends State<MessageBubble> {
         m.replyToId == null &&
         m.forwardedCount == 0 &&
         m.poll == null;
+    final mediaTail = bare && widget.firstOfRun && !named;
     final meta = overlayTime ? Colors.white : (gold ? colors.meta : p.muted);
     const radius = BorderRadius.all(Radius.circular(18));
 
@@ -87,9 +94,9 @@ class _MessageBubbleState extends State<MessageBubble> {
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (overlayTime)
           Stack(children: [
-            if (m.attachments.length > 1) PhotoAlbum(message: m, attachments: m.attachments)
+            if (m.attachments.length > 1) PhotoAlbum(message: m, attachments: m.attachments, radius: bare ? 0 : 13)
             else AttachmentView(message: m, attachment: m.attachments.single, mine: mine, radius: bare ? 0 : null),
-            Positioned(right: 10, bottom: 6, left: 10, child: IgnorePointer(child: Align(
+            Positioned(right: 10 + (mediaTail && mine ? _mediaTailWidth : 0), bottom: 6, left: 10, child: IgnorePointer(child: Align(
               alignment: Alignment.centerRight,
               child: time,
             ))),
@@ -97,16 +104,23 @@ class _MessageBubbleState extends State<MessageBubble> {
         else if (media && m.attachments.length > 1)
           PhotoAlbum(message: m, attachments: m.attachments)
         else
-          for (final a in m.attachments) Padding(padding: EdgeInsets.only(bottom: (m.text ?? '').isNotEmpty ? 6 : 0), child: AttachmentView(message: m, attachment: a, mine: gold)),
+          for (final a in m.attachments)
+            Padding(padding: EdgeInsets.only(bottom: (m.text ?? '').isNotEmpty ? 6 : 0),
+              child: AttachmentView(message: m, attachment: a, mine: gold, voiceMeta: voiceWithMeta ? time : null)),
         if (m.poll != null) PollView(message: m, mine: mine),
-        if ((m.text ?? '').isNotEmpty) Padding(
+        if (link != null)
+          _LinkPreviewCard(preview: link, foreground: fg, secondary: meta,
+            background: Color.alphaBlend(fg.withValues(alpha: .075), fill)),
+        if (text.isNotEmpty && (link == null || text.trim() != previewUrl(text))) Padding(
           padding: EdgeInsets.fromLTRB(media ? 6 : 0, overlayTime ? 5 : 0, media ? 6 : 0, 0),
-          child: _LinkText(text: m.text!, color: fg, background: fill, groupId: widget.conversation.isGroup ? m.conversationId : null),
+          child: _LinkText(text: text, color: fg, background: fill, groupId: widget.conversation.isGroup ? m.conversationId : null),
         ),
       ]);
     }
 
-    final reply = m.replyToId != null && !m.deleted ? _ReplyQuote(conversationId: m.conversationId, messageId: m.replyToId!, mine: gold) : null;
+    final replyMediaId = m.body?['replyMediaId'];
+    final reply = m.replyToId != null && !m.deleted ? _ReplyQuote(conversationId: m.conversationId,
+      messageId: m.replyToId!, mediaId: replyMediaId is String ? replyMediaId : null, mine: gold) : null;
     final progress = chat.uploads[m.id];
 
     final shape = widget.firstOfRun
@@ -116,7 +130,8 @@ class _MessageBubbleState extends State<MessageBubble> {
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
       child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (named) Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 4), child: Text(chat.nameOf(m.senderId), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.brand))),
-        widget.firstOfRun && !named ? _TailedMedia(mine: mine, child: content) : ClipRRect(borderRadius: radius, child: content),
+        mediaTail ? ClipPath(clipper: _MediaOutline(mine: mine, radius: radius), child: content)
+            : ClipRRect(borderRadius: radius, child: content),
         if (progress != null) Padding(padding: const EdgeInsets.only(top: 5), child: SizedBox(width: 120, child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: p.brand, backgroundColor: p.text.withValues(alpha: 0.16)))),
       ]),
     ) : Container(
@@ -134,16 +149,26 @@ class _MessageBubbleState extends State<MessageBubble> {
         if (m.forwardedCount > 0)
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.forward, size: 13, color: meta), const SizedBox(width: 4), Text(t('ফরওয়ার্ড করা', 'Forwarded'), style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: meta))]),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [ForwardMessageIcon(size: 13, color: meta), const SizedBox(width: 4), Text(t('ফরওয়ার্ড করা', 'Forwarded'), style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: meta))]),
           ),
         ?reply,
         content,
         if (progress != null && m.kind != 'document') Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: gold ? colors.ink : p.brand, backgroundColor: (gold ? colors.ink : p.text).withValues(alpha: 0.16))),
         ])),
-        if (!overlayTime) Padding(padding: media ? const EdgeInsets.fromLTRB(6, 4, 6, 3) : const EdgeInsets.only(top: 2), child: time),
+        if (!overlayTime && !voiceWithMeta) Padding(padding: media ? const EdgeInsets.fromLTRB(6, 4, 6, 3) : const EdgeInsets.only(top: 2), child: time),
+        if (!m.deleted && m.unreadable == null && m.poll != null) PollVotesButton(message: m, mine: mine),
       ]),
     );
 
+    final forward = bare && widget.onForward != null ? Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: IconButton(
+        tooltip: t('ফরওয়ার্ড', 'Forward'),
+        onPressed: widget.onForward,
+        style: IconButton.styleFrom(backgroundColor: p.surface.withValues(alpha: .8), minimumSize: const Size.square(36)),
+        icon: ForwardMessageIcon(size: 19, color: p.text),
+      ),
+    ) : null;
     return GestureDetector(
       onLongPress: widget.onLongPress,
       onHorizontalDragUpdate: m.deleted || m.local != null || callEntry ? null : (d) => setState(() => drag = (drag + d.delta.dx).clamp(0, 80)),
@@ -169,6 +194,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                     const SizedBox(width: 26),
                   const SizedBox(width: 10),
                 ],
+                if (mine && forward != null) Center(child: forward),
                 Flexible(child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -205,6 +231,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                       ),
                     ),
                 ])),
+                if (!mine && forward != null) Center(child: forward),
               ]),
             ),
           ),
@@ -214,51 +241,125 @@ class _MessageBubbleState extends State<MessageBubble> {
   }
 }
 
-/// A photo or video with no bubble that still starts its run with a tail, as in WhatsApp:
-/// the tail is the picture's own corner, mirrored out past its edge.
-class _TailedMedia extends SingleChildRenderObjectWidget {
-  const _TailedMedia({required this.mine, required super.child});
-  final bool mine;
+class _LinkPreviewCard extends StatefulWidget {
+  const _LinkPreviewCard({required this.preview, required this.foreground, required this.secondary, required this.background});
+  final LinkPreview preview;
+  final Color foreground, secondary, background;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderTailedMedia(mine);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderTailedMedia renderObject) => renderObject.mine = mine;
+  State<_LinkPreviewCard> createState() => _LinkPreviewCardState();
 }
 
-class _RenderTailedMedia extends RenderProxyBox {
-  _RenderTailedMedia(this._mine);
-  bool _mine;
-  set mine(bool value) {
-    if (value == _mine) return;
-    _mine = value;
-    markNeedsPaint();
+class _LinkPreviewCardState extends State<_LinkPreviewCard> {
+  ImageProvider? thumbnail;
+
+  void _updateImage() {
+    final bytes = widget.preview.imageBytes;
+    thumbnail = bytes == null ? null : ResizeImage(MemoryImage(bytes), width: 240);
   }
 
   @override
-  bool get alwaysNeedsCompositing => child != null;
+  void initState() {
+    super.initState();
+    _updateImage();
+  }
 
   @override
-  void paint(PaintingContext context, Offset offset) {
-    final child = this.child;
-    if (child == null) return;
-    const r = Radius.circular(18);
-    final rect = Offset.zero & size;
-    final body = RRect.fromRectAndCorners(rect, topLeft: _mine ? r : Radius.zero, topRight: _mine ? Radius.zero : r, bottomLeft: r, bottomRight: r);
-    final edge = _mine ? size.width : 0.0;
-    final sign = _mine ? 1.0 : -1.0;
-    final tip = Path()
-      ..moveTo(edge - sign * 1, 0)
-      ..lineTo(edge + sign * 5, 0)
-      ..quadraticBezierTo(edge + sign * 6.5, 0, edge + sign * 5, 1.8)
-      ..quadraticBezierTo(edge + sign * 2, 5.5, edge, 10)
-      ..lineTo(edge - sign * 1, 10)
-      ..close();
-    // Composited descendants can only be attached once. Paint the media once.
-    context.canvas.drawPath(tip.shift(offset), Paint()..color = const Color(0xff242a30));
-    context.pushClipRRect(needsCompositing, offset, rect, body, super.paint);
+  void didUpdateWidget(covariant _LinkPreviewCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.preview.inlineImage != oldWidget.preview.inlineImage) _updateImage();
   }
+
+  @override
+  Widget build(BuildContext context) {
+    final link = widget.preview;
+    final image = thumbnail;
+    final domain = link.url.host.replaceFirst(RegExp(r'^www\.'), '');
+    final thumbFallback = Center(child: Icon(link.video ? LucideIcons.video : LucideIcons.link2, color: widget.secondary, size: 25));
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: 3),
+      child: Material(
+        color: widget.background,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _openChatLink(context, link.url.toString()),
+          child: Row(children: [
+            if (image != null)
+              SizedBox.square(dimension: 82, child: Stack(fit: StackFit.expand, children: [
+                Image(image: image, fit: BoxFit.cover, excludeFromSemantics: true, errorBuilder: (_, _, _) => thumbFallback),
+                if (link.video) Center(child: DecoratedBox(
+                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xbb121212)),
+                  child: Padding(padding: const EdgeInsets.all(8), child: Icon(LucideIcons.play, color: Colors.white, size: 17)),
+                )),
+              ])),
+            Expanded(child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(link.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: widget.foreground, fontSize: 14, fontWeight: FontWeight.w600, height: 1.25, letterSpacing: 0)),
+                if (link.description.isNotEmpty) Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(link.description, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: widget.secondary, fontSize: 12, height: 1.25, letterSpacing: 0)),
+                ),
+                const SizedBox(height: 4),
+                Row(children: [
+                  Icon(LucideIcons.link2, size: 13, color: widget.foreground),
+                  const SizedBox(width: 4),
+                  Expanded(child: Text(domain, textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: widget.foreground, fontSize: 11.5, height: 1.2))),
+                ]),
+              ]),
+            )),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+final _meetLink = RegExp(r'^/meet/([a-z]{3}-[a-z]{4}-[a-z]{3})/?$');
+
+Future<void> _openChatLink(BuildContext context, String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null || !uri.hasAuthority || (uri.scheme != 'http' && uri.scheme != 'https')) return;
+  final code = uri.origin == Uri.parse(Config.origin).origin ? _meetLink.firstMatch(uri.path)?.group(1) : null;
+  final t = context.read<Prefs>().t;
+  final choice = code == null ? 'web' : await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      ListTile(title: Text(t('টকি মিট', 'Talkie Meet')), subtitle: Text(code)),
+      ListTile(leading: const Icon(LucideIcons.smartphone), title: Text(t('অ্যাপে খুলুন', 'Open in app')), onTap: () => Navigator.pop(sheet, 'app')),
+      ListTile(leading: const Icon(LucideIcons.globe), title: Text(t('ওয়েবসাইটে খুলুন', 'Open in website')), onTap: () => Navigator.pop(sheet, 'web')),
+    ])),
+  );
+  if (choice == null || !context.mounted) return;
+  final destination = choice == 'app'
+      ? Uri(scheme: 'talkie', host: 'meet', path: '/$code')
+      : code == null ? uri : uri.replace(queryParameters: {...uri.queryParameters, 'open': 'web'});
+  try {
+    if (await launchUrl(destination, mode: LaunchMode.externalApplication)) return;
+  } catch (_) {}
+  if (context.mounted) showMessage(context, t('লিংকটি খোলা যায়নি', 'Couldn’t open this link'), error: true);
+}
+
+const double _mediaTailWidth = 6;
+
+/// The image paints across the whole width, including the space reserved for the corner.
+class _MediaOutline extends CustomClipper<Path> {
+  const _MediaOutline({required this.mine, required this.radius});
+  final bool mine;
+  final BorderRadius radius;
+
+  @override
+  Path getClip(Size size) => _LeadingMessageBorder(mine: mine, borderRadius: radius).getOuterPath(
+    Rect.fromLTRB(mine ? 0 : _mediaTailWidth, 0, size.width - (mine ? _mediaTailWidth : 0), size.height),
+  );
+
+  @override
+  bool shouldReclip(_MediaOutline oldClipper) => mine != oldClipper.mine || radius != oldClipper.radius;
 }
 
 class _LeadingMessageBorder extends RoundedRectangleBorder {
@@ -364,9 +465,10 @@ class _CallHistoryCard extends StatelessWidget {
 }
 
 class _ReplyQuote extends StatelessWidget {
-  const _ReplyQuote({required this.conversationId, required this.messageId, required this.mine});
+  const _ReplyQuote({required this.conversationId, required this.messageId, this.mediaId, required this.mine});
   final String conversationId;
   final String messageId;
+  final String? mediaId;
   final bool mine;
   @override
   Widget build(BuildContext context) {
@@ -376,6 +478,9 @@ class _ReplyQuote extends StatelessWidget {
     final colors = ChatThemeScope.of(context);
     final quoted = chat.findMessage(conversationId, messageId);
     if (quoted == null) chat.requestMessage(messageId);
+    final attachment = mediaId == null || quoted == null || quoted.deleted ? null
+        : quoted.attachments.where((item) => item['mediaId'] == mediaId).firstOrNull;
+    final thumb = Media.thumbBytes(attachment?['thumb'] as String?);
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
@@ -384,9 +489,16 @@ class _ReplyQuote extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border(left: BorderSide(color: mine ? colors.ink : p.brand, width: 3)),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(quoted == null ? '…' : chat.nameOf(quoted.senderId, you: prefs.t('আপনি', 'You')), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: mine ? colors.ink : p.brand)),
-        Text(preview(quoted, chat, prefs), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: mine ? colors.ink : p.muted)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(quoted == null ? '…' : chat.nameOf(quoted.senderId, you: prefs.t('আপনি', 'You')), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: mine ? colors.ink : p.brand)),
+          Text((attachment?['name'] as String?) ?? preview(quoted, chat, prefs), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: mine ? colors.ink : p.muted)),
+        ])),
+        if (thumb != null) ...[
+          const SizedBox(width: 8),
+          ClipRRect(borderRadius: BorderRadius.circular(6), child: Image.memory(thumb, width: 36, height: 36, fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => const SizedBox.shrink())),
+        ],
       ]),
     );
   }
@@ -431,31 +543,6 @@ class _LinkText extends StatelessWidget {
     if (at < part.length) spans.add(TextSpan(text: part.substring(at)));
   }
   static final _link = RegExp(r'(https?://[^\s]+)');
-  static final _meet = RegExp(r'^/meet/([a-z]{3}-[a-z]{4}-[a-z]{3})/?$');
-
-  Future<void> _open(BuildContext context, String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null) return;
-    final code = uri.origin == Uri.parse(Config.origin).origin ? _meet.firstMatch(uri.path)?.group(1) : null;
-    final t = context.read<Prefs>().t;
-    final choice = code == null ? 'web' : await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(title: Text(t('টকি মিট', 'Talkie Meet')), subtitle: Text(code)),
-        ListTile(leading: const Icon(LucideIcons.smartphone), title: Text(t('অ্যাপে খুলুন', 'Open in app')), onTap: () => Navigator.pop(sheet, 'app')),
-        ListTile(leading: const Icon(LucideIcons.globe), title: Text(t('ওয়েবসাইটে খুলুন', 'Open in website')), onTap: () => Navigator.pop(sheet, 'web')),
-      ])),
-    );
-    if (choice == null || !context.mounted) return;
-    final destination = choice == 'app'
-        ? Uri(scheme: 'talkie', host: 'meet', path: '/$code')
-        : code == null ? uri : uri.replace(queryParameters: {...uri.queryParameters, 'open': 'web'});
-    try {
-      if (await launchUrl(destination, mode: LaunchMode.externalApplication)) return;
-    } catch (_) {}
-    if (context.mounted) showMessage(context, t('লিংকটি খোলা যায়নি', 'Couldn’t open this link'), error: true);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -491,7 +578,7 @@ class _LinkText extends StatelessWidget {
         alignment: PlaceholderAlignment.baseline,
         baseline: TextBaseline.alphabetic,
         child: GestureDetector(
-          onTap: () => _open(context, url),
+          onTap: () => _openChatLink(context, url),
           child: Text(url, style: style.copyWith(decoration: TextDecoration.underline, decorationColor: color)),
         ),
       ));

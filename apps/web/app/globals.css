@@ -40,7 +40,10 @@
   --bubble-out-text: #1c1200;
   --bubble-out-meta: #634020;
   --bubble-out-inset: #1c1200;
-  --bubble-receipt-outline: #173748;
+  --chat-receipt-seen: #14567d;
+  --chat-receipt-on-media: #c7f0ff;
+  --bubble-receipt-ink: var(--chat-receipt-seen);
+  --bubble-receipt-outline: transparent;
   /* Shades of the own-bubble text colour, for marks inside your own messages (play button, waveform, poll bars). */
   --bubble-ink-12: color-mix(in srgb, var(--bubble-out-text) 12%, transparent);
   --bubble-ink-20: color-mix(in srgb, var(--bubble-out-text) 20%, transparent);
@@ -92,6 +95,8 @@
   --bubble-out-text: #ffffff;
   --bubble-out-meta: #ffffff;
   --bubble-out-inset: #000000;
+  --chat-receipt-seen: #52f5ff;
+  --chat-receipt-on-media: var(--chat-receipt-seen);
   --bubble-receipt-outline: transparent;
   /* Shades of the own-bubble text colour, for marks inside your own messages (play button, waveform, poll bars). */
   --bubble-ink-12: color-mix(in srgb, var(--bubble-out-text) 12%, transparent);
@@ -251,16 +256,42 @@
   .chat-bubble-first.chat-bubble-in { border-top-left-radius: 0; }
   .chat-bubble-first.chat-bubble-out::before { right: -5px; }
   .chat-bubble-first.chat-bubble-in::before { left: -5px; transform: scaleX(-1); }
-  /* A photo or video with no bubble starts its run with a tail made of its own corner, mirrored. */
+  /* Clip the full media surface once so the corner uses the same pixels as the preview. */
   .chat-media-tail-out {
-    border-top-right-radius: 0 !important;
-    -webkit-box-reflect: right;
-    clip-path: polygon(0 0, calc(100% + 5px) 0, calc(100% + 6.5px) 1px, calc(100% + 5px) 2.5px, calc(100% + 2px) 6px, 100% 10px, 100% 100%, 0 100%);
+    --tail-edge: 100%;
+    --tail-direction: -1;
+    --opposite-edge: 0%;
+    --opposite-direction: 1;
   }
   .chat-media-tail-in {
-    border-top-left-radius: 0 !important;
-    -webkit-box-reflect: left;
-    clip-path: polygon(-5px 0, 100% 0, 100% 100%, 0 100%, 0 10px, -2px 6px, -5px 2.5px, -6.5px 1px);
+    --tail-edge: 0%;
+    --tail-direction: 1;
+    --opposite-edge: 100%;
+    --opposite-direction: -1;
+  }
+  .chat-media-tail-out, .chat-media-tail-in {
+    clip-path: polygon(
+      calc(var(--opposite-edge) + 18px * var(--opposite-direction)) 0,
+      calc(var(--tail-edge) + 1.5px * var(--tail-direction)) 0,
+      var(--tail-edge) 1px,
+      calc(var(--tail-edge) + 1px * var(--tail-direction)) 2.5px,
+      calc(var(--tail-edge) + 4px * var(--tail-direction)) 6px,
+      calc(var(--tail-edge) + 6px * var(--tail-direction)) 9px,
+      calc(var(--tail-edge) + 6px * var(--tail-direction)) calc(100% - 18px),
+      calc(var(--tail-edge) + 7.4px * var(--tail-direction)) calc(100% - 11px),
+      calc(var(--tail-edge) + 11.3px * var(--tail-direction)) calc(100% - 5.3px),
+      calc(var(--tail-edge) + 17.1px * var(--tail-direction)) calc(100% - 1.4px),
+      calc(var(--tail-edge) + 24px * var(--tail-direction)) 100%,
+      calc(var(--opposite-edge) + 18px * var(--opposite-direction)) 100%,
+      calc(var(--opposite-edge) + 11px * var(--opposite-direction)) calc(100% - 1.4px),
+      calc(var(--opposite-edge) + 5.3px * var(--opposite-direction)) calc(100% - 5.3px),
+      calc(var(--opposite-edge) + 1.4px * var(--opposite-direction)) calc(100% - 11px),
+      var(--opposite-edge) calc(100% - 18px),
+      var(--opposite-edge) 18px,
+      calc(var(--opposite-edge) + 1.4px * var(--opposite-direction)) 11px,
+      calc(var(--opposite-edge) + 5.3px * var(--opposite-direction)) 5.3px,
+      calc(var(--opposite-edge) + 11px * var(--opposite-direction)) 1.4px
+    );
   }
   [data-custom-chat-theme] {
     --wallpaper-dot: color-mix(in srgb, var(--bubble-out-text) 8%, transparent);

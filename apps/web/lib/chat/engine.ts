@@ -8,6 +8,8 @@ import { deviceKeys, ensureDeviceKeys, forgetDeviceKeys, isKeyOwner, rememberKey
 import { pinExpired, resetChat, useChat, type ChatMessage, type ChatPin, type Profile, type Thread } from './store';
 import { clearAttachmentCache, kindOf, prepareImage, prepareVideo, primeAttachment, uploadEncrypted } from './media';
 import type { AttachmentRef, MessageKind, PinDuration, PollBody } from '@talkie/contracts';
+import { previewUrl, readLinkPreview } from '@talkie/contracts';
+import { createLinkPreview } from './link-preview';
 
 /**
  * The chat engine: loads conversations, decrypts and sends messages, and keeps everything current from live
@@ -443,7 +445,7 @@ interface SendOptions {
   local?: ChatMessage;
   forwardedCount?: number;
   /** Runs before posting (e.g. uploads); returns body additions and the uploaded media ids. */
-  prepare?: (localId: string) => Promise<{ body?: Partial<e2ee.MessageBody>; mediaIds?: string[] }>;
+  prepare?: (localId: string, signal: AbortSignal) => Promise<{ body?: Partial<e2ee.MessageBody>; mediaIds?: string[] }>;
   signal?: AbortSignal;
 }
 
@@ -482,7 +484,7 @@ async function sendMessage(conversationId: string, kind: Exclude<MessageKind, 's
       };
   upsertMessage(conversationId, optimistic);
   try {
-    const prepared = options.prepare ? await options.prepare(localId) : {};
+    const prepared = options.prepare ? await options.prepare(localId, signal) : {};
     signal.throwIfAborted();
     const finalBody = { ...body, ...prepared.body } as e2ee.MessageBody;
     const { message } = await sealAndPost(conversationId, finalBody, (sealed) =>
@@ -535,7 +537,13 @@ function setProgress(localId: string, value: number | null) {
 
 export async function sendText(conversationId: string, text: string, replyToId?: string, local?: ChatMessage) {
   if (local && local.kind !== 'text') throw new Error('Choose the file again to resend it.');
-  await sendMessage(conversationId, 'text', { v: 1, text }, { replyToId, local });
+  await sendMessage(conversationId, 'text', { v: 1, text }, {
+    replyToId, local,
+    prepare: previewUrl(text) ? async (_id, signal) => {
+      const linkPreview = await createLinkPreview(text, signal);
+      return linkPreview ? { body: { linkPreview } } : {};
+    } : undefined,
+  });
 }
 
 const FORWARDABLE = new Set(['text', 'image', 'video', 'document', 'audio', 'voice', 'sticker', 'location', 'contact']);
@@ -551,7 +559,7 @@ export function canForward(message: ChatMessage): boolean {
  */
 export async function forwardMessage(conversationId: string, message: ChatMessage) {
   if (!canForward(message)) return;
-  const { replyTo: _reply, ...body } = message.body as e2ee.MessageBody & { replyTo?: unknown };
+  const { replyTo: _reply, replyMediaId: _replyMedia, ...body } = message.body!;
   const attachments = (Array.isArray(body.attachments) ? body.attachments : []) as Array<{ mediaId: string } & Record<string, unknown>>;
   const forwardedCount = Math.min(255, message.forwardedCount + 1);
   const kind = message.kind as Exclude<MessageKind, 'system' | 'call'>;
@@ -666,7 +674,10 @@ export async function vote(conversationId: string, messageId: string, options: n
 }
 
 export async function editText(conversationId: string, messageId: string, text: string) {
-  const body: e2ee.MessageBody = { v: 1, text };
+  const previous = get().threads[conversationId]?.items.find((item) => item.id === messageId)?.body;
+  const replyMediaId = previous?.replyMediaId;
+  const linkPreview = readLinkPreview(previous?.linkPreview, text) ?? await createLinkPreview(text);
+  const body: e2ee.MessageBody = { v: 1, text, ...(replyMediaId ? { replyMediaId } : {}), ...(linkPreview ? { linkPreview } : {}) };
   const { message } = await sealAndPost(conversationId, body, (sealed) => api<{ message: WireMessage }>(`/chat/messages/${messageId}`, { method: 'PATCH', body: sealed }));
   upsertMessage(conversationId, { ...message, body });
 }

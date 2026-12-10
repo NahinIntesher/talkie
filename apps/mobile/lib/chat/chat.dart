@@ -7,7 +7,9 @@ import '../core/crypto.dart';
 import '../core/realtime.dart';
 import '../core/session.dart';
 import 'chat_cache.dart';
+import 'link_preview.dart';
 import 'models.dart';
+import 'voice_playback.dart';
 
 class Thread {
   List<ChatMessage> items = [];
@@ -57,6 +59,9 @@ class Chat extends ChangeNotifier {
   final Map<String, double> uploads = {};
   final _uploadRetries = <String, Future<({Json? body, List<String> mediaIds})> Function(String)>{};
   String? activeId;
+  VoicePlayback? _voice;
+  VoicePlayback get voice => _voice ??= VoicePlayback((id) => threads[id]?.items ?? const []);
+  void stopVoice(String id) => _voice?.stopConversation(id);
 
   final _deviceCache = <String, List<Recipient>>{};
   final _publicKeys = <String, String>{};
@@ -175,6 +180,7 @@ class Chat extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _voice?.dispose();
     stop();
     super.dispose();
   }
@@ -746,8 +752,21 @@ class Chat extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> sendText(String conversationId, String text, {String? replyToId, ChatMessage? retry, String? requestId}) =>
-      _send(conversationId, 'text', {'v': 1, 'text': text}, replyToId: replyToId, retry: retry, requestId: requestId);
+  Future<void> sendText(String conversationId, String text, {String? replyToId, String? replyMediaId, ChatMessage? retry, String? requestId}) {
+    final url = previewUrl(text);
+    return _send(conversationId, 'text', {'v': 1, 'text': text, if (replyToId != null && replyMediaId != null) 'replyMediaId': replyMediaId},
+      replyToId: replyToId, retry: retry, requestId: requestId,
+      prepare: url == null ? null : (_) async {
+        final preview = await fetchLinkPreview(text, url);
+        return (body: preview == null ? null : {'linkPreview': preview}, mediaIds: <String>[]);
+      });
+  }
+
+  bool canSendTo(Conversation conversation) {
+    if (!conversation.active) return false;
+    if (!conversation.isGroup) return profiles[conversation.peerId]?.blockedByMe != true;
+    return conversation.group?['sendPolicy'] != 'admins' || conversation.isAdmin;
+  }
 
   Future<void> forwardText(String conversationId, ChatMessage message) => forward(conversationId, message);
 
@@ -759,12 +778,18 @@ class Chat extends ChangeNotifier {
 
   /// Forwards text or media. Files are copied on the server (still encrypted) so the forward
   /// keeps working if the original is deleted; the file keys travel inside the new encrypted message.
-  Future<void> forward(String conversationId, ChatMessage message) {
-    final body = Json.from(message.body!)..remove('replyTo');
-    final attachments = message.attachments;
+  Future<void> forward(String conversationId, ChatMessage message, {String? mediaId}) {
+    final body = Json.from(message.body!)..remove('replyTo')..remove('replyMediaId');
+    final attachments = mediaId == null ? message.attachments
+        : message.attachments.where((item) => item['mediaId'] == mediaId).toList();
+    if (mediaId != null && attachments.isEmpty) throw StateError('Media is no longer available');
+    final kind = mediaId != null && (message.kind == 'image' || message.kind == 'video')
+        ? (message.kind == 'video' || (attachments.single['mime'] as String? ?? '').startsWith('video/') ? 'video' : 'image')
+        : message.kind;
+    if (mediaId != null) body['attachments'] = attachments;
     final count = (message.forwardedCount + 1).clamp(1, 100);
     if (attachments.isEmpty) return _send(conversationId, message.kind, body, forwardedCount: count);
-    return _send(conversationId, message.kind, body, forwardedCount: count, prepare: (_) async {
+    return _send(conversationId, kind, body, forwardedCount: count, prepare: (_) async {
       final copies = <Json>[];
       for (final attachment in attachments) {
         final original = attachment['mediaId'] as String?;
@@ -800,7 +825,12 @@ class Chat extends ChangeNotifier {
   }
 
   Future<void> editText(String conversationId, String messageId, String text) async {
-    final body = {'v': 1, 'text': text};
+    final previous = findMessage(conversationId, messageId)?.body;
+    final replyMediaId = previous?['replyMediaId'];
+    final url = previewUrl(text);
+    final oldPreview = previous?['linkPreview'];
+    final preview = LinkPreview.fromBody(oldPreview, text) != null ? oldPreview : url == null ? null : await fetchLinkPreview(text, url);
+    final body = {'v': 1, 'text': text, if (replyMediaId is String) 'replyMediaId': replyMediaId, 'linkPreview': ?preview};
     final result = await sealAndPost(conversationId, body, (sealed) => api.patch('/chat/messages/$messageId', sealed.toJson()));
     _upsert(conversationId, ChatMessage.fromWire(result['message'] as Json)..body = body);
   }

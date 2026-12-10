@@ -145,6 +145,17 @@ class Media {
 
   static bool get canExport => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+  static Future<bool> isMediaMuted() async {
+    if (!canExport) return false;
+    try {
+      return await _tools.invokeMethod<bool>('mediaMuted') ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   /// Copies an authenticated, decrypted attachment out of Talkie's private cache.
   static Future<void> saveAttachment(Json ref, AttachmentDestination destination) async {
     final device = _cacheDevice();

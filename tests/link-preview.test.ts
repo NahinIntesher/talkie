@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { previewUrl, readLinkPreview } from '../packages/contracts/src/link-preview.ts';
+import { pageMetadata, publicAddress, rasterType } from '../services/chat/src/link-preview.ts';
+
+describe('shared link previews', () => {
+  it('finds a URL in a caption without adjacent punctuation', () => {
+    expect(previewUrl('দেখুন (https://www.youtube.com/watch?v=abc)!')).toBe('https://www.youtube.com/watch?v=abc');
+    expect(previewUrl('https://example.org/docs/Topic_(math)')).toBe('https://example.org/docs/Topic_(math)');
+    expect(previewUrl('https://name:pass@example.org/a')).toBeUndefined();
+  });
+
+  it('invalidates an edited URL and rejects remote and non-raster images', () => {
+    const url = 'https://example.org/page';
+    const metadata = { url, title: 'Shared article', thumbnail: 'https://example.org/image.png' };
+    expect(readLinkPreview(metadata, 'Read ' + url)?.thumbnail).toBeUndefined();
+    expect(readLinkPreview(metadata, 'https://example.org/other')).toBeUndefined();
+    expect(readLinkPreview({ ...metadata, thumbnail: 'data:image/svg+xml;base64,AAAA' }, url)?.thumbnail).toBeUndefined();
+    expect(readLinkPreview({ ...metadata, thumbnail: 'data:image/png;base64,AAAA' }, url)?.thumbnail).toBe('data:image/png;base64,AAAA');
+  });
+
+  it('reads Open Graph fields, ignores script literals and handles quoted brackets and entities', () => {
+    const html = '<head><script>const fake = `<meta property="og:title" content="wrong">`;</script>' +
+      '<meta content="Tom &amp; Jerry > Friends" property="og:title">' +
+      '<meta name="description" content="&#x09AC;&#x09BE;&#x0982;&#x09B2;&#x09BE;">' +
+      '<meta property="og:image" content="/banner?size=2&amp;view=small">' +
+      '<meta property="og:type" content="video.other"></head>';
+    expect(pageMetadata(html)).toEqual({
+      title: 'Tom & Jerry > Friends', description: 'বাংলা', image: '/banner?size=2&view=small', video: true,
+    });
+    expect(pageMetadata('<head><title>News &amp; weather</title></head>').title).toBe('News & weather');
+    expect(rasterType(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'))).toBeUndefined();
+  });
+
+  it('permits only public destination address ranges', () => {
+    for (const address of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '100.64.0.1',
+      '192.168.0.1', '172.16.1.1', '::1', '::ffff:127.0.0.1', '::ffff:7f00:1', 'fc00::1', 'fe80::1', '2001:db8::1', '2002::1']) {
+      expect(publicAddress(address), address).toBe(false);
+    }
+    expect(publicAddress('1.1.1.1')).toBe(true);
+    expect(publicAddress('2606:4700:4700::1111')).toBe(true);
+  });
+});

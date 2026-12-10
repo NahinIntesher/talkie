@@ -3,11 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { BarChart3, FileText, Image as ImageIcon, Paperclip, Pencil, Reply, SendHorizontal, Smile, Users, X } from 'lucide-react';
+import { BarChart3, Camera, FileText, Image as ImageIcon, Paperclip, Pencil, Reply, SendHorizontal, Smile, Users, X } from 'lucide-react';
 import type { PollBody } from '@talkie/contracts';
 import { Menu } from '@/components/ui/overlay';
 import { Avatar } from '@/components/ui/primitives';
-import { AttachDialog, MicButton, PollDialog, validFiles, VoiceRecorder } from './compose-extras';
+import { AttachDialog, CameraDialog, MicButton, PollDialog, validFiles, VoiceRecorder, type RecordingMode } from './compose-extras';
 import { useI18n } from '@/lib/i18n';
 import { nameOf, useChat, type ChatMessage } from '@/lib/chat/store';
 import { chatStrings } from '@/lib/chat/strings';
@@ -16,6 +16,7 @@ import { useToast } from '@/components/ui/toast';
 import { previewText } from './text';
 import { EmojiPicker } from './emoji-picker';
 import { drafts } from '@/lib/chat/drafts';
+import { stopVoice } from '@/lib/chat/voice-playback';
 
 /**
  * Unsent text per chat, kept while the tab is open, including when switching chats (the composer is recreated per
@@ -56,9 +57,49 @@ export function Composer({
   const state = useChat();
   const [text, setText] = useState('');
   const [emoji, setEmoji] = useState(false);
-  const [recording, setRecording] = useState(false);
+  const [recording, setRecording] = useState<RecordingMode | null>(null);
+  const press = useRef<{ id: number; x: number; y: number; timer: ReturnType<typeof setTimeout>; held: boolean } | null>(null);
+  useEffect(() => {
+    const clearPress = () => {
+      const current = press.current;
+      if (current) clearTimeout(current.timer);
+      press.current = null;
+    };
+    const move = (event: PointerEvent) => {
+      const current = press.current;
+      if (!current || current.id !== event.pointerId) return;
+      const dx = event.clientX - current.x, dy = event.clientY - current.y;
+      if (!current.held) {
+        if (Math.abs(dx) > 24 || Math.abs(dy) > 24) clearPress();
+      } else if (dx < -72 || dy < -66) {
+        clearPress();
+        setRecording(dx < -72 ? 'cancel' : 'hands-free');
+      }
+    };
+    const finish = (event: PointerEvent) => {
+      const current = press.current;
+      if (!current || current.id !== event.pointerId) return;
+      clearPress();
+      if (event.type === 'pointercancel') {
+        if (current.held) setRecording('cancel');
+      } else {
+        if (!current.held) stopVoice(conversationId);
+        setRecording(current.held ? 'send' : 'hands-free');
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+    return () => {
+      clearPress();
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+    };
+  }, [conversationId]);
   const [files, setFiles] = useState<File[]>([]);
   const [pollOpen, setPollOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const mediaInput = useRef<HTMLInputElement>(null);
   const docInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -250,9 +291,10 @@ export function Composer({
       <div className="flex items-end gap-2">
         {recording ? (
           <VoiceRecorder
-            onCancel={() => setRecording(false)}
+            mode={recording}
+            onCancel={() => setRecording(null)}
             onSend={(result) => {
-              setRecording(false);
+              setRecording(null);
               onSendVoice(result);
             }}
           />
@@ -307,16 +349,17 @@ export function Composer({
               {!editing && (
                 <div className="shrink-0 [&>div>div[role=menu]]:top-auto [&>div>div[role=menu]]:bottom-full [&>div>div[role=menu]]:mb-2">
                   <Menu
-                    label="Attach"
+                    label={s.attach}
                     trigger={(props) => (
-                      <button {...props} aria-label="Attach" className="inline-flex size-9 items-center justify-center rounded-full text-muted transition-colors hover:text-text">
+                      <button {...props} type="button" aria-label={s.attach} className="inline-flex size-9 items-center justify-center rounded-full text-muted transition-colors hover:text-text">
                         <Paperclip className="size-5 -rotate-45" />
                       </button>
                     )}
                     items={[
-                      { label: s.photosVideos, icon: <ImageIcon className="text-amber-500" />, onSelect: () => mediaInput.current?.click() },
+                      { label: s.gallery, icon: <ImageIcon className="text-amber-500" />, onSelect: () => mediaInput.current?.click() },
+                      { label: s.camera, icon: <Camera className="text-pink-500" />, onSelect: () => setCameraOpen(true) },
+                      { label: s.poll, icon: <BarChart3 className="text-emerald-500" />, onSelect: () => setPollOpen(true) },
                       { label: s.document, icon: <FileText className="text-sky-500" />, onSelect: () => docInput.current?.click() },
-                      { label: s.poll, icon: <BarChart3 className="text-amber-500" />, onSelect: () => setPollOpen(true) },
                     ]}
                   />
                 </div>
@@ -333,11 +376,32 @@ export function Composer({
                 <SendHorizontal className="size-5" />
               </motion.button>
             ) : (
-              <MicButton label={s.voice} onClick={() => setRecording(true)} />
+              <MicButton label={s.voice} onClick={() => {
+                stopVoice(conversationId);
+                setRecording('hands-free');
+              }} onPointerDown={(event) => {
+                if (!event.isPrimary || event.button !== 0 || press.current) return;
+                press.current = {
+                  id: event.pointerId, x: event.clientX, y: event.clientY, held: false,
+                  timer: setTimeout(() => {
+                    if (!press.current) return;
+                    press.current.held = true;
+                    stopVoice(conversationId);
+                    setRecording('held');
+                  }, 450),
+                };
+              }} />
             )}
           </>
         )}
       </div>
+      {cameraOpen && <CameraDialog
+        onClose={() => setCameraOpen(false)}
+        onCapture={(file) => {
+          setCameraOpen(false);
+          setFiles(validFiles([file], s, toast));
+        }}
+      />}
       <AttachDialog
         files={files}
         onClose={() => setFiles([])}

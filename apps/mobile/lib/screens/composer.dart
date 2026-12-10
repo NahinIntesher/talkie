@@ -41,8 +41,12 @@ class _ComposerState extends State<Composer> {
   bool typing = false;
   final recorder = AudioRecorder();
   bool recording = false;
+  bool recordingBusy = false;
+  bool recordingPaused = false;
+  bool holdingMic = false;
+  bool? finishAfterStart;
   bool emoji = false;
-  DateTime? recordStart;
+  final recordClock = Stopwatch();
   final levels = <double>[];
   StreamSubscription<Amplitude>? ampSub;
   Timer? recordTick;
@@ -210,18 +214,20 @@ class _ComposerState extends State<Composer> {
     }
   }
 
-  Future<void> pickMedia(ImageSource source, {bool video = false}) async {
-    final picker = ImagePicker();
-    final picked = video ? await picker.pickVideo(source: source) : await picker.pickImage(source: source, maxWidth: 2560, maxHeight: 2560, imageQuality: 86);
-    if (picked == null) return;
-    await _sendPicked(picked, video);
+  Future<void> pickCamera() async {
+    try {
+      final picked = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 2560, maxHeight: 2560, imageQuality: 86);
+      if (picked != null && mounted) await _sendPicked(picked, false);
+    } catch (error) {
+      _fail(error);
+    }
   }
 
   Future<void> pickGallery() async {
-    final picked = await ImagePicker().pickMultipleMedia(maxWidth: 2560, maxHeight: 2560, imageQuality: 86, limit: 10);
     bool isVideo(XFile file) => (file.mimeType ?? lookupMimeType(file.path) ?? '').startsWith('video/');
-    if (!mounted || picked.isEmpty) return;
     try {
+      final picked = await ImagePicker().pickMultipleMedia(maxWidth: 2560, maxHeight: 2560, imageQuality: 86, limit: 10);
+      if (!mounted || picked.isEmpty) return;
       if (picked.length == 1) {
         await _sendPicked(picked.single, isVideo(picked.single));
       } else {
@@ -378,83 +384,200 @@ class _ComposerState extends State<Composer> {
     }
   }
 
-  void attachMenu() {
+  Future<void> attachMenu() async {
     final p = context.palette;
     final items = [
       (LucideIcons.image, t('গ্যালারি', 'Gallery'), const Color(0xFFD97706), pickGallery),
-      (LucideIcons.camera, t('ক্যামেরা', 'Camera'), const Color(0xFFEC4899), () => pickMedia(ImageSource.camera)),
-      (LucideIcons.video, t('ভিডিও', 'Video'), const Color(0xFFF97316), () => pickMedia(ImageSource.camera, video: true)),
-      (LucideIcons.fileText, t('ফাইল', 'Document'), const Color(0xFF0EA5E9), pickDocument),
+      (LucideIcons.camera, t('ক্যামেরা', 'Camera'), const Color(0xFFEC4899), pickCamera),
       (LucideIcons.chartBar, t('পোল', 'Poll'), const Color(0xFF10B981), createPoll),
+      (LucideIcons.fileText, t('ডকুমেন্ট', 'Document'), const Color(0xFF0EA5E9), pickDocument),
     ];
-    showModalBottomSheet<void>(
+    final action = await showModalBottomSheet<Future<void> Function()>(
       context: context,
+      showDragHandle: true,
+      backgroundColor: p.surface,
       builder: (sheet) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Wrap(
-            alignment: WrapAlignment.spaceEvenly,
-            runSpacing: 16,
-            children: [
-              for (final (icon, label, color, action) in items)
-                SizedBox(
-                  width: 78,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () {
-                      Navigator.pop(sheet);
-                      action();
-                    },
-                    child: Column(children: [
-                      Container(width: 56, height: 56, decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(18)), child: Icon(icon, color: color)),
-                      const SizedBox(height: 6),
-                      Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: p.muted)),
-                    ]),
+          child: LayoutBuilder(builder: (_, constraints) {
+            final columns = constraints.maxWidth >= 260 ? 4 : 2;
+            final width = (constraints.maxWidth / columns).clamp(0.0, 88.0).toDouble();
+            return Wrap(
+              alignment: WrapAlignment.spaceEvenly,
+              runSpacing: 16,
+              children: [
+                for (final (icon, label, color, select) in items)
+                  SizedBox(
+                    width: width,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => Navigator.pop(sheet, select),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Column(children: [
+                          Container(width: 52, height: 52, decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(16)), child: Icon(icon, color: color)),
+                          const SizedBox(height: 6),
+                          Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: p.text)),
+                        ]),
+                      ),
+                    ),
                   ),
-                ),
-            ],
-          ),
+              ],
+            );
+          }),
         ),
       ),
     );
+    if (mounted && action != null) {
+      try {
+        await action();
+      } catch (error) {
+        _fail(error);
+      }
+    }
   }
 
   // ───────── Voice notes ─────────
 
-  Future<void> startRecording() async {
-    if (!await recorder.hasPermission()) return;
-    final dir = await getTemporaryDirectory();
-    final path = '${dir.path}/voice-${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100, numChannels: 1), path: path);
-    HapticFeedback.mediumImpact();
-    levels.clear();
-    ampSub = recorder.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) => levels.add(((a.current + 60) / 60).clamp(0, 1) * 100));
-    recordTick = Timer.periodic(const Duration(milliseconds: 200), (_) => setState(() {}));
+  Future<void> startRecording({bool held = false}) async {
+    if (recording || recordingBusy) return;
+    focus.unfocus();
     setState(() {
-      recording = true;
-      recordStart = DateTime.now();
+      recordingBusy = true;
+      holdingMic = held;
+      finishAfterStart = null;
+      emoji = false;
     });
+    try {
+      if (!await recorder.hasPermission()) {
+        if (mounted) showMessage(context, t('মাইক্রোফোনের অনুমতি দিন', 'Allow microphone access to record'), error: true);
+        return;
+      }
+      final dir = await getTemporaryDirectory();
+      if (!mounted) return;
+      final path = '${dir.path}/voice-${DateTime.now().microsecondsSinceEpoch}.m4a';
+      await recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100, numChannels: 1), path: path);
+      if (!mounted) return;
+      chat.stopVoice(widget.conversationId);
+      HapticFeedback.mediumImpact();
+      levels.clear();
+      recordClock..reset()..start();
+      ampSub = recorder.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) {
+        if (!recordingPaused) levels.add(((a.current + 60) / 60).clamp(0, 1) * 100);
+      });
+      recordTick = Timer.periodic(const Duration(milliseconds: 100), (_) {
+        if (!mounted || recordingPaused) return;
+        setState(() {});
+        if (recordClock.elapsed >= const Duration(minutes: 15)) unawaited(stopRecording(send: true));
+      });
+      setState(() => recording = true);
+    } catch (_) {
+      if (mounted) showMessage(context, t('রেকর্ডিং শুরু হয়নি', 'Couldn’t start recording'), error: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          recordingBusy = false;
+          if (!recording) holdingMic = false;
+        });
+        final finish = finishAfterStart;
+        finishAfterStart = null;
+        if (recording && finish != null) await stopRecording(send: finish);
+      }
+    }
+  }
+
+  Future<void> pauseRecording() async {
+    if (!recording || recordingBusy) return;
+    setState(() => recordingBusy = true);
+    try {
+      if (recordingPaused) {
+        await recorder.resume();
+        recordClock.start();
+      } else {
+        await recorder.pause();
+        recordClock.stop();
+      }
+      if (mounted) setState(() => recordingPaused = !recordingPaused);
+    } catch (_) {
+      if (mounted) showMessage(context, t('রেকর্ডিং বদলানো যায়নি', 'Couldn’t change recording state'), error: true);
+    } finally {
+      if (mounted) setState(() => recordingBusy = false);
+    }
+  }
+
+  void finishHold(bool send) {
+    if (!holdingMic) return;
+    setState(() => holdingMic = false);
+    if (recording) {
+      unawaited(stopRecording(send: send));
+    } else if (recordingBusy) {
+      finishAfterStart = send;
+    }
   }
 
   Future<void> stopRecording({required bool send}) async {
-    if (!recording) return;
-    final elapsed = DateTime.now().difference(recordStart!);
-    final path = await recorder.stop();
-    await ampSub?.cancel();
-    recordTick?.cancel();
-    setState(() => recording = false);
-    if (!send || path == null || elapsed.inMilliseconds < 700) return;
-    final bytes = await File(path).readAsBytes();
-    // 48 bars, like the web.
-    final waveform = List.generate(48, (i) {
-      if (levels.isEmpty) return 20;
-      final start = (i * levels.length / 48).floor();
-      final end = max(start + 1, ((i + 1) * levels.length / 48).floor());
-      final slice = levels.sublist(min(start, levels.length - 1), min(end, levels.length));
-      return slice.reduce(max).round();
-    });
-    await sendFile(bytes, kind: 'voice', name: 'voice-note.m4a', mime: 'audio/mp4', extra: {'durationMs': elapsed.inMilliseconds, 'waveform': waveform});
+    if (!recording || recordingBusy) return;
+    setState(() => recordingBusy = true);
+    recordClock.stop();
+    final milliseconds = recordClock.elapsedMilliseconds;
+    String? path;
+    try {
+      if (send && milliseconds >= 700) {
+        path = await recorder.stop();
+        if (path != null && mounted) {
+          final bytes = await File(path).readAsBytes();
+          final waveform = List.generate(48, (index) {
+            if (levels.isEmpty) return 20;
+            final from = index * levels.length ~/ 48;
+            final to = max(from + 1, (index + 1) * levels.length ~/ 48);
+            return levels.sublist(from, to).reduce(max).round();
+          });
+          if (mounted) {
+            unawaited(sendFile(bytes, kind: 'voice', name: 'voice-note.m4a', mime: 'audio/mp4',
+              extra: {'durationMs': milliseconds, 'waveform': waveform}));
+          }
+        }
+      } else {
+        await recorder.cancel();
+      }
+    } catch (error) {
+      _fail(error);
+    } finally {
+      recordTick?.cancel();
+      await ampSub?.cancel();
+      if (path != null) unawaited(File(path).delete().then<void>((_) {}, onError: (Object _) {}));
+      if (mounted) {
+        setState(() {
+          recording = false;
+          recordingPaused = false;
+          recordingBusy = false;
+          holdingMic = false;
+        });
+      }
+    }
   }
+
+  Widget recordingControls(Palette p) => Row(children: [
+    IconButton(
+      tooltip: t('রেকর্ডিং মুছুন', 'Delete recording'),
+      onPressed: recordingBusy ? null : () => stopRecording(send: false),
+      icon: Icon(LucideIcons.trash2, color: p.danger),
+    ),
+    if (holdingMic) ...[
+      Text(duration(recordClock.elapsedMilliseconds), style: TextStyle(color: p.text, fontFeatures: const [FontFeature.tabularFigures()])),
+      const Spacer(),
+      Flexible(child: Text(t('মুছতে বামে টানুন', 'Slide left to cancel'), overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 12))),
+      const SizedBox(width: 8),
+      Tooltip(message: t('লক করতে উপরে টানুন', 'Slide up to lock'), child: Icon(LucideIcons.lockOpen, size: 16, color: p.muted)),
+      const SizedBox(width: 9),
+    ] else
+      Expanded(child: TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: p.text),
+        onPressed: recordingBusy ? null : pauseRecording,
+        icon: Icon(recordingPaused ? LucideIcons.mic : LucideIcons.pause, size: 19),
+        label: Text(recordingPaused ? t('চালিয়ে যান', 'Resume') : t('বিরতি', 'Pause')),
+      )),
+  ]);
 
   @override
   Widget build(BuildContext context) {
@@ -516,6 +639,23 @@ class _ComposerState extends State<Composer> {
                 ),
               ]),
             ),
+          if (recording && !holdingMic)
+            Container(
+              margin: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(16)),
+              child: Row(children: [
+                Icon(LucideIcons.mic, size: 17, color: recordingPaused ? p.muted : p.danger),
+                const SizedBox(width: 8),
+                Text(duration(recordClock.elapsedMilliseconds),
+                  style: TextStyle(color: p.text, fontFeatures: const [FontFeature.tabularFigures()])),
+                const SizedBox(width: 10),
+                Expanded(child: SizedBox(height: 25, child: VoiceWaveform(
+                  samples: levels.skip(max(0, levels.length - 36)).toList(),
+                  color: recordingPaused ? p.muted : p.brand, activeColor: p.brand,
+                ))),
+              ]),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -524,14 +664,7 @@ class _ComposerState extends State<Composer> {
                   constraints: const BoxConstraints(minHeight: 48),
                   decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(24), boxShadow: shadow),
                   child: recording
-                      ? Row(children: [
-                          const SizedBox(width: 16),
-                          Container(width: 10, height: 10, decoration: BoxDecoration(color: p.danger, shape: BoxShape.circle)),
-                          const SizedBox(width: 10),
-                          Text(duration(DateTime.now().difference(recordStart!).inMilliseconds), style: const TextStyle(fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()])),
-                          const Spacer(),
-                          IconButton(icon: Icon(LucideIcons.trash2, color: p.danger), onPressed: () => stopRecording(send: false)),
-                        ])
+                      ? recordingControls(p)
                       : Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
                           IconButton(
                             tooltip: emoji ? t('কিবোর্ড', 'Keyboard') : t('ইমোজি', 'Emoji'),
@@ -557,14 +690,30 @@ class _ComposerState extends State<Composer> {
                             ),
                           ),
                           if (widget.editing == null) IconButton(tooltip: t('ফাইল', 'Attach'), visualDensity: VisualDensity.compact, icon: Transform.rotate(angle: -pi / 4, child: Icon(LucideIcons.paperclip, color: p.muted)), onPressed: attachMenu),
-                          if (!hasText && widget.editing == null) IconButton(tooltip: t('ক্যামেরা', 'Camera'), visualDensity: VisualDensity.compact, icon: Icon(LucideIcons.camera, color: p.muted), onPressed: () => pickMedia(ImageSource.camera)),
+                          if (!hasText && widget.editing == null) IconButton(tooltip: t('ক্যামেরা', 'Camera'), visualDensity: VisualDensity.compact, icon: Icon(LucideIcons.camera, color: p.muted), onPressed: pickCamera),
                           const SizedBox(width: 4),
                         ]),
                 ),
               ),
               const SizedBox(width: 8),
-              GestureDetector(
-                onTap: hasText ? send : (recording ? () => stopRecording(send: true) : startRecording),
+              Tooltip(
+                message: hasText ? t('পাঠান', 'Send') : recording ? t('ভয়েস পাঠান', 'Send voice message') : t('ভয়েস রেকর্ড করুন', 'Record voice message'),
+                triggerMode: TooltipTriggerMode.manual,
+                child: GestureDetector(
+                onTap: recordingBusy ? null : hasText ? send : recording ? () => stopRecording(send: true) : startRecording,
+                onLongPressStart: hasText || widget.editing != null ? null : (_) => startRecording(held: true),
+                onLongPressMoveUpdate: (details) {
+                  if (!holdingMic) return;
+                  final delta = details.offsetFromOrigin;
+                  if (delta.dx < -70 && delta.dx.abs() > delta.dy.abs()) {
+                    finishHold(false);
+                  } else if (delta.dy < -66 && delta.dy.abs() > delta.dx.abs()) {
+                    setState(() => holdingMic = false);
+                    HapticFeedback.selectionClick();
+                  }
+                },
+                onLongPressEnd: (_) => finishHold(true),
+                onLongPressCancel: () => finishHold(false),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
                   width: 48,
@@ -574,13 +723,13 @@ class _ComposerState extends State<Composer> {
                     duration: const Duration(milliseconds: 160),
                     transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
                     child: Icon(
-                      hasText ? (widget.editing != null ? LucideIcons.check : LucideIcons.sendHorizontal) : (recording ? LucideIcons.sendHorizontal : LucideIcons.mic),
-                      key: ValueKey('$hasText$recording'),
+                      hasText ? (widget.editing != null ? LucideIcons.check : LucideIcons.sendHorizontal) : (recording && !holdingMic ? LucideIcons.sendHorizontal : LucideIcons.mic),
+                      key: ValueKey('$hasText$recording$holdingMic'),
                       color: Palette.onBrand,
                       size: 22,
                     ),
                   ),
-                ),
+                )),
               ),
             ]),
           ),

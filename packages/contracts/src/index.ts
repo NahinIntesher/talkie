@@ -1,4 +1,5 @@
 import { z } from 'zod';
+export * from './link-preview.ts';
 
 // ───────── Shared field rules (used by services for validation and by clients for instant feedback) ─────────
 

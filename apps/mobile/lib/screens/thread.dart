@@ -101,6 +101,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   @override
   void dispose() {
+    chat.stopVoice(widget.conversationId);
     if (chat.activeId == widget.conversationId) chat.activeId = null;
     scroll.dispose();
     searchText.dispose();
@@ -146,7 +147,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }
 
     final blocked = c != null && !c.isGroup && (chat.profiles[c.peerId]?.blockedByMe ?? false);
-    final canSend = c != null && c.active && !blocked && !(c.isGroup && c.group?['sendPolicy'] == 'admins' && !c.isAdmin);
+    final canSend = c != null && chat.canSendTo(c);
 
     final scaffold = Scaffold(
       backgroundColor: colors.wallpaper,
@@ -158,7 +159,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
           if (selected.every((m) => (m.text ?? '').isNotEmpty))
             IconButton(tooltip: t('কপি', 'Copy'), icon: const Icon(LucideIcons.copy), onPressed: processingSelection ? null : () => _copy(selected)),
           if (selected.every(Chat.canForward) && (!canPin || selected.length > 1))
-            IconButton(tooltip: t('ফরওয়ার্ড', 'Forward'), icon: const Icon(LucideIcons.forward), onPressed: processingSelection ? null : () => _forward(selected)),
+            IconButton(tooltip: t('ফরওয়ার্ড', 'Forward'), icon: const ForwardMessageIcon(), onPressed: processingSelection ? null : () => _forward(selected)),
           if (canPin)
             IconButton(
               tooltip: unpinSelection ? t('পিন সরান', 'Unpin') : t('পিন করুন', 'Pin'),
@@ -314,6 +315,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                                     editing = null;
                                   }),
                                   onLongPress: () => _selectable(m) ? _toggleSelection(m) : _actions(m),
+                                  onForward: processingSelection || !Chat.canForward(m) ? null : () => _forward([m]),
                                 ),
                               ),
                             ),
@@ -941,7 +943,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
           if ((m.text ?? '').isNotEmpty)
             _item(sheet, LucideIcons.copy, t('কপি', 'Copy'), () => _copy([m])),
           if (Chat.canForward(m))
-            _item(sheet, LucideIcons.forward, t('ফরওয়ার্ড', 'Forward'), () => _forward([m])),
+            _item(sheet, LucideIcons.replyAll, t('ফরওয়ার্ড', 'Forward'), () => _forward([m]), forward: true),
           if (editable) _item(sheet, LucideIcons.pencil, t('সম্পাদনা', 'Edit'), () => setState(() {
                 selectedIds.clear();
                 editing = m;
@@ -968,10 +970,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }
   }
 
-  Widget _item(BuildContext sheet, IconData icon, String label, VoidCallback onTap, {bool danger = false}) {
+  Widget _item(BuildContext sheet, IconData icon, String label, VoidCallback onTap, {bool danger = false, bool forward = false}) {
     final color = danger ? context.palette.danger : context.palette.text;
     return ListTile(
-      leading: Icon(icon, color: color),
+      leading: forward ? ForwardMessageIcon(color: color) : Icon(icon, color: color),
       title: Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
       onTap: () {
         Navigator.pop(sheet);

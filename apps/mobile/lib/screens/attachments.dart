@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
-import 'package:just_audio/just_audio.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:provider/provider.dart';
@@ -12,17 +12,20 @@ import 'package:video_player/video_player.dart';
 import '../chat/chat.dart';
 import '../chat/media.dart';
 import '../chat/models.dart';
+import '../chat/voice_playback.dart';
 import '../core/prefs.dart';
 import '../ui/format.dart';
 import '../ui/chat_theme.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'chat_picker.dart';
 
 class AttachmentView extends StatelessWidget {
-  const AttachmentView({super.key, required this.message, required this.attachment, required this.mine, this.radius});
+  const AttachmentView({super.key, required this.message, required this.attachment, required this.mine, this.radius, this.voiceMeta});
   final ChatMessage message;
   final Json attachment;
   final bool mine;
+  final Widget? voiceMeta;
 
   /// Corner rounding for a photo or video; the bubble may clip it itself (0).
   final double? radius;
@@ -38,7 +41,7 @@ class AttachmentView extends StatelessWidget {
         return _Visual(attachment: attachment, pending: pending, video: true, radius: radius,
           onOpen: () => openChatMedia(context, message, attachment));
       case 'voice':
-        return _Voice(attachment: attachment, mine: mine, pending: pending);
+        return _Voice(message: message, attachment: attachment, mine: mine, pending: pending, meta: voiceMeta);
       default:
         return _Document(attachment: attachment, mine: mine, pending: pending,
           progress: context.select<Chat, double?>((chat) => chat.uploads[message.id]), failed: message.local == 'failed');
@@ -70,9 +73,10 @@ class MediaThumb extends StatelessWidget {
 }
 
 class PhotoAlbum extends StatelessWidget {
-  const PhotoAlbum({super.key, required this.message, required this.attachments});
+  const PhotoAlbum({super.key, required this.message, required this.attachments, this.radius = 13});
   final ChatMessage message;
   final List<Json> attachments;
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
@@ -103,7 +107,7 @@ class PhotoAlbum extends StatelessWidget {
     return SizedBox(
       width: (MediaQuery.sizeOf(context).width * 0.68).clamp(0.0, 370.0),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(radius),
         child: AspectRatio(
           aspectRatio: count == 2 ? 1.55 : 1,
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -254,8 +258,12 @@ bool visualIsVideo(ChatMessage message, Json attachment) =>
 void openChatMedia(BuildContext context, ChatMessage message, Json attachment) {
   final chat = context.read<Chat>();
   final prefs = context.read<Prefs>();
-  Navigator.of(context).push(MaterialPageRoute<void>(
-    builder: (_) => ChangeNotifierProvider.value(value: chat, child: ChangeNotifierProvider.value(
+  Navigator.of(context).push(PageRouteBuilder<void>(
+    opaque: false,
+    transitionDuration: const Duration(milliseconds: 200),
+    reverseTransitionDuration: const Duration(milliseconds: 160),
+    transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
+    pageBuilder: (_, _, _) => ChangeNotifierProvider.value(value: chat, child: ChangeNotifierProvider.value(
       value: prefs, child: _ChatMediaGallery(message: message, attachment: attachment),
     )),
   ));
@@ -273,36 +281,75 @@ class _ChatMediaGallery extends StatefulWidget {
 class _ChatMediaGalleryState extends State<_ChatMediaGallery> {
   late String selected = _key(widget.message, widget.attachment);
   bool loading = false;
-  bool failed = false;
+  bool forwarding = false;
 
   String _key(ChatMessage message, Json item) => '${message.id}/${item['mediaId']}';
 
-  Future<void> older(Chat chat, String id) async {
-    setState(() { loading = true; failed = false; });
+  List<(ChatMessage, Json)> _entries(Chat chat) => [
+    for (final m in chat.threads[widget.message.conversationId]?.items ?? [widget.message])
+      if (!m.deleted && (m.kind == 'image' || m.kind == 'video'))
+        for (final a in m.attachments)
+          if ((a['key'] as String? ?? '').isNotEmpty) (m, a),
+  ];
+
+  Future<void> _older(Chat chat, String id) async {
+    if (loading) return;
+    setState(() => loading = true);
     try {
       await chat.loadOlder(id);
+      if (!mounted) return;
+      final entries = _entries(chat);
+      final index = entries.indexWhere((entry) => _key(entry.$1, entry.$2) == selected);
+      if (index > 0) setState(() => selected = _key(entries[index - 1].$1, entries[index - 1].$2));
     } catch (_) {
-      if (mounted) setState(() => failed = true);
+      if (mounted) showMessage(context, context.read<Prefs>().t('পুরোনো মিডিয়া লোড হয়নি', 'Couldn’t load older media'), error: true);
     } finally {
       if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> _forward(Chat chat, ChatMessage message, Json attachment) async {
+    if (forwarding) return;
+    final t = context.read<Prefs>().t;
+    setState(() => forwarding = true);
+    try {
+      final targets = await pickChats(context, title: t('ফরওয়ার্ড করুন', 'Forward to'), preview: attachment['name'] as String?);
+      if (!mounted || targets == null || targets.isEmpty) return;
+      final current = chat.findMessage(message.conversationId, message.id);
+      if (current == null || !Chat.canForward(current)) {
+        showMessage(context, t('মিডিয়া আর পাওয়া যাচ্ছে না', 'This media is no longer available'), error: true);
+        return;
+      }
+      for (final target in targets) {
+        await chat.forward(target.id, current, mediaId: attachment['mediaId'] as String);
+      }
+      if (mounted) showMessage(context, t('মিডিয়া ফরওয়ার্ড হয়েছে', 'Media forwarded'));
+    } catch (_) {
+      if (mounted) showMessage(context, t('মিডিয়া ফরওয়ার্ড করা যায়নি', 'Couldn’t forward the media'), error: true);
+    } finally {
+      if (mounted) setState(() => forwarding = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final chat = context.watch<Chat>();
-    final t = context.watch<Prefs>().t;
+    final prefs = context.watch<Prefs>();
+    final t = prefs.t;
     final thread = chat.threads[widget.message.conversationId];
-    final entries = <(ChatMessage, Json)>[
-      for (final m in thread?.items ?? [widget.message])
-        if (!m.deleted && (m.kind == 'image' || m.kind == 'video'))
-          for (final a in m.attachments)
-            if ((a['key'] as String? ?? '').isNotEmpty) (m, a),
-    ];
-    if (entries.isEmpty) entries.add((widget.message, widget.attachment));
+    final entries = _entries(chat);
+    if (entries.isEmpty) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+        body: Center(child: Text(t('মিডিয়া আর পাওয়া যাচ্ছে না', 'This media is no longer available'), style: const TextStyle(color: Colors.white))),
+      );
+    }
     final located = entries.indexWhere((entry) => _key(entry.$1, entry.$2) == selected);
     final index = located < 0 ? 0 : located;
     final (message, item) = entries[index];
+    final conversation = chat.conversations[message.conversationId];
+    final canReply = conversation != null && chat.canSendTo(conversation);
     final previous = t('আগের মিডিয়া', 'Previous media');
     final next = t('পরের মিডিয়া', 'Next media');
     void move(int to) {
@@ -315,41 +362,94 @@ class _ChatMediaGalleryState extends State<_ChatMediaGallery> {
       key: ValueKey(_key(message, item)),
       attachment: item,
       video: visualIsVideo(message, item),
-      title: '${index + 1} / ${entries.length}',
-      previous: index > 0 ? () => move(index - 1) : null,
+      title: chat.nameOf(message.senderId, you: t('আপনি', 'You')),
+      subtitle: '${dayLabel(message.time, prefs)}, ${clock(message.time, prefs)}',
+      previous: index > 0 ? () => move(index - 1) : thread?.hasMore == true && !loading ? () => _older(chat, message.conversationId) : null,
       next: index + 1 < entries.length ? () => move(index + 1) : null,
+      previousAttachment: index > 0 ? entries[index - 1].$2 : null,
+      nextAttachment: index + 1 < entries.length ? entries[index + 1].$2 : null,
       previousLabel: previous,
       nextLabel: next,
-      footer: SizedBox(height: 64, child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        children: [
-          if (thread?.hasMore == true)
-            TextButton(onPressed: loading ? null : () => older(chat, widget.message.conversationId),
-              child: Text(loading ? t('লোড হচ্ছে…', 'Loading…') : failed ? t('আবার চেষ্টা', 'Retry') : t('পুরোনো মিডিয়া', 'Older media'))),
-          for (var i = (index - 8).clamp(0, entries.length); i < (index + 9).clamp(0, entries.length); i++)
-            Padding(padding: const EdgeInsets.only(right: 5), child: OutlinedButton(
-              style: OutlinedButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(48, 44),
-                side: BorderSide(color: i == index ? const Color(0xffffb42f) : Colors.white30)),
-              onPressed: () => move(i),
-              child: _GalleryThumbnail(ref: entries[i].$2, video: visualIsVideo(entries[i].$1, entries[i].$2)),
-            )),
-        ],
-      )),
+      onForward: !forwarding && Chat.canForward(message) ? () => _forward(chat, message, item) : null,
+      footer: canReply ? _MediaReplyBox(message: message, attachment: item) : null,
     );
   }
 }
 
-class _GalleryThumbnail extends StatelessWidget {
-  const _GalleryThumbnail({required this.ref, required this.video});
-  final Json ref;
-  final bool video;
+class _MediaReplyBox extends StatefulWidget {
+  const _MediaReplyBox({required this.message, required this.attachment});
+  final ChatMessage message;
+  final Json attachment;
+
+  @override
+  State<_MediaReplyBox> createState() => _MediaReplyBoxState();
+}
+
+class _MediaReplyBoxState extends State<_MediaReplyBox> {
+  final text = TextEditingController();
+  bool sending = false;
+
+  @override
+  void dispose() {
+    text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final reply = text.text.trim();
+    if (sending || reply.isEmpty) return;
+    final chat = context.read<Chat>();
+    final t = context.read<Prefs>().t;
+    final id = widget.message.conversationId;
+    final conversation = chat.conversations[id];
+    final message = chat.findMessage(id, widget.message.id);
+    if (conversation == null || !chat.canSendTo(conversation) || message == null || message.deleted) return;
+    setState(() => sending = true);
+    text.clear();
+    FocusScope.of(context).unfocus();
+    try {
+      await chat.sendText(id, reply, replyToId: message.id, replyMediaId: widget.attachment['mediaId'] as String?);
+      if (mounted) showMessage(context, t('উত্তর পাঠানো হয়েছে', 'Reply sent'));
+    } catch (_) {
+      if (mounted) showMessage(context, t('উত্তর পাঠানো যায়নি', 'Couldn’t send your reply'), error: true);
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bytes = Media.thumbBytes(ref['thumb'] as String?);
-    return SizedBox(width: 46, height: 46, child: bytes == null
-        ? Icon(video ? LucideIcons.video : LucideIcons.image, color: Colors.white70, size: 18)
-        : Image.memory(bytes, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(LucideIcons.image, color: Colors.white70)));
+    final t = context.watch<Prefs>().t;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+      child: Material(
+        color: const Color(0xee20272b), borderRadius: BorderRadius.circular(24),
+        child: Row(children: [
+          Expanded(child: TextField(
+            controller: text,
+            textInputAction: TextInputAction.send,
+            maxLength: 65000,
+            minLines: 1, maxLines: 3,
+            style: const TextStyle(color: Colors.white),
+            onSubmitted: (_) => _send(),
+            decoration: InputDecoration(
+              hintText: t('উত্তর দিন', 'Reply'), counterText: '', filled: false,
+              hintStyle: const TextStyle(color: Colors.white70),
+              border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
+            ),
+          )),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: text,
+            builder: (_, value, _) => IconButton(
+              tooltip: t('উত্তর পাঠান', 'Send reply'),
+              onPressed: sending || value.text.trim().isEmpty ? null : _send,
+              color: Palette.dark.brand, disabledColor: Colors.white38,
+              icon: const Icon(LucideIcons.send, size: 20),
+            ),
+          ),
+        ]),
+      ),
+    );
   }
 }
 
@@ -393,11 +493,17 @@ class _SaveAttachmentButtonState extends State<_SaveAttachmentButton> {
   @override
   Widget build(BuildContext context) {
     final t = context.watch<Prefs>().t;
-    final label = widget.destination == AttachmentDestination.downloads
+    final download = widget.destination == AttachmentDestination.downloads;
+    final label = download
         ? t('ডাউনলোড করুন', 'Download')
         : t('গ্যালারিতে সেভ করুন', 'Save to Gallery');
     return IconButton(
       color: widget.color,
+      style: download ? IconButton.styleFrom(
+        backgroundColor: widget.color.withValues(alpha: .12),
+        minimumSize: const Size.square(44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ) : null,
       tooltip: saving ? t('সেভ হচ্ছে…', 'Saving…') : label,
       onPressed: saving ? null : save,
       icon: saving
@@ -409,13 +515,16 @@ class _SaveAttachmentButtonState extends State<_SaveAttachmentButton> {
 
 /// Full-screen photo or video.
 class MediaViewer extends StatefulWidget {
-  const MediaViewer({super.key, required this.attachment, required this.video, this.title, this.footer,
-    this.previous, this.next, this.previousLabel = 'Previous media', this.nextLabel = 'Next media'});
+  const MediaViewer({super.key, required this.attachment, required this.video, this.title, this.subtitle, this.footer,
+    this.previous, this.next, this.previousAttachment, this.nextAttachment, this.onForward,
+    this.previousLabel = 'Previous media', this.nextLabel = 'Next media'});
   final Json attachment;
   final bool video;
   final String? title;
+  final String? subtitle;
   final Widget? footer;
-  final VoidCallback? previous, next;
+  final VoidCallback? previous, next, onForward;
+  final Json? previousAttachment, nextAttachment;
   final String previousLabel, nextLabel;
   @override
   State<MediaViewer> createState() => _MediaViewerState();
@@ -425,6 +534,10 @@ class _MediaViewerState extends State<MediaViewer> {
   final zoom = TransformationController();
   final pointers = <int>{};
   Offset? swipeStart;
+  Axis? swipeAxis;
+  Offset drag = Offset.zero;
+  VoidCallback? afterSlide;
+  bool chromeVisible = true;
   File? file;
   VideoPlayerController? player;
   bool failed = false;
@@ -466,204 +579,364 @@ class _MediaViewerState extends State<MediaViewer> {
     super.dispose();
   }
 
-  void _swipePhoto(PointerUpEvent event) {
-    pointers.remove(event.pointer);
+  void _startSwipe(PointerDownEvent event) {
+    pointers.add(event.pointer);
+    swipeStart = pointers.length == 1 && afterSlide == null && zoom.value.getMaxScaleOnAxis() <= 1.01
+        && MediaQuery.viewInsetsOf(context).bottom == 0 ? event.position : null;
+    swipeAxis = null;
+    if (pointers.length > 1 && afterSlide == null && drag != Offset.zero) setState(() => drag = Offset.zero);
+  }
+
+  void _updateSwipe(PointerMoveEvent event, Size size) {
     final start = swipeStart;
-    swipeStart = null;
-    if (start == null || zoom.value.getMaxScaleOnAxis() > 1.01) return;
+    if (start == null || pointers.length != 1) return;
+    if (zoom.value.getMaxScaleOnAxis() > 1.01) {
+      swipeStart = null;
+      if (drag != Offset.zero) setState(() => drag = Offset.zero);
+      return;
+    }
     final delta = event.position - start;
-    if (delta.dx.abs() < 55 || delta.dx.abs() < delta.dy.abs() * 1.4) return;
-    (delta.dx < 0 ? widget.next : widget.previous)?.call();
+    if (swipeAxis == null && delta.distance < 14) return;
+    swipeAxis ??= delta.dx.abs() > delta.dy.abs() ? Axis.horizontal : Axis.vertical;
+    final Offset nextDrag;
+    if (swipeAxis == Axis.horizontal) {
+      final canMove = delta.dx < 0 ? widget.next != null : widget.previous != null;
+      final distance = delta.dx.clamp(-size.width, size.width).toDouble();
+      nextDrag = Offset(canMove ? distance : distance * .18, 0);
+    } else {
+      nextDrag = Offset(0, delta.dy.clamp(0.0, size.height).toDouble());
+    }
+    if (nextDrag != drag) setState(() => drag = nextDrag);
+  }
+
+  void _endSwipe(int pointer, Size size, {bool cancelled = false}) {
+    pointers.remove(pointer);
+    if (pointers.isNotEmpty || swipeStart == null || afterSlide != null) return;
+    swipeStart = null;
+    if (drag == Offset.zero) return;
+    final canSwipe = !cancelled && zoom.value.getMaxScaleOnAxis() <= 1.01;
+    final target = drag.dx < 0 ? widget.next : widget.previous;
+    if (canSwipe && drag.dy >= size.height * .45) {
+      _slideTo(Offset(0, size.height), () => Navigator.of(context).maybePop());
+    } else if (canSwipe && drag.dx.abs() >= size.width * .19 && target != null) {
+      _slideTo(Offset(drag.dx.sign * size.width, 0), target);
+    } else {
+      setState(() => drag = Offset.zero);
+    }
+  }
+
+  void _slideTo(Offset destination, VoidCallback action) {
+    if (drag == destination) {
+      setState(() => drag = Offset.zero);
+      action();
+      return;
+    }
+    setState(() {
+      afterSlide = action;
+      drag = destination;
+    });
+  }
+
+  void _finishSlide() {
+    final action = afterSlide;
+    if (action == null) return;
+    setState(() {
+      afterSlide = null;
+      drag = Offset.zero;
+    });
+    action();
+  }
+
+  Widget _preview(Json? attachment) {
+    final thumb = Media.thumbBytes(attachment?['thumb'] as String?);
+    return SizedBox.expand(child: ColoredBox(
+      color: Colors.black,
+      child: thumb == null ? const Center(child: Icon(LucideIcons.image, color: Colors.white38, size: 34))
+          : Image.memory(thumb, fit: BoxFit.contain, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+    ));
+  }
+
+  Widget _content(String Function(String, String) t) {
+    final current = file;
+    final video = player;
+    void toggleChrome() {
+      if (MediaQuery.viewInsetsOf(context).bottom == 0) setState(() => chromeVisible = !chromeVisible);
+    }
+    if (current != null) {
+      return GestureDetector(
+        onTap: toggleChrome,
+        child: InteractiveViewer(
+          transformationController: zoom, maxScale: 5,
+          child: SizedBox.expand(child: Image.file(current, fit: BoxFit.contain, gaplessPlayback: true)),
+        ),
+      );
+    }
+    if (video != null) {
+      return ValueListenableBuilder<VideoPlayerValue>(
+        valueListenable: video,
+        builder: (_, value, _) => Stack(fit: StackFit.expand, children: [
+          GestureDetector(behavior: HitTestBehavior.opaque, onTap: toggleChrome,
+            child: Center(child: AspectRatio(aspectRatio: value.aspectRatio, child: VideoPlayer(video)))),
+          if (!value.isPlaying)
+            Center(child: IconButton(
+              tooltip: t('ভিডিও চালান', 'Play video'), color: Colors.white,
+              style: IconButton.styleFrom(backgroundColor: const Color(0x99000000), minimumSize: const Size.square(60)),
+              onPressed: () async {
+                if (value.isCompleted) await video.seekTo(Duration.zero);
+                if (mounted) await video.play();
+              },
+              icon: const Icon(Icons.play_arrow_rounded, size: 40),
+            )),
+        ]),
+      );
+    }
+    return Stack(fit: StackFit.expand, children: [
+      _preview(widget.attachment),
+      if (failed)
+        Center(child: FilledButton.tonal(
+          onPressed: () { setState(() => failed = false); unawaited(_load()); },
+          child: Text(t('আবার চেষ্টা করুন', 'Retry loading media')),
+        ))
+      else const Center(child: CircularProgressIndicator(color: Colors.white)),
+    ]);
+  }
+
+  void _showDetails(String Function(String, String) t) {
+    final attachment = widget.attachment;
+    final bytes = (attachment['size'] as num?)?.toInt();
+    final dimensions = [attachment['width'], attachment['height']].whereType<num>().toList();
+    showModalBottomSheet<void>(
+      context: context, showDragHandle: true, useSafeArea: true,
+      builder: (sheet) => SafeArea(top: false, child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t('মিডিয়ার তথ্য', 'Media details'), style: Theme.of(sheet).textTheme.titleLarge),
+          const SizedBox(height: 10),
+          Text(attachment['name'] as String? ?? ''),
+          if (widget.subtitle != null) Text(widget.subtitle!, style: TextStyle(color: sheet.palette.muted)),
+          const SizedBox(height: 5),
+          Text([
+            widget.video ? t('ভিডিও', 'Video') : t('ছবি', 'Photo'),
+            if (bytes != null && bytes > 0) fileSize(bytes),
+            if (dimensions.length == 2) '${dimensions[0].round()} × ${dimensions[1].round()}',
+          ].join(' · '), style: TextStyle(color: sheet.palette.muted)),
+        ]),
+      )),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = player;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white,
-        title: widget.title == null ? null : Text(widget.title!),
-        actions: [
-          if (Media.canExport && widget.attachment['key'] is String && (widget.attachment['key'] as String).isNotEmpty)
-            _SaveAttachmentButton(
-              attachment: widget.attachment,
-              destination: widget.video ? AttachmentDestination.video : AttachmentDestination.image,
-              color: Colors.white,
-            ),
-        ]),
-      body: SafeArea(top: false, child: Center(
-        child: failed
-            ? const Icon(LucideIcons.imageOff, color: Colors.white54, size: 48)
-            : file != null
-                ? Listener(
-                    onPointerDown: (event) {
-                      pointers.add(event.pointer);
-                      swipeStart = pointers.length == 1 ? event.position : null;
-                    },
-                    onPointerUp: _swipePhoto,
-                    onPointerCancel: (event) {
-                      pointers.remove(event.pointer);
-                      swipeStart = null;
-                    },
-                    behavior: HitTestBehavior.opaque,
-                    child: InteractiveViewer(transformationController: zoom, maxScale: 5, child: Image.file(file!)),
-                  )
-                : c != null
-                    ? _VideoPlayerView(controller: c, previous: widget.previous, next: widget.next)
-                    : const CircularProgressIndicator(color: Colors.white),
-      )),
-      bottomNavigationBar: widget.footer == null ? null : SafeArea(top: false, child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            IconButton(tooltip: widget.previousLabel, color: Colors.white,
-              disabledColor: Colors.white30, icon: const Icon(LucideIcons.chevronLeft), onPressed: widget.previous),
-            const SizedBox(width: 16),
-            IconButton(tooltip: widget.nextLabel, color: Colors.white,
-              disabledColor: Colors.white30, icon: const Icon(LucideIcons.chevronRight), onPressed: widget.next),
-          ]),
-          widget.footer!,
-        ],
-      )),
+    final prefs = context.watch<Prefs?>();
+    String t(String bn, String en) => prefs?.t(bn, en) ?? en;
+    final video = player;
+    final canSave = Media.canExport && (widget.attachment['key'] as String? ?? '').isNotEmpty;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: LayoutBuilder(builder: (context, bounds) {
+          final size = bounds.biggest;
+          return TweenAnimationBuilder<Offset>(
+            tween: Tween(end: drag),
+            duration: swipeStart != null ? Duration.zero : const Duration(milliseconds: 170),
+            curve: Curves.easeOutCubic,
+            onEnd: _finishSlide,
+            child: SafeArea(child: Semantics(
+              label: widget.video ? t('ভিডিও ভিউয়ার', 'Video viewer') : t('ছবি ভিউয়ার', 'Photo viewer'),
+              customSemanticsActions: {
+                if (widget.previous != null) CustomSemanticsAction(label: widget.previousLabel): widget.previous!,
+                if (widget.next != null) CustomSemanticsAction(label: widget.nextLabel): widget.next!,
+              },
+              child: Listener(
+                key: const ValueKey('media-viewer-viewport'),
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: _startSwipe,
+                onPointerMove: (event) => _updateSwipe(event, size),
+                onPointerUp: (event) => _endSwipe(event.pointer, size),
+                onPointerCancel: (event) => _endSwipe(event.pointer, size, cancelled: true),
+                child: SizedBox.expand(child: _content(t)),
+              ),
+            )),
+            builder: (context, offset, media) {
+              final dim = (1 - offset.dy / size.height).clamp(0.0, 1.0);
+              return ColoredBox(
+                color: Colors.black.withValues(alpha: dim),
+                child: ClipRect(child: Stack(fit: StackFit.expand, children: [
+                  if (offset.dx != 0)
+                    Positioned.fill(child: Transform.translate(
+                      offset: Offset(offset.dx + (offset.dx < 0 ? size.width : -size.width), 0),
+                      child: SafeArea(child: _preview(offset.dx < 0 ? widget.nextAttachment : widget.previousAttachment)),
+                    )),
+                  Transform.translate(offset: offset, child: media),
+                  if (chromeVisible && offset.dy == 0)
+                    Positioned(top: 0, left: 0, right: 0, child: SafeArea(bottom: false, child: Material(
+                      color: const Color(0xdd151b20),
+                      child: Row(children: [
+                        IconButton(tooltip: t('বন্ধ করুন', 'Close viewer'), color: Colors.white,
+                          onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(LucideIcons.x)),
+                        Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(widget.title ?? (widget.attachment['name'] as String? ?? ''),
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+                            if (widget.subtitle != null)
+                              Text(widget.subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                          ],
+                        ))),
+                        if (canSave) _SaveAttachmentButton(attachment: widget.attachment, color: Colors.white,
+                          destination: widget.video ? AttachmentDestination.video : AttachmentDestination.image),
+                        if (widget.onForward != null)
+                          IconButton(tooltip: t('ফরওয়ার্ড', 'Forward'), color: Colors.white,
+                            onPressed: widget.onForward, icon: const ForwardMessageIcon()),
+                        IconButton(tooltip: t('মিডিয়ার তথ্য', 'Media details'), color: Colors.white,
+                          onPressed: () => _showDetails(t), icon: const Icon(LucideIcons.info, size: 20)),
+                      ]),
+                    ))),
+                  if (chromeVisible && offset.dy == 0 && (video != null || widget.footer != null))
+                    Positioned(bottom: 0, left: 0, right: 0, child: SafeArea(top: false, child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (video != null) _MediaVideoControls(controller: video),
+                        if (widget.footer != null) widget.footer!,
+                      ],
+                    ))),
+                ])),
+              );
+            },
+          );
+        }),
+      ),
     );
   }
 }
 
 class _Voice extends StatefulWidget {
-  const _Voice({required this.attachment, required this.mine, required this.pending});
+  const _Voice({required this.message, required this.attachment, required this.mine, required this.pending, this.meta});
+  final ChatMessage message;
   final Json attachment;
-  final bool mine;
-  final bool pending;
+  final bool mine, pending;
+  final Widget? meta;
+
   @override
   State<_Voice> createState() => _VoiceState();
 }
 
 class _VoiceState extends State<_Voice> {
-  final player = AudioPlayer();
-  bool loading = false;
-  bool ready = false;
-  int speed = 0;
-  static const _speeds = [1.0, 1.5, 2.0];
-  StreamSubscription<PlayerState>? sub;
+  double? scrub;
 
-  void _cycleSpeed() {
-    setState(() => speed = (speed + 1) % _speeds.length);
-    unawaited(player.setSpeed(_speeds[speed]));
-  }
-
-  Future<void> _seek(double fraction, int total) async {
-    if (widget.pending || total <= 0) return;
-    if (!ready) {
-      await toggle();
-      if (!ready) return;
-    }
-    await player.seek(Duration(milliseconds: (total * fraction.clamp(0, 1)).round()));
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    sub = player.playerStateStream.listen((s) {
-      if (s.processingState == ProcessingState.completed) {
-        player.pause();
-        player.seek(Duration.zero);
-      }
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    sub?.cancel();
-    player.dispose();
-    super.dispose();
-  }
-
-  Future<void> toggle() async {
-    if (player.playing) return player.pause();
-    if (!ready) {
-      setState(() => loading = true);
-      try {
-        final file = await Media.open(widget.attachment);
-        await player.setFilePath(file.path);
-        ready = true;
-      } catch (_) {
-        if (mounted) setState(() => loading = false);
-        return;
-      }
-      if (mounted) setState(() => loading = false);
-    }
-    player.play();
+  Future<void> _toggle(VoicePlayback voice) async {
+    final started = await voice.toggle(widget.message);
+    if (!started || !mounted || !await Media.isMediaMuted()) return;
+    if (!mounted || !voice.isCurrent(widget.message) || !voice.playing) return;
+    final t = context.read<Prefs>().t;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+        content: Row(children: [
+          const Icon(LucideIcons.volume2, color: Colors.white, size: 18),
+          const SizedBox(width: 8),
+          Expanded(child: Text(t('ভলিউম বাড়ান', 'Please turn the volume up'))),
+        ]),
+      ));
   }
 
   @override
   Widget build(BuildContext context) {
+    final chat = context.watch<Chat>();
+    final prefs = context.watch<Prefs>();
     final p = context.palette;
-    final ink = ChatThemeScope.of(context).ink;
-    final fg = widget.mine ? ink : p.brand;
-    final dim = widget.mine ? ink.withValues(alpha: 0.38) : p.surface3;
-    final bars = ((widget.attachment['waveform'] as List?) ?? List.filled(48, 30)).map((v) => (v as num).toDouble()).toList();
-    final total = (widget.attachment['durationMs'] as num?)?.toInt() ?? 0;
-    return SizedBox(
-      width: 230,
-      child: Row(children: [
-        GestureDetector(
-          onTap: widget.pending ? null : toggle,
-          child: Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(color: widget.mine ? ink.withValues(alpha: 0.16) : p.brandSoft, shape: BoxShape.circle),
-            child: loading
-                ? Padding(padding: const EdgeInsets.all(11), child: CircularProgressIndicator(strokeWidth: 2, color: fg))
-                : Icon(player.playing ? LucideIcons.pause : LucideIcons.play, color: fg, size: 20),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: StreamBuilder<Duration>(
-            stream: player.positionStream,
-            builder: (context, snap) {
-              final pos = snap.data?.inMilliseconds ?? 0;
-              final fraction = total == 0 ? 0.0 : pos / total;
-              return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                LayoutBuilder(
-                  builder: (context, box) => GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapDown: (d) => _seek(d.localPosition.dx / box.maxWidth, total),
-                    onHorizontalDragUpdate: (d) => _seek(d.localPosition.dx / box.maxWidth, total),
-                    child: SizedBox(
-                  height: 28,
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                    for (var i = 0; i < bars.length; i += 2)
-                      Expanded(
-                        child: Container(
-                          height: 4 + 22 * (bars[i] / 100).clamp(0, 1),
-                          margin: const EdgeInsets.symmetric(horizontal: 0.8),
-                          decoration: BoxDecoration(color: i / bars.length <= fraction && pos > 0 ? fg : dim, borderRadius: BorderRadius.circular(9)),
-                        ),
+    final colors = ChatThemeScope.of(context);
+    final foreground = widget.mine ? colors.ink : p.text;
+    final secondary = widget.mine ? colors.meta : p.muted;
+    final accent = widget.mine ? colors.ink : p.brand;
+    final voice = chat.voice;
+    final t = prefs.t;
+    final waveform = (widget.attachment['waveform'] as List?)?.whereType<num>().toList() ?? const <num>[];
+    final savedDuration = (widget.attachment['durationMs'] as num?)?.toInt() ?? 0;
+    final name = chat.nameOf(widget.message.senderId, you: t('আপনি', 'You'));
+    final url = chat.profiles[widget.message.senderId]?.avatarUrl ??
+        (widget.mine ? (chat.session.user?['avatarUrl'] as String?) : null);
+    return ListenableBuilder(
+      listenable: voice,
+      builder: (_, _) {
+        final active = voice.isCurrent(widget.message);
+        final playing = active && voice.playing;
+        final loading = active && voice.loading;
+        final failed = active && voice.failed;
+        final rate = voice.speed.toString().replaceFirst(RegExp(r'\.0$'), '');
+        final canPlay = !widget.pending && widget.message.local == null;
+        final badge = SizedBox(width: 46, child: playing
+          ? TextButton(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: foreground,
+                backgroundColor: foreground.withValues(alpha: .10)),
+              onPressed: voice.cycleSpeed,
+              child: Text('$rate×', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            )
+          : Stack(children: [
+              Avatar(name: name, url: url, size: 41),
+              Positioned(right: 1, bottom: 0, child: DecoratedBox(
+                decoration: BoxDecoration(color: widget.mine ? colors.bubble : colors.incoming, shape: BoxShape.circle),
+                child: Padding(padding: const EdgeInsets.all(2), child: Icon(LucideIcons.mic, color: accent, size: 13)),
+              )),
+            ]));
+        return SizedBox(
+          width: 270,
+          child: Row(children: [
+            if (widget.mine) badge,
+            IconButton(
+              tooltip: playing ? t('বিরতি', 'Pause voice message') : t('ভয়েস চালান', 'Play voice message'),
+              onPressed: !canPlay || loading ? null : () => _toggle(voice),
+              color: foreground,
+              icon: loading ? SizedBox.square(dimension: 19,
+                child: CircularProgressIndicator(strokeWidth: 2, color: accent))
+                : Icon(playing ? LucideIcons.pause : failed ? LucideIcons.rotateCw : LucideIcons.play, size: 23),
+            ),
+            Expanded(child: StreamBuilder<Duration>(
+              stream: active ? voice.player.positionStream : null,
+              builder: (_, snapshot) {
+                final pos = active ? (snapshot.data ?? voice.player.position).inMilliseconds : 0;
+                final total = active && !loading ? voice.player.duration?.inMilliseconds ?? savedDuration : savedDuration;
+                final fraction = total > 0 ? (pos / total).clamp(0.0, 1.0) : 0.0;
+                final progress = scrub ?? fraction;
+                return Column(mainAxisSize: MainAxisSize.min, children: [
+                  SizedBox(height: 29, child: Stack(fit: StackFit.expand, children: [
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: VoiceWaveform(
+                      samples: waveform, color: foreground.withValues(alpha: .28), activeColor: accent, progress: progress,
+                    )),
+                    SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 1, activeTrackColor: Colors.transparent, inactiveTrackColor: Colors.transparent,
+                        thumbColor: accent, overlayColor: Colors.transparent,
+                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5, disabledThumbRadius: 5),
                       ),
-                  ]),
-                ),
-                  ),
-                ),
-                Row(children: [
-                  Text(duration(pos > 0 ? pos : total), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: widget.mine ? ink : p.muted)),
-                  const Spacer(),
-                  if (ready)
-                    GestureDetector(
-                      onTap: _cycleSpeed,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
-                        decoration: BoxDecoration(color: widget.mine ? ink.withValues(alpha: 0.16) : p.surface3, borderRadius: BorderRadius.circular(99)),
-                        child: Text('${_speeds[speed] == 1.5 ? '1.5' : _speeds[speed].toInt()}×', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: widget.mine ? ink : p.muted)),
+                      child: Slider(
+                        value: progress,
+                        semanticFormatterCallback: (value) => duration((value * total).round()),
+                        onChanged: !active || loading || total <= 0 ? null : (value) => setState(() => scrub = value),
+                        onChangeEnd: (value) async {
+                          if (voice.isCurrent(widget.message)) {
+                            try { await voice.player.seek(Duration(milliseconds: (value * total).round())); } catch (_) {}
+                          }
+                          if (mounted) setState(() => scrub = null);
+                        },
                       ),
                     ),
-                ]),
-              ]);
-            },
-          ),
-        ),
-      ]),
+                  ])),
+                  SizedBox(width: double.infinity, child: Wrap(alignment: WrapAlignment.spaceBetween, runSpacing: 2, spacing: 5, children: [
+                    Text(duration(pos > 0 ? pos : total), style: TextStyle(fontSize: 11, color: secondary)),
+                    if (widget.meta != null) widget.meta!,
+                  ])),
+                ]);
+              },
+            )),
+            if (!widget.mine) ...[const SizedBox(width: 6), badge],
+          ]),
+        );
+      },
     );
   }
 }
@@ -708,38 +981,58 @@ class _DocumentState extends State<_Document> {
     final status = widget.failed ? t('পাঠানো যায়নি', 'Failed to send')
         : widget.pending ? (widget.progress == null ? t('পাঠানো হচ্ছে…', 'Sending…') : '${(widget.progress! * 100).round()}%')
         : loading ? t('ফাইল খোলা হচ্ছে…', 'Opening…')
-        : [pdf ? 'PDF' : ext, fileSize((a['size'] as num?)?.toInt() ?? 0)].where((s) => s.isNotEmpty).join(' · ');
-    return InkWell(
-      onTap: widget.pending || loading ? null : open,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        width: 240,
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: widget.mine ? fg.withValues(alpha: 0.06) : p.surface3.withValues(alpha: .55), borderRadius: BorderRadius.circular(12)),
-        child: Row(children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(color: pdf ? const Color(0xff993e53) : fg.withValues(alpha: .12), borderRadius: BorderRadius.circular(9)),
-            child: pdf ? const Center(child: Text('PDF', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))) : Icon(LucideIcons.fileText, color: fg),
+        : [fileSize((a['size'] as num?)?.toInt() ?? 0), pdf ? 'PDF' : ext].where((s) => s.isNotEmpty).join(' · ');
+    final Widget action;
+    if ((loading || widget.pending) && !widget.failed) {
+      action = SizedBox.square(dimension: 18, child: CircularProgressIndicator(value: widget.progress, strokeWidth: 2, color: fg));
+    } else if (Media.canExport && !widget.failed) {
+      action = _SaveAttachmentButton(attachment: a, destination: AttachmentDestination.downloads, color: fg);
+    } else {
+      action = Icon(widget.failed ? LucideIcons.circleAlert : LucideIcons.arrowUpRight, size: 18, color: fg);
+    }
+    return Container(
+      width: 260,
+      padding: const EdgeInsets.fromLTRB(4, 3, 8, 3),
+      decoration: BoxDecoration(color: widget.mine ? fg.withValues(alpha: 0.06) : p.surface3.withValues(alpha: .55), borderRadius: BorderRadius.circular(12)),
+      child: Row(children: [
+        Expanded(
+          child: InkWell(
+            onTap: widget.pending || widget.failed || loading ? null : open,
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+              child: Row(children: [
+                Container(
+                  width: 40,
+                  height: 42,
+                  decoration: BoxDecoration(color: pdf ? const Color(0xff993e53) : fg.withValues(alpha: .12), borderRadius: BorderRadius.circular(9)),
+                  child: pdf ? const Center(child: Text('PDF', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700))) : Icon(LucideIcons.fileText, color: fg),
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w500)),
+                  Text(status, style: TextStyle(fontSize: 12, color: fg, fontWeight: FontWeight.w400)),
+                ])),
+              ]),
+            ),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w500)),
-              Text(status, style: TextStyle(fontSize: 12, color: fg, fontWeight: FontWeight.w400)),
-            ]),
-          ),
-          const SizedBox(width: 8),
-          if ((loading || widget.pending) && !widget.failed)
-            SizedBox.square(dimension: 18, child: CircularProgressIndicator(value: widget.progress, strokeWidth: 2, color: fg))
-          else if (Media.canExport && !widget.failed && !widget.pending)
-            _SaveAttachmentButton(attachment: a, destination: AttachmentDestination.downloads, color: fg)
-          else Icon(widget.failed ? LucideIcons.circleAlert : LucideIcons.arrowUpRight, size: 18, color: fg),
-        ]),
-      ),
+        ),
+        const SizedBox(width: 4),
+        SizedBox(width: 44, child: Center(child: action)),
+      ]),
     );
   }
+}
+
+// The server cannot read encrypted poll options. Ignore votes for nonexistent options and count
+// each voter only once in single-choice polls, even if a modified client submits more.
+Map<int, List<String>> _pollVotes(ChatMessage message, int optionCount, bool multiple) {
+  final counted = <String>{};
+  return {
+    for (final entry in ([...?message.pollVotes]..sort((a, b) => a.key.compareTo(b.key))))
+      if (entry.key >= 0 && entry.key < optionCount)
+        entry.key: multiple ? entry.value : [for (final id in entry.value) if (counted.add(id)) id],
+  };
 }
 
 class PollView extends StatelessWidget {
@@ -755,23 +1048,20 @@ class PollView extends StatelessWidget {
     final poll = message.poll!;
     final options = List<String>.from(poll['options'] as List);
     final multiple = poll['multiple'] == true;
-    // The server cannot read the poll, so a modified app could vote for a missing option or several in a
-    // single-choice poll: only votes the poll allows are counted (one per person, the first option they chose).
-    final counted = <String>{};
-    final votes = <int, List<String>>{};
-    final sorted = [...?message.pollVotes]..sort((a, b) => a.key.compareTo(b.key));
-    for (final v in sorted) {
-      if (v.key < 0 || v.key >= options.length) continue;
-      votes[v.key] = multiple ? v.value : [for (final u in v.value) if (counted.add(u)) u];
-    }
+    final votes = _pollVotes(message, options.length, multiple);
     final voters = votes.values.expand((u) => u).toSet().length;
     final mineSelected = votes.entries.where((e) => e.value.contains(chat.me)).map((e) => e.key).toSet();
     final fg = mine ? ChatThemeScope.of(context).ink : p.text;
     return SizedBox(
       width: 250,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(poll['question'] as String? ?? '', style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 16)),
-        const SizedBox(height: 8),
+        Text(poll['question'] as String? ?? '', style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 16)),
+        const SizedBox(height: 3),
+        Text(
+          multiple ? prefs.t('এক বা একাধিক বেছে নিন', 'Select one or more') : prefs.t('একটি বেছে নিন', 'Select one'),
+          style: TextStyle(color: mine ? ChatThemeScope.of(context).meta : p.muted, fontSize: 12),
+        ),
+        const SizedBox(height: 6),
         for (var i = 0; i < options.length; i++)
           InkWell(
             borderRadius: BorderRadius.circular(12),
@@ -816,13 +1106,135 @@ class PollView extends StatelessWidget {
   }
 }
 
+class PollVotesButton extends StatelessWidget {
+  const PollVotesButton({super.key, required this.message, required this.mine});
+  final ChatMessage message;
+  final bool mine;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final color = mine ? ChatThemeScope.of(context).ink : p.brand;
+    final t = context.read<Prefs>().t;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(children: [
+        Divider(color: mine ? color.withValues(alpha: 0.22) : p.border),
+        SizedBox(
+          width: double.infinity,
+          child: TextButton(
+            style: TextButton.styleFrom(foregroundColor: color),
+            onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(
+              builder: (_) => _PollDetails(conversationId: message.conversationId, messageId: message.id),
+            )),
+            child: Text(t('ভোট দেখুন', 'View votes')),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+class _PollDetails extends StatefulWidget {
+  const _PollDetails({required this.conversationId, required this.messageId});
+  final String conversationId, messageId;
+
+  @override
+  State<_PollDetails> createState() => _PollDetailsState();
+}
+
+class _PollDetailsState extends State<_PollDetails> {
+  final requestedProfiles = <String>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final chat = context.watch<Chat>();
+    final prefs = context.watch<Prefs>();
+    final t = prefs.t;
+    final p = context.palette;
+    final message = chat.threads[widget.conversationId]?.items.where((m) => m.id == widget.messageId && !m.deleted).firstOrNull;
+    final poll = message?.poll;
+    if (message == null || poll == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(t('পোলের বিস্তারিত', 'Poll details'))),
+        body: Center(child: Text(t('পোলটি আর দেখা যাচ্ছে না', 'This poll is no longer available'))),
+      );
+    }
+
+    final options = List<String>.from(poll['options'] as List);
+    final votes = _pollVotes(message, options.length, poll['multiple'] == true);
+    final voters = votes.values.expand((ids) => ids).toSet();
+    final missing = voters.where((id) => !chat.profiles.containsKey(id) && requestedProfiles.add(id)).toList();
+    if (missing.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(chat.loadProfiles(missing));
+      });
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: Text(t('পোলের বিস্তারিত', 'Poll details'))),
+      body: SafeArea(
+        top: false,
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(poll['question'] as String, style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 6),
+                Text(t('${digits('${voters.length}', prefs)} জন ভোট দিয়েছেন',
+                    voters.length == 1 ? '1 person voted' : '${voters.length} people voted'),
+                    style: TextStyle(color: p.muted)),
+              ]),
+            )),
+            for (final (index, option) in options.indexed)
+              _option(option, votes[index] ?? const [], chat, prefs, p),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _option(String option, List<String> ids, Chat chat, Prefs prefs, Palette p) {
+    final t = prefs.t;
+    final count = digits('${ids.length}', prefs);
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      sliver: SliverList.builder(
+        itemCount: ids.length + 1,
+        itemBuilder: (_, index) {
+          if (index == 0) {
+            return DecoratedBox(
+              decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(14)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(children: [
+                  Expanded(child: Text(option, style: TextStyle(color: p.text, fontWeight: FontWeight.w600))),
+                  const SizedBox(width: 12),
+                  Text(t('$countটি ভোট', ids.length == 1 ? '1 vote' : '$count votes'), style: TextStyle(color: p.muted)),
+                ]),
+              ),
+            );
+          }
+          final id = ids[index - 1];
+          final profile = chat.profiles[id];
+          final name = id == chat.me ? t('আপনি', 'You') : profile?.name ?? t('অজানা ব্যবহারকারী', 'Unknown user');
+          return ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+            leading: Avatar(name: name, url: profile?.avatarUrl, size: 36),
+            title: Text(name, style: TextStyle(color: p.text, fontWeight: FontWeight.w400)),
+          );
+        },
+      ),
+    );
+  }
+}
+
 const _shade = [Shadow(color: Color(0x99000000), blurRadius: 4)];
 
-/// Full-screen video: tap to pause or play; underneath, the time played, a seek bar in Talkie's colour and the length.
-class _VideoPlayerView extends StatelessWidget {
-  const _VideoPlayerView({required this.controller, this.previous, this.next});
+class _MediaVideoControls extends StatelessWidget {
+  const _MediaVideoControls({required this.controller});
   final VideoPlayerController controller;
-  final VoidCallback? previous, next;
 
   String _clock(Duration d) {
     final s = d.inSeconds;
@@ -840,71 +1252,40 @@ class _VideoPlayerView extends StatelessWidget {
       builder: (context, v, _) {
         final total = v.duration.inMilliseconds;
         final at = v.position.inMilliseconds.clamp(0, total == 0 ? 0 : total);
-        return Stack(fit: StackFit.expand, children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onHorizontalDragEnd: previous == null && next == null ? null : (details) {
-              final velocity = details.primaryVelocity ?? 0;
-              if (velocity.abs() >= 200) (velocity < 0 ? next : previous)?.call();
-            },
-            onTap: () async {
-              if (v.isPlaying) return c.pause();
-              if (v.isCompleted || (total > 0 && at >= total - 150)) await c.seekTo(Duration.zero);
-              await c.play();
-            },
-            child: Center(child: AspectRatio(aspectRatio: v.aspectRatio, child: VideoPlayer(c))),
+        return DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xcc000000)]),
           ),
-          if (!v.isPlaying)
-            IgnorePointer(
-              child: Center(
-                child: Container(
-                  width: 68,
-                  height: 68,
-                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), shape: BoxShape.circle),
-                  child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 44),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(6, 6, 16, 0),
+            child: Row(children: [
+              IconButton(
+                onPressed: () async {
+                  if (v.isPlaying) return c.pause();
+                  if (v.isCompleted || (total > 0 && at >= total - 150)) await c.seekTo(Duration.zero);
+                  if (context.mounted) await c.play();
+                },
+                icon: Icon(v.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 28),
+              ),
+              Text(_clock(v.position), style: const TextStyle(color: Colors.white, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
+              Expanded(child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 3, activeTrackColor: p.brand,
+                  inactiveTrackColor: Colors.white.withValues(alpha: .28),
+                  secondaryActiveTrackColor: Colors.white.withValues(alpha: .45),
+                  thumbColor: p.brand,
+                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
                 ),
-              ),
-            ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0x99000000)]),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 18, 16, 14),
-                child: Row(children: [
-                  IconButton(
-                    onPressed: () => v.isPlaying ? c.pause() : c.play(),
-                    icon: Icon(v.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 30),
-                  ),
-                  Text(_clock(v.position), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
-                  Expanded(
-                    child: SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        trackHeight: 3,
-                        activeTrackColor: p.brand,
-                        inactiveTrackColor: Colors.white.withValues(alpha: 0.28),
-                        secondaryActiveTrackColor: Colors.white.withValues(alpha: 0.45),
-                        thumbColor: p.brand,
-                        overlayColor: p.brand.withValues(alpha: 0.18),
-                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                      ),
-                      child: Slider(
-                        value: total == 0 ? 0 : at / total,
-                        secondaryTrackValue: total == 0 || v.buffered.isEmpty ? null : (v.buffered.last.end.inMilliseconds / total).clamp(0.0, 1.0),
-                        onChanged: total == 0 ? null : (x) => c.seekTo(Duration(milliseconds: (x * total).round())),
-                      ),
-                    ),
-                  ),
-                  Text(_clock(v.duration), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
-                ]),
-              ),
-            ),
+                child: Slider(
+                  value: total == 0 ? 0 : at / total,
+                  secondaryTrackValue: total == 0 || v.buffered.isEmpty ? null : (v.buffered.last.end.inMilliseconds / total).clamp(0.0, 1.0),
+                  onChanged: total == 0 ? null : (x) => c.seekTo(Duration(milliseconds: (x * total).round())),
+                ),
+              )),
+              Text(_clock(v.duration), style: const TextStyle(color: Colors.white70, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
+            ]),
           ),
-        ]);
+        );
       },
     );
   }

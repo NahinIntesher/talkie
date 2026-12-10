@@ -1,11 +1,46 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'dart:math' as math;
 
 import '../core/config.dart';
 import 'theme.dart';
+
+class ForwardMessageIcon extends StatelessWidget {
+  const ForwardMessageIcon({super.key, this.color, this.size});
+  final Color? color;
+  final double? size;
+
+  @override
+  Widget build(BuildContext context) =>
+      Transform.flip(flipX: true, child: Icon(LucideIcons.replyAll, color: color, size: size));
+}
+
+class VoiceWaveform extends StatelessWidget {
+  const VoiceWaveform({super.key, required this.samples, required this.color, required this.activeColor, this.progress = 0});
+  final List<num> samples;
+  final Color color, activeColor;
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final bars = samples.isEmpty ? List<num>.filled(32, 12) : samples;
+    final count = math.min(40, bars.length);
+    return ExcludeSemantics(child: LayoutBuilder(builder: (_, bounds) => Row(children: [
+      for (var i = 0; i < count; i++)
+        Expanded(child: Center(child: Container(
+          width: math.min(3.0, bounds.maxWidth / count * .58),
+          height: bounds.maxHeight * (.14 + .75 * (bars[i * bars.length ~/ count] / 100).clamp(0.0, 1.0)),
+          decoration: BoxDecoration(
+            color: i < progress * count ? activeColor : color,
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ))),
+    ])));
+  }
+}
 
 /// The Talkie app icon (assets/brand/talkie-icon.png, made from assets/brand/talkie in the repository).
 class LogoMark extends StatelessWidget {

@@ -34,6 +34,7 @@ export interface Sealed {
 export interface MessageBody {
   v: 1;
   text?: string;
+  replyMediaId?: string;
   [field: string]: unknown;
 }
 

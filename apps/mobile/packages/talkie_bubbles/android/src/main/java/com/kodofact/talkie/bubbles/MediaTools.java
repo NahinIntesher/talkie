@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.media.AudioManager;
 import android.media.MediaMetadataRetriever;
 import android.os.Build;
 import android.os.Handler;
@@ -39,6 +40,12 @@ final class MediaTools implements MethodChannel.MethodCallHandler {
 
     @Override
     public void onMethodCall(MethodCall call, MethodChannel.Result result) {
+        if ("mediaMuted".equals(call.method)) {
+            AudioManager audio = context.getSystemService(AudioManager.class);
+            result.success(audio != null && (audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+                    || audio.isStreamMute(AudioManager.STREAM_MUSIC)));
+            return;
+        }
         if ("saveAttachment".equals(call.method)) {
             if (Build.VERSION.SDK_INT < 29 && context.checkSelfPermission(
                     Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {

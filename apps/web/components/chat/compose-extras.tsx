@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEventHandler } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { FileText, Mic, Plus, SendHorizontal, Trash2, X } from 'lucide-react';
+import { Camera, FileText, Mic, Pause, Play, Plus, SendHorizontal, Trash2, X } from 'lucide-react';
 import type { PollBody } from '@talkie/contracts';
 import { Button, Switch } from '@/components/ui/primitives';
 import { Dialog } from '@/components/ui/overlay';
@@ -13,6 +13,80 @@ import { chatStrings, fill } from '@/lib/chat/strings';
 import { formatBytes, formatDuration, kindOf, startRecording, type Recording } from '@/lib/chat/media';
 
 const MAX_FILE = 2 * 1024 * 1024 * 1024;
+
+export function CameraDialog({ onClose, onCapture }: { onClose: () => void; onCapture: (file: File) => void }) {
+  const { locale } = useI18n();
+  const s = chatStrings(locale);
+  const bn = locale === 'bn';
+  const preview = useRef<HTMLVideoElement>(null);
+  const [ready, setReady] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<'camera' | 'photo' | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let stream: MediaStream | undefined;
+    async function connect() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        if (!active) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        const video = preview.current;
+        if (video) {
+          video.srcObject = stream;
+          await video.play();
+        }
+      } catch {
+        stream?.getTracks().forEach((track) => track.stop());
+        if (active) setError('camera');
+      }
+    }
+    void connect();
+    return () => {
+      active = false;
+      stream?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
+  function takePhoto() {
+    const video = preview.current;
+    if (!video?.videoWidth || !video.videoHeight || saving) return;
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 2560 / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    setError(null);
+    setSaving(true);
+    canvas.toBlob((blob) => {
+      if (preview.current !== video) return;
+      if (blob) onCapture(new File([blob], `Talkie-${Date.now()}.jpg`, { type: 'image/jpeg' }));
+      else {
+        setSaving(false);
+        setError('photo');
+      }
+    }, 'image/jpeg', 0.9);
+  }
+
+  return (
+    <Dialog open onClose={onClose} title={s.camera}>
+      <div className="space-y-3 px-5 pb-5">
+        <video ref={preview} autoPlay muted playsInline onCanPlay={() => setReady(true)} hidden={error === 'camera'}
+          className="aspect-video w-full rounded-2xl bg-surface-2 object-contain" />
+        {error && <p role="alert" className="text-sm text-danger">
+          {error === 'camera'
+            ? (bn ? 'ক্যামেরা খোলা যায়নি। ক্যামেরার অনুমতি দেখে আবার চেষ্টা করুন।' : 'Couldn’t open the camera. Check camera permissions and try again.')
+            : (bn ? 'ছবি তোলা যায়নি। আবার চেষ্টা করুন।' : 'Couldn’t take the photo. Try again.')}
+        </p>}
+        {error !== 'camera' && <Button type="button" block loading={saving} disabled={!ready} leading={<Camera />} onClick={takePhoto}>{bn ? 'ছবি তুলুন' : 'Take photo'}</Button>}
+      </div>
+    </Dialog>
+  );
+}
 
 /** Preview of files about to be sent, with a caption and the HD option for photos. */
 export function AttachDialog({ files, onClose, onSend }: { files: File[]; onClose: () => void; onSend: (files: File[], caption: string, hd: boolean) => void }) {
@@ -179,13 +253,21 @@ export function PollDialog({ open, onClose, onCreate }: { open: boolean; onClose
 }
 
 /** Voice note recorder bar: live level, timer, cancel and send. */
-export function VoiceRecorder({ onSend, onCancel }: { onSend: (result: { blob: Blob; durationMs: number; waveform: number[] }) => void; onCancel: () => void }) {
+export type RecordingMode = 'hands-free' | 'held' | 'send' | 'cancel';
+
+export function VoiceRecorder({ mode, onSend, onCancel }: {
+  mode: RecordingMode;
+  onSend: (result: { blob: Blob; durationMs: number; waveform: number[] }) => void;
+  onCancel: () => void;
+}) {
   const { locale } = useI18n();
   const s = chatStrings(locale);
   const toast = useToast();
   const recording = useRef<Recording | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [levels, setLevels] = useState<number[]>([]);
+  const [ready, setReady] = useState(false);
+  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -194,13 +276,22 @@ export function VoiceRecorder({ onSend, onCancel }: { onSend: (result: { blob: B
       .then((rec) => {
         if (cancelled) return rec.cancel();
         recording.current = rec;
+        setReady(true);
+        let lastSample = 0;
         timer = setInterval(() => {
-          setElapsed(Date.now() - rec.startedAt);
-          setLevels((list) => [...list.slice(-39), rec.level()]);
-          if (Date.now() - rec.startedAt > 15 * 60_000) void finish();
+          if (recording.current !== rec) return;
+          const at = rec.elapsed();
+          setElapsed(at);
+          if (at > lastSample) {
+            const level = rec.level();
+            setLevels((list) => [...list.slice(-39), level]);
+          }
+          lastSample = at;
+          if (at >= 15 * 60_000) void finish();
         }, 100);
       })
       .catch(() => {
+        if (cancelled) return;
         toast(s.micDenied, 'error');
         onCancel();
       });
@@ -216,13 +307,24 @@ export function VoiceRecorder({ onSend, onCancel }: { onSend: (result: { blob: B
     const rec = recording.current;
     recording.current = null;
     if (!rec) return;
-    const result = await rec.stop();
-    if (result.durationMs < 700) return onCancel();
-    onSend(result);
+    try {
+      const result = await rec.stop();
+      if (result.durationMs < 700 || !result.blob.size) return onCancel();
+      onSend(result);
+    } catch {
+      toast(locale === 'bn' ? 'ভয়েস রেকর্ডিং পাঠানো যায়নি' : 'Couldn’t send the voice recording', 'error');
+      onCancel();
+    }
   };
+  useEffect(() => {
+    if (mode === 'cancel') onCancel();
+    if (mode === 'send' && ready) void finish();
+    // The recorder can become ready after the pointer is released.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, ready]);
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-1 items-center gap-3" role="status" aria-label={s.recording}>
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-1 items-center gap-2" aria-label={s.recording}>
       <button
         onClick={() => {
           recording.current?.cancel();
@@ -234,24 +336,35 @@ export function VoiceRecorder({ onSend, onCancel }: { onSend: (result: { blob: B
       >
         <Trash2 className="size-5" />
       </button>
-      <div className="flex h-12 min-w-0 flex-1 items-center gap-3 rounded-[1.5rem] bg-surface-2 px-4">
-        <motion.span className="size-2.5 shrink-0 rounded-full bg-danger" animate={{ opacity: [1, 0.25, 1] }} transition={{ repeat: Infinity, duration: 1.2 }} />
-        <span className="w-12 shrink-0 font-semibold tabular-nums">{formatDuration(elapsed)}</span>
+      <div className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-[1.5rem] bg-surface-2 px-3">
+        <span className={clsx('size-2 shrink-0 rounded-full bg-danger', !paused && 'motion-safe:animate-pulse')} />
+        <span className="min-w-8 shrink-0 tabular-nums">{formatDuration(elapsed)}</span>
+        {mode === 'held' && <span className="shrink-0 text-xs text-muted">{locale === 'bn' ? '← টেনে বাতিল' : '← Slide to cancel'}</span>}
         <div className="flex h-7 min-w-0 flex-1 items-center justify-end gap-[2px] overflow-hidden" aria-hidden>
           {levels.map((level, index) => (
             <span key={index} className="w-[3px] shrink-0 rounded-full bg-brand" style={{ height: `${Math.max(10, level * 100)}%` }} />
           ))}
         </div>
       </div>
-      <motion.button whileTap={{ scale: 0.9 }} onClick={() => void finish()} aria-label={s.send} className="bg-brand-gradient inline-flex size-12 shrink-0 items-center justify-center rounded-full text-on-brand shadow-card">
+      {mode === 'hands-free' && <button type="button" disabled={!ready} onClick={() => {
+        const rec = recording.current;
+        if (!rec) return;
+        if (paused) rec.resume();
+        else rec.pause();
+        setPaused(!paused);
+      }} aria-label={paused ? (locale === 'bn' ? 'আবার শুরু' : 'Resume') : (locale === 'bn' ? 'বিরতি' : 'Pause')}
+        className="grid size-11 shrink-0 place-items-center rounded-full bg-surface-2 text-text">
+        {paused ? <Play className="size-5" /> : <Pause className="size-5" />}
+      </button>}
+      <motion.button whileTap={{ scale: 0.9 }} disabled={!ready || mode !== 'hands-free'} onClick={() => void finish()} aria-label={s.send} className="bg-brand-gradient inline-flex size-12 shrink-0 items-center justify-center rounded-full text-on-brand shadow-card">
         <SendHorizontal className="size-5" />
       </motion.button>
     </motion.div>
   );
 }
 
-export const MicButton = ({ onClick, label }: { onClick: () => void; label: string }) => (
-  <motion.button whileTap={{ scale: 0.9 }} onClick={onClick} aria-label={label} className="bg-brand-gradient inline-flex size-12 shrink-0 items-center justify-center rounded-full text-on-brand shadow-[0_10px_24px_-10px_var(--brand)]">
+export const MicButton = ({ onClick, onPointerDown, label }: { onClick: () => void; onPointerDown: PointerEventHandler<HTMLButtonElement>; label: string }) => (
+  <motion.button whileTap={{ scale: 0.9 }} onClick={(event) => { if (event.detail === 0) onClick(); }} onPointerDown={onPointerDown} onContextMenu={(event) => event.preventDefault()} aria-label={label} className="bg-brand-gradient inline-flex size-12 shrink-0 touch-none items-center justify-center rounded-full text-on-brand shadow-[0_10px_24px_-10px_var(--brand)]">
     <Mic className="size-5" />
   </motion.button>
 );

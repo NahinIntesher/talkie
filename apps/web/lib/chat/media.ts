@@ -249,7 +249,9 @@ export interface Recording {
   cancel(): void;
   /** Live level 0–1 for the recording animation. */
   level(): number;
-  startedAt: number;
+  elapsed(): number;
+  pause(): void;
+  resume(): void;
 }
 
 export async function startRecording(): Promise<Recording> {
@@ -268,26 +270,49 @@ export async function startRecording(): Promise<Recording> {
     for (const value of data) peak = Math.max(peak, Math.abs(value - 128) / 128);
     return Math.min(1, peak * 1.6);
   };
-  const sampler = setInterval(() => samples.push(current()), 80);
+  const sampler = setInterval(() => {
+    if (recorder.state === 'recording') samples.push(current());
+  }, 80);
   const chunks: Blob[] = [];
   recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
   recorder.start(250);
-  const startedAt = Date.now();
+  let startedAt = performance.now();
+  let capturedMs = 0;
+  let paused = false;
+  const elapsed = () => capturedMs + (paused ? 0 : performance.now() - startedAt);
   const cleanup = () => {
     clearInterval(sampler);
     stream.getTracks().forEach((track) => track.stop());
     void audio.close();
   };
   return {
-    startedAt,
+    elapsed,
     level: current,
+    pause() {
+      if (paused || recorder.state === 'inactive') return;
+      recorder.pause();
+      capturedMs = elapsed();
+      paused = true;
+    },
+    resume() {
+      if (!paused || recorder.state === 'inactive') return;
+      recorder.resume();
+      startedAt = performance.now();
+      paused = false;
+    },
     cancel() {
       recorder.onstop = null;
       if (recorder.state !== 'inactive') recorder.stop();
       cleanup();
     },
     stop: () =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
+        const durationMs = elapsed();
+        if (recorder.state === 'inactive') {
+          cleanup();
+          reject(new Error('Recording stopped'));
+          return;
+        }
         recorder.onstop = () => {
           cleanup();
           const bars = 48;
@@ -297,7 +322,7 @@ export async function startRecording(): Promise<Recording> {
             const slice = samples.slice(from, to);
             return Math.round(Math.min(100, (slice.reduce((a, b) => a + b, 0) / Math.max(1, slice.length)) * 140 + 6));
           });
-          resolve({ blob: new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }), durationMs: Date.now() - startedAt, waveform });
+          resolve({ blob: new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }), durationMs, waveform });
         };
         recorder.stop();
       }),

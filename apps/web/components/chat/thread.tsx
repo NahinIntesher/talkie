@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { NewChatDialog } from './new-chat-dialog';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Archive, ArrowLeft, BellOff, BellRing, ChevronDown, ChevronUp, Copy, Images, List, Search, UserPlus, UsersRound, Eraser, Forward, MailOpen, MoreVertical, Palette, Phone, Pin, PinOff, Reply, Trash2, Users, Video, X } from 'lucide-react';
+import { Archive, ArrowLeft, BellOff, BellRing, ChevronDown, ChevronUp, Copy, Images, List, Search, UserPlus, UsersRound, Eraser, ReplyAll, MailOpen, MoreVertical, Palette, Phone, Pin, PinOff, Reply, Trash2, Users, Video, X } from 'lucide-react';
 import { DELETE_FOR_EVERYONE_WINDOW_MS, MAX_PINS, type PinDuration } from '@talkie/contracts';
 import { Avatar, Button, IconButton } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
@@ -23,6 +23,7 @@ import { ChatThemePicker, chatThemeStyle, useChatTheme } from './chat-theme';
 import Link from 'next/link';
 import { MessageBubble, QUICK_REACTIONS, type BubbleActions } from './message-bubble';
 import { previewText } from './text';
+import { stopVoice } from '@/lib/chat/voice-playback';
 
 const canSelect = (message: ChatMessage) => message.kind !== 'system' && !message.local && !message.id.startsWith('local:');
 const pinCopy = {
@@ -41,6 +42,7 @@ const pinCopy = {
 };
 
 export function Thread({ conversationId, onBack, onInfo }: { conversationId: string; onBack: () => void; onInfo: () => void }) {
+  useEffect(() => () => stopVoice(conversationId), [conversationId]);
   const { locale } = useI18n();
   const s = chatStrings(locale);
   const pinText = pinCopy[locale];
@@ -408,7 +410,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
               clearSelection();
             }).catch(fail);
           }}><Copy className="size-5" /></IconButton>}
-          {selected.every(engine.canForward) && <IconButton label={forwardLabel} disabled={processingSelection} onClick={() => setForwarding(selected)}><Forward className="size-5" /></IconButton>}
+          {selected.every(engine.canForward) && <IconButton label={forwardLabel} disabled={processingSelection} onClick={() => setForwarding(selected)}><ReplyAll className="size-5 -scale-x-100" /></IconButton>}
           {canPinSelection && <IconButton label={unpinSelection ? s.unpin : s.pin} disabled={processingSelection}
             onClick={() => changePins(selected.map((message) => message.id), !unpinSelection)}>
             {unpinSelection ? <PinOff className="size-5" /> : <Pin className="size-5" />}

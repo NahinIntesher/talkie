@@ -625,10 +625,19 @@ class Ticks extends StatelessWidget {
   final Color? color;
   final Color? background;
   static const seenColor = Color(0xff52f5ff);
+  static const lightSeenColor = Color(0xff14567d);
+  static const lightSeenOnMedia = Color(0xffc7f0ff);
   static const outlineColor = Color(0xff173748);
 
-  static bool needsOutline(Color surface) =>
-      (seenColor.computeLuminance() + .05) / (surface.computeLuminance() + .05) < 3;
+  static bool needsOutline(Color surface, {Color ink = seenColor}) {
+    final ratio = (ink.computeLuminance() + .05) / (surface.computeLuminance() + .05);
+    return ratio > 1 / 3 && ratio < 3;
+  }
+
+  static Color seenColorFor(Brightness brightness, Color surface, {bool onMedia = false}) {
+    if (brightness == Brightness.dark) return seenColor;
+    return onMedia || needsOutline(surface, ink: lightSeenColor) ? lightSeenOnMedia : lightSeenColor;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -640,14 +649,16 @@ class Ticks extends StatelessWidget {
     final read = r != null && !newer(message.id, r.read);
     final delivered = r != null && !newer(message.id, r.delivered);
     final t = context.read<Prefs>().t;
+    final surface = background ?? p.surface;
+    final ink = read ? seenColorFor(Theme.of(context).brightness, surface, onMedia: onBubble) : base;
     return Semantics(
       label: read ? t('দেখেছেন', 'Seen') : delivered ? t('পৌঁছেছে', 'Delivered') : t('পাঠানো হয়েছে', 'Sent'),
       child: CustomPaint(
         size: Size.square(size),
         painter: _ReceiptPainter(
-          color: read ? seenColor : base,
+          color: ink,
           doubleTick: read || delivered,
-          outlined: read && !onBubble && needsOutline(background ?? p.surface),
+          outlined: read && !onBubble && needsOutline(surface, ink: ink),
         ),
       ),
     );

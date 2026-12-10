@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Check, ChevronLeft, ChevronRight, Download, FileArchive, FileAudio, FileSpreadsheet, FileText, FileVideo, File as FileIcon, Loader2, Pause, Play, RotateCw, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Download, FileArchive, FileAudio, FileSpreadsheet, FileText, FileVideo, File as FileIcon, Loader2, Mic, Pause, Play, RotateCw, X } from 'lucide-react';
 import type { AttachmentRef, PollBody } from '@talkie/contracts';
 import { Avatar } from '@/components/ui/primitives';
 import { useI18n } from '@/lib/i18n';
@@ -13,6 +13,8 @@ import { nameOf, useChat, type ChatMessage } from '@/lib/chat/store';
 import { chatStrings, fill } from '@/lib/chat/strings';
 import * as engine from '@/lib/chat/engine';
 import { Dialog } from '@/components/ui/overlay';
+import { useToast } from '@/components/ui/toast';
+import { cycleVoiceSpeed, seekVoice, toggleVoice, useVoicePlayback } from '@/lib/chat/voice-playback';
 
 /** Loads (downloads + decrypts) an attachment; `auto` starts at once, otherwise on demand. */
 function useAttachment(ref: AttachmentRef, auto: boolean) {
@@ -171,7 +173,8 @@ export function DocumentAttachment({ attachment, uploading, mine, delivery }: { 
   const pdf = extension === 'PDF' || attachment.mime === 'application/pdf';
   const busy = delivery === 'sending' || uploading !== null || progress !== null;
   const available = delivery !== 'failed' && !attachment.mediaId.startsWith('local-');
-  const className = clsx('mb-1 flex w-72 max-w-full items-center gap-2.5 rounded-xl p-2.5 text-left', mine ? 'bg-[color-mix(in_srgb,var(--bubble-out-inset)_6%,transparent)]' : 'bg-surface-3/55');
+  const actionStyle = clsx('grid size-11 shrink-0 place-items-center rounded-xl transition-colors after:absolute after:inset-0 after:rounded-xl after:content-[\'\'] focus-visible:outline-2 focus-visible:outline-current',
+    mine ? 'bg-[var(--bubble-ink-12)] hover:bg-[var(--bubble-ink-20)]' : 'bg-surface-2 hover:bg-surface');
   const save = async () => {
     const fileUrl = await load()?.catch(() => undefined);
     if (!fileUrl) return;
@@ -182,167 +185,126 @@ export function DocumentAttachment({ attachment, uploading, mine, delivery }: { 
     link.click();
     link.remove();
   };
-  const contents = (
-    <>
+  const label = `${s.download} ${attachment.name}`;
+  return (
+    <div className={clsx('relative mb-1 flex w-72 max-w-full items-center gap-2.5 rounded-xl p-2.5 text-left',
+      mine ? 'bg-[color-mix(in_srgb,var(--bubble-out-inset)_6%,transparent)]' : 'bg-surface-3/55')}>
       <span className={clsx('inline-flex size-10 shrink-0 items-center justify-center rounded-lg', pdf ? 'bg-[#993e53] text-white' : 'bg-current/10')}>
         {pdf ? <span className="text-[0.65rem] font-extrabold">PDF</span> : <Icon className="size-5" aria-hidden />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{attachment.name}</span>
+        <span className="line-clamp-2 text-sm font-medium wrap-anywhere" title={attachment.name}>{attachment.name}</span>
         <span className="block text-xs">
-          {delivery === 'failed' ? s.failed : uploading !== null ? `${s.uploading} ${Math.round(uploading * 100)}%` : delivery === 'sending' ? s.uploading : progress !== null ? `${Math.round(progress * 100)}%` : failed ? s.downloadFailed : [pdf ? 'PDF' : extension, formatBytes(attachment.size, locale)].filter(Boolean).join(' · ')}
+          {delivery === 'failed' ? s.failed : uploading !== null ? `${s.uploading} ${Math.round(uploading * 100)}%` : delivery === 'sending' ? s.uploading : progress !== null ? `${Math.round(progress * 100)}%` : failed ? s.downloadFailed : [formatBytes(attachment.size, locale), pdf ? 'PDF' : extension].filter(Boolean).join(' · ')}
         </span>
       </span>
-      <span className="shrink-0" aria-hidden>
-        {busy ? <Loader2 className="size-5 animate-spin" /> : failed ? <RotateCw className="size-5" /> : <Download className="size-5" />}
-      </span>
-    </>
+      {busy ? (
+        <span className="grid size-11 shrink-0 place-items-center" role="status" aria-label={delivery === 'sending' || uploading !== null ? s.uploading : s.download}>
+          <Loader2 className="size-5 animate-spin" aria-hidden />
+        </span>
+      ) : available ? (
+        url
+          ? <a href={url} download={attachment.name} aria-label={label} title={label} className={actionStyle}><Download className="size-5" aria-hidden /></a>
+          : <button type="button" onClick={() => void save()} aria-label={label} title={label} className={actionStyle}>
+              {failed ? <RotateCw className="size-5" aria-hidden /> : <Download className="size-5" aria-hidden />}
+            </button>
+      ) : null}
+    </div>
   );
-  const label = `${s.download} ${attachment.name}`;
-  return url && available && !busy
-    ? <a href={url} download={attachment.name} aria-label={label} className={className}>{contents}</a>
-    : <button type="button" onClick={() => void save()} disabled={busy || !available} aria-label={!busy && available ? label : undefined} className={className}>{contents}</button>;
 }
 
 // ───────── Voice note ─────────
 
-const SPEEDS = [1, 1.5, 2];
-
-export function VoiceAttachment({ attachment, uploading, mine, senderId }: { attachment: AttachmentRef; uploading: number | null; mine: boolean; senderId: string }) {
+export function VoiceAttachment({ attachment, uploading, mine, senderId, conversationId, messageId, meta }: {
+  attachment: AttachmentRef;
+  uploading: number | null;
+  mine: boolean;
+  senderId: string;
+  conversationId: string;
+  messageId: string;
+  meta?: React.ReactNode;
+}) {
   const { locale } = useI18n();
   const s = chatStrings(locale);
-  const state = useChat();
-  const { url, progress, failed, load } = useAttachment(attachment, attachment.size < 5 * 1024 * 1024);
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [position, setPosition] = useState(0);
-  const [speed, setSpeed] = useState(0);
-  const duration = attachment.durationMs ?? 0;
-  const bars = attachment.waveform?.length ? attachment.waveform : Array.from({ length: 48 }, (_, i) => 20 + ((i * 37) % 50));
-
-  useEffect(() => {
-    if (!url) return;
-    const element = new Audio(url);
-    element.preload = 'auto';
-    element.ontimeupdate = () => setPosition(element.currentTime * 1000);
-    element.onended = () => {
-      setPlaying(false);
-      setPosition(0);
-    };
-    audio.current = element;
-    return () => {
-      element.pause();
-      audio.current = null;
-    };
-  }, [url]);
-
-  useEffect(() => {
-    if (audio.current) audio.current.playbackRate = SPEEDS[speed]!;
-  }, [speed]);
-
-  const toggle = () => {
-    if (!audio.current) return load();
-    if (playing) audio.current.pause();
-    else {
-      // Only one voice note plays at a time.
-      document.dispatchEvent(new CustomEvent('talkie:voice-play', { detail: audio.current }));
-      void audio.current.play();
-    }
-    setPlaying(!playing);
-  };
-
-  useEffect(() => {
-    const stop = (event: Event) => {
-      if ((event as CustomEvent).detail !== audio.current && audio.current && !audio.current.paused) {
-        audio.current.pause();
-        setPlaying(false);
-      }
-    };
-    document.addEventListener('talkie:voice-play', stop);
-    return () => document.removeEventListener('talkie:voice-play', stop);
-  }, []);
-
-  const seek = (fraction: number) => {
-    if (!audio.current || !duration) return;
-    audio.current.currentTime = (fraction * duration) / 1000;
-    setPosition(fraction * duration);
-  };
-
+  const profile = useChat((state) => state.profiles[senderId]);
+  const active = useVoicePlayback((state) => state.messageId === messageId);
+  const playing = useVoicePlayback((state) => active && state.playing);
+  const loading = useVoicePlayback((state) => active && state.loading);
+  const failed = useVoicePlayback((state) => active && state.failed);
+  const position = useVoicePlayback((state) => active ? state.position : 0);
+  const duration = useVoicePlayback((state) => active ? state.duration : attachment.durationMs ?? 0);
+  const speed = useVoicePlayback((state) => playing ? state.speed : 1);
+  const bars = attachment.waveform?.length ? attachment.waveform : Array<number>(48).fill(25);
   const done = duration ? Math.min(1, position / duration) : 0;
-  return (
-    <div className="-mx-1 flex w-72 max-w-full items-center gap-2.5 py-1">
-      <span className="relative shrink-0">
-        <Avatar name={nameOf(state, senderId)} src={state.profiles[senderId]?.avatarUrl} size={44} />
-        <span className={clsx('absolute -right-1 -bottom-1 inline-flex size-5 items-center justify-center rounded-full text-[0.6rem]', mine ? 'bg-[var(--bubble-out-text)] text-[var(--bubble-out)]' : 'bg-brand text-[var(--surface)]')}>🎤</span>
+  const buttonStyle = mine ? 'bg-[var(--bubble-ink-20)]' : 'bg-brand-soft text-brand';
+  const badge = playing ? (
+    <button type="button" onClick={cycleVoiceSpeed} aria-label={s.speed} className={clsx('grid h-9 min-w-11 shrink-0 place-items-center rounded-full px-1 text-xs font-semibold tabular-nums', buttonStyle)}>
+      {speed}×
+    </button>
+  ) : (
+    <span className="relative shrink-0">
+      <Avatar name={profile?.nickname || profile?.displayName || profile?.username || ''} src={profile?.avatarUrl} size={40} />
+      <span className={clsx('absolute -bottom-0.5 grid size-[18px] place-items-center rounded-full', mine ? '-right-0.5 bg-[var(--bubble-out-text)] text-[var(--bubble-out)]' : '-left-0.5 bg-brand-soft text-brand')}>
+        <Mic className="size-3" aria-hidden />
       </span>
-      <button onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} className={clsx('inline-flex size-10 shrink-0 items-center justify-center rounded-full', mine ? 'bg-[var(--bubble-ink-20)]' : 'bg-brand-soft text-brand')}>
-        {uploading !== null || progress !== null ? <Loader2 className="size-5 animate-spin" /> : failed ? <RotateCw className="size-5" /> : playing ? <Pause className="size-5 fill-current" /> : <Play className="ml-0.5 size-5 fill-current" />}
+    </span>
+  );
+  return (
+    <div className="-mx-1 flex w-72 max-w-full items-center gap-2 py-1">
+      {mine && badge}
+      <button type="button" disabled={uploading !== null || loading || attachment.mediaId.startsWith('local-')}
+        onClick={() => void toggleVoice(conversationId, messageId, attachment)}
+        aria-label={playing ? (locale === 'bn' ? 'বিরতি' : 'Pause') : (locale === 'bn' ? 'চালান' : 'Play')}
+        className={clsx('inline-flex size-10 shrink-0 items-center justify-center rounded-full', buttonStyle)}>
+        {uploading !== null || loading ? <Loader2 className="size-5 animate-spin" /> : failed ? <RotateCw className="size-5" /> : playing ? <Pause className="size-5 fill-current" /> : <Play className="ml-0.5 size-5 fill-current" />}
       </button>
       <div className="min-w-0 flex-1">
-        <div
-          className="flex h-8 cursor-pointer items-center gap-[2px]"
-          role="slider"
-          aria-label={s.voice}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(done * 100)}
-          tabIndex={0}
-          onClick={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect();
-            seek((event.clientX - rect.left) / rect.width);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowRight') seek(Math.min(1, done + 0.05));
-            if (event.key === 'ArrowLeft') seek(Math.max(0, done - 0.05));
-          }}
-        >
+        <div className="relative flex h-7 items-center gap-[2px]">
           {bars.map((bar, index) => (
-            <span
-              key={index}
-              className={clsx('w-[3px] flex-1 rounded-full transition-colors', index / bars.length < done ? (mine ? 'bg-[var(--bubble-out-text)]' : 'bg-brand') : mine ? 'bg-[var(--bubble-ink-40)]' : 'bg-subtle/40')}
-              style={{ height: `${Math.max(12, bar)}%` }}
-            />
+            <span key={index} aria-hidden className={clsx('w-[3px] flex-1 rounded-full', index / bars.length < done ? (mine ? 'bg-[var(--bubble-out-text)]' : 'bg-brand') : mine ? 'bg-[var(--bubble-ink-40)]' : 'bg-subtle/50')}
+              style={{ height: Math.min(100, Math.max(12, bar)) + '%' }} />
           ))}
+          <span aria-hidden className={clsx('pointer-events-none absolute size-2.5 -translate-x-1/2 rounded-full', mine ? 'bg-[var(--bubble-out-text)]' : 'bg-brand')} style={{ left: done * 100 + '%' }} />
+          {active && duration > 0 && <input type="range" min={0} max={duration} value={Math.min(position, duration)} step={100}
+            aria-label={locale === 'bn' ? 'ভয়েস প্লেব্যাকের অবস্থান' : 'Voice playback position'}
+            onChange={(event) => seekVoice(Number(event.target.value))} className="absolute inset-0 h-full w-full cursor-pointer opacity-0 focus-visible:opacity-100" />}
         </div>
-        <div className="flex items-center justify-between text-[0.7rem]">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-1 text-[0.7rem]">
           <span className="tabular-nums">{formatDuration(playing || position ? position : duration)}</span>
-          {url && (
-            <button onClick={() => setSpeed((speed + 1) % SPEEDS.length)} aria-label={s.speed} className={clsx('rounded-full px-1.5 font-bold', mine ? 'bg-[var(--bubble-ink-20)]' : 'bg-surface-3')}>
-              {SPEEDS[speed]}×
-            </button>
-          )}
+          {meta}
         </div>
       </div>
+      {!mine && badge}
     </div>
   );
 }
 
 // ───────── Poll ─────────
 
+type PollVotes = NonNullable<ChatMessage['pollVotes']>;
+
 /**
  * Votes as the poll allows them. The server cannot read the poll (it is end-to-end encrypted), so a modified app
  * could vote for an option that does not exist or several in a single-choice poll: those are not counted.
  */
-export function fairVotes(votes: Array<{ option: number; userIds: string[] }>, optionCount: number, multiple: boolean) {
+export function fairVotes(votes: PollVotes, optionCount: number, multiple: boolean) {
   const valid = votes.filter((v) => v.option >= 0 && v.option < optionCount).sort((a, b) => a.option - b.option);
   if (multiple) return valid;
   const counted = new Set<string>();
   return valid.map((v) => ({ option: v.option, userIds: v.userIds.filter((u) => !counted.has(u) && (counted.add(u), true)) }));
 }
 
-export function PollView({ poll, conversationId, messageId, votes: raw, mine }: { poll: PollBody; conversationId: string; messageId: string; votes: Array<{ option: number; userIds: string[] }>; mine: boolean }) {
+export function PollView({ poll, conversationId, messageId, votes: raw, mine }: { poll: PollBody; conversationId: string; messageId: string; votes: PollVotes; mine: boolean }) {
   const votes = fairVotes(raw, poll.options.length, poll.multiple);
   const { locale } = useI18n();
   const s = chatStrings(locale);
-  const state = useChat();
-  const me = state.me?.userId ?? '';
-  const [showVotes, setShowVotes] = useState(false);
+  const toast = useToast();
+  const me = useChat((state) => state.me?.userId ?? '');
   const total = new Set(votes.flatMap((v) => v.userIds)).size;
   const chosen = votes.filter((v) => v.userIds.includes(me)).map((v) => v.option);
-  const max = Math.max(1, ...votes.map((v) => v.userIds.length));
   const choose = (index: number) => {
     const next = poll.multiple ? (chosen.includes(index) ? chosen.filter((o) => o !== index) : [...chosen, index]) : chosen.includes(index) ? [] : [index];
-    void engine.vote(conversationId, messageId, next);
+    void engine.vote(conversationId, messageId, next).catch(() => toast(locale === 'bn' ? 'ভোট দেওয়া যায়নি। আবার চেষ্টা করুন।' : 'Couldn’t save your vote. Try again.', 'error'));
   };
   return (
     <div className="w-72 max-w-full py-1">
@@ -353,48 +315,87 @@ export function PollView({ poll, conversationId, messageId, votes: raw, mine }: 
           const count = votes.find((v) => v.option === index)?.userIds.length ?? 0;
           const selected = chosen.includes(index);
           return (
-            <button key={index} onClick={() => choose(index)} className="block w-full text-left" aria-pressed={selected}>
+            <button key={index} type="button" disabled={messageId.startsWith('local:')} onClick={() => choose(index)} className="block min-h-8 w-full text-left" aria-pressed={selected}>
               <span className="flex items-center gap-2.5">
                 <span className={clsx('inline-flex size-5 shrink-0 items-center justify-center border-2', poll.multiple ? 'rounded-md' : 'rounded-full', selected ? (mine ? 'border-[var(--bubble-out-text)] bg-[var(--bubble-out-text)] text-[var(--bubble-out)]' : 'border-brand bg-brand text-[var(--surface)]') : 'border-current opacity-60')}>
                   {selected && <Check className="size-3" strokeWidth={3.5} />}
                 </span>
-                <span className="flex-1 text-sm">{option}</span>
-                <span className="text-sm font-semibold tabular-nums">{count}</span>
+                <span className="min-w-0 flex-1 text-sm break-words">{option}</span>
+                <span className="text-sm font-semibold tabular-nums">{count.toLocaleString(locale === 'bn' ? 'bn-BD' : 'en')}</span>
               </span>
               <span className={clsx('mt-1.5 ml-7.5 block h-1.5 overflow-hidden rounded-full', mine ? 'bg-[var(--bubble-ink-25)]' : 'bg-surface-3')}>
-                <motion.span className={clsx('block h-full rounded-full', mine ? 'bg-[var(--bubble-out-text)]' : 'bg-brand')} initial={false} animate={{ width: `${(count / max) * 100}%` }} />
+                <motion.span className={clsx('block h-full rounded-full', mine ? 'bg-[var(--bubble-out-text)]' : 'bg-brand')} initial={false} animate={{ width: `${total ? (count / total) * 100 : 0}%` }} />
               </span>
             </button>
           );
         })}
       </div>
-      <button onClick={() => setShowVotes(true)} className={clsx('mt-3 w-full border-t pt-2 text-center text-sm font-semibold', mine ? 'border-[var(--bubble-ink-25)]' : 'border-border text-brand')}>
-        {total ? s.viewVotes : fill(s.votes, { n: 0 })}
-      </button>
-      <Dialog open={showVotes} onClose={() => setShowVotes(false)} title={poll.question}>
-        <div className="space-y-4 px-5 pb-6">
+    </div>
+  );
+}
+
+export function PollVotesButton({ poll, votes, mine }: { poll: PollBody; votes: PollVotes; mine: boolean }) {
+  const { locale } = useI18n();
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  return <>
+    <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
+      className={clsx('mt-1 min-h-10 w-full rounded-b-xl border-t px-2 text-center text-sm font-semibold transition-colors', mine ? 'border-[var(--bubble-ink-25)] hover:bg-[var(--bubble-ink-12)]' : 'border-border text-brand hover:bg-surface-2')}>
+      {chatStrings(locale).viewVotes}
+    </button>
+    {open && <PollResultsDialog poll={poll} votes={votes} onClose={close} />}
+  </>;
+}
+
+function PollResultsDialog({ poll, votes: raw, onClose }: { poll: PollBody; votes: PollVotes; onClose: () => void }) {
+  const { locale } = useI18n();
+  const s = chatStrings(locale);
+  const number = new Intl.NumberFormat(locale === 'bn' ? 'bn-BD' : 'en');
+  const profiles = useChat((state) => state.profiles);
+  const me = useChat((state) => state.me?.userId);
+  const votes = fairVotes(raw, poll.options.length, poll.multiple);
+  const voterTotal = new Set(votes.flatMap((vote) => vote.userIds)).size;
+  useEffect(() => {
+    const ids = fairVotes(raw, poll.options.length, poll.multiple).flatMap((vote) => vote.userIds);
+    void engine.loadProfiles(ids);
+  }, [raw, poll.options.length, poll.multiple]);
+
+  return (
+    <Dialog open onClose={onClose} title={s.pollDetails}>
+      <div className="scrollbar-thin min-h-0 overflow-y-auto px-5 pt-1 pb-6">
+        <div className="mb-5">
+          <p className="text-xl font-semibold wrap-anywhere">{poll.question}</p>
+          <p className="mt-1 text-sm text-muted">{voterTotal === 1 ? s.personVoted : fill(s.peopleVoted, { n: number.format(voterTotal) })}</p>
+        </div>
+        <div className="space-y-3">
           {poll.options.map((option, index) => {
             const voters = votes.find((v) => v.option === index)?.userIds ?? [];
             return (
-              <div key={index}>
-                <p className="mb-2 flex justify-between text-sm font-bold">
-                  <span>{option}</span>
-                  <span className="text-muted">{fill(s.votes, { n: voters.length })}</span>
-                </p>
-                <ul className="space-y-1.5">
-                  {voters.map((id) => (
-                    <li key={id} className="flex items-center gap-2.5 text-sm">
-                      <Avatar name={nameOf(state, id, s.you)} src={state.profiles[id]?.avatarUrl} size={28} />
-                      {nameOf(state, id, s.you)}
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <section key={index} className="overflow-hidden rounded-2xl border border-border">
+                <h3 className="flex items-start justify-between gap-3 bg-surface-2 px-3.5 py-2.5 text-sm font-semibold">
+                  <span className="min-w-0 wrap-anywhere">{option}</span>
+                  <span className="shrink-0 font-normal text-muted">
+                    {voters.length === 1 ? s.oneVote : fill(s.votes, { n: number.format(voters.length) })}
+                  </span>
+                </h3>
+                {voters.length > 0 && <ul className="divide-y divide-border px-3.5">
+                  {voters.map((id) => {
+                    const profile = profiles[id];
+                    const name = id === me ? s.you : profile?.nickname || profile?.displayName || (profile?.username ? `@${profile.username}` : locale === 'bn' ? 'অজানা ব্যবহারকারী' : 'Unknown user');
+                    return (
+                      <li key={id} className="flex items-center gap-2.5 py-2 text-sm">
+                        <Avatar name={name} src={profile?.avatarUrl} size={32} />
+                        <span className="min-w-0 break-words">{name}</span>
+                      </li>
+                    );
+                  })}
+                </ul>}
+              </section>
             );
           })}
         </div>
-      </Dialog>
-    </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -476,6 +477,7 @@ export function Lightbox({ open, onClose, url, name, kind, previous, next, foote
             </div>
           </div>
           <div className="relative flex min-h-0 flex-1 items-center justify-center p-4"
+            onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
             onTouchStart={(event) => { const touch = event.touches[0]; if (event.touches.length === 1 && touch && !(event.target instanceof HTMLVideoElement)) gesture.current = { x: touch.clientX, y: touch.clientY }; }}
             onTouchCancel={() => { gesture.current = null; }}
             onTouchEnd={(event) => {

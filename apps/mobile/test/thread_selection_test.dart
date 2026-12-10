@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:talkie/chat/chat.dart';
+import 'package:talkie/chat/media.dart';
 import 'package:talkie/chat/models.dart';
+import 'package:talkie/chat/voice_playback.dart';
 import 'package:talkie/core/prefs.dart';
 import 'package:talkie/core/session.dart';
 import 'package:talkie/screens/attachments.dart';
@@ -22,6 +25,7 @@ class _TestChat extends Chat {
 
   final deleted = <String>[];
   final reactions = <String>[];
+  final sentReplies = <(String, String?, String?)>[];
   final loadedProfileIds = <String>[];
   final profileResults = <String, Profile>{};
   final pinChanges = <({List<String> ids, bool pinned, int? seconds})>[];
@@ -47,6 +51,11 @@ class _TestChat extends Chat {
   @override
   Future<void> react(String conversationId, String messageId, String? emoji) async {
     reactions.add('$messageId:$emoji');
+  }
+
+  @override
+  Future<void> sendText(String conversationId, String text, {String? replyToId, String? replyMediaId, ChatMessage? retry, String? requestId}) async {
+    sentReplies.add((text, replyToId, replyMediaId));
   }
 
   @override
@@ -76,6 +85,131 @@ class _TestStatuses extends Statuses {
 
 void main() {
   setUpAll(() => initializeDateFormatting('en'));
+
+  testWidgets('Android voice volume check reads the media channel', (tester) async {
+    const channel = MethodChannel('talkie/media');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var isMuted = true;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'mediaMuted');
+      return isMuted;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    expect(await Media.isMediaMuted(), isTrue);
+    isMuted = false;
+    expect(await Media.isMediaMuted(), isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  test('voice playback continues through adjacent playable notes only', () {
+    ChatMessage message(String id, String kind, {String? local}) => ChatMessage(
+      id: id, conversationId: '10', senderId: '1', senderDeviceId: '4', kind: kind, local: local,
+      createdAt: '2026-12-10T10:00:00Z', body: {'attachments': [{'mediaId': id, 'key': 'fixture'}]},
+    );
+    final items = [message('11', 'voice'), message('12', 'voice'), message('13', 'text'), message('14', 'voice'), message('15', 'voice', local: 'sending')];
+    expect(VoicePlayback.next(items, '11')?.id, '12');
+    expect(VoicePlayback.next(items, '12'), isNull);
+    expect(VoicePlayback.next(items, '14'), isNull);
+  });
+
+  testWidgets('a shared video link shows its details and retains the accompanying text', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    const url = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2', 'active': true});
+    chat.threads['10'] = Thread()..loaded = true..items = [
+      ChatMessage(id: '11', conversationId: '10', senderId: '2', senderDeviceId: '4', kind: 'text',
+        createdAt: '2026-12-10T10:00:00Z', body: {
+          'text': 'See this $url',
+          'linkPreview': {'url': url, 'title': 'Me at the zoo', 'description': 'A short video', 'video': true},
+        }),
+    ];
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: const MaterialApp(home: ThreadScreen(conversationId: '10')),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Me at the zoo'), findsOneWidget);
+    expect(find.text('A short video'), findsOneWidget);
+    expect(find.text('youtube.com'), findsOneWidget);
+    expect(find.text(url), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('narrow chat attachment sheet offers Gallery, Camera, Poll and Document', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2', 'active': true});
+    chat.threads['10'] = Thread()..loaded = true;
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: const MaterialApp(home: ThreadScreen(conversationId: '10')),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Attach'));
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    Finder item(String label) => find.descendant(of: sheet, matching: find.text(label));
+    final labels = find.descendant(of: sheet, matching: find.byType(Text));
+    expect(tester.widgetList<Text>(labels).map((label) => label.data), ['Gallery', 'Camera', 'Poll', 'Document']);
+    expect(tester.getTopLeft(item('Gallery')).dy, tester.getTopLeft(item('Document')).dy);
+    await tester.tap(item('Poll'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Question'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('poll details show voters per option and update while open', (tester) async {
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'group', 'active': true});
+    chat.profileResults['3'] = Profile({'id': '3', 'displayName': 'Nadia'});
+    final poll = ChatMessage(id: '11', conversationId: '10', senderId: '1', senderDeviceId: '4',
+      kind: 'poll', createdAt: '2026-12-09T10:00:00Z',
+      body: {'poll': {'question': 'Which day works?', 'options': ['Friday', 'Saturday', 'Sunday'], 'multiple': true}},
+      pollVotes: [MapEntry(0, ['1', '3']), MapEntry(1, ['3']), MapEntry(9, ['8'])],
+    );
+    chat.threads['10'] = Thread()..loaded = true..items = [poll];
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: MaterialApp(theme: buildTheme(Brightness.dark, bangla: false),
+        home: const ThreadScreen(conversationId: '10')),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View votes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Poll details'), findsOneWidget);
+    expect(find.text('2 people voted'), findsOneWidget);
+    expect(find.text('2 votes'), findsOneWidget);
+    expect(find.text('1 vote'), findsOneWidget);
+    expect(find.text('0 votes'), findsOneWidget);
+    expect(find.text('You'), findsOneWidget);
+    expect(find.text('Nadia'), findsNWidgets(2));
+    expect(chat.loadedProfileIds, isNot(contains('8')));
+
+    poll.pollVotes = [MapEntry(0, ['1'])];
+    chat.replaceMessages('10', [poll]);
+    await tester.pumpAndSettle();
+    expect(find.text('1 person voted'), findsOneWidget);
+    expect(find.text('Nadia'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('View votes'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   for (final group in [false, true]) {
     testWidgets('reaction badge opens a filterable list of people (group: $group)', (tester) async {
@@ -353,6 +487,50 @@ void main() {
     }
   });
 
+  testWidgets('a media run starts with one clip that includes the picture corner', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2'});
+    chat.threads['10'] = Thread()..loaded = true..items = [
+      for (final (id, sender, minute) in [('11', '2', '00'), ('12', '2', '01'), ('13', '2', '10'), ('14', '1', '11')])
+        ChatMessage(id: id, conversationId: '10', senderId: sender, senderDeviceId: '3',
+          kind: 'image', createdAt: '2026-12-03T10:$minute:00Z',
+          body: {'attachments': [
+            {'mediaId': 'local-$id', 'width': 1.8, 'height': 1},
+            if (id == '14') {'mediaId': 'local-$id-second'},
+          ]},
+        ),
+    ];
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: const MaterialApp(home: ThreadScreen(conversationId: '10')),
+    ));
+    await tester.pumpAndSettle();
+    Finder bubble(String id) => find.byWidgetPredicate((w) => w is MessageBubble && w.message.id == id);
+    Finder clip(String id) => find.descendant(of: bubble(id), matching: find.byType(ClipPath));
+    expect(bubble('12'), findsOneWidget);
+    expect(clip('12'), findsNothing);
+    for (final (id, mine) in [('13', false), ('14', true)]) {
+      final widget = tester.widget<ClipPath>(clip(id));
+      final size = tester.getSize(clip(id));
+      final cornerX = mine ? size.width - 3 : 3.0;
+      final bodyX = mine ? size.width - 8 : 8.0;
+      final shape = widget.clipper!.getClip(size);
+      expect(shape.contains(Offset(cornerX, 2)), isTrue);
+      expect(shape.contains(Offset(cornerX, 16)), isFalse);
+      expect(shape.contains(Offset(bodyX, 16)), isTrue);
+    }
+    final album = find.descendant(of: clip('14'), matching: find.byType(PhotoAlbum));
+    expect(tester.widget<PhotoAlbum>(album).radius, 0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('home search releases focus without clearing the query', (tester) async {
     final chat = _TestChat()..ready = true;
     addTearDown(tester.view.resetViewInsets);
@@ -545,10 +723,69 @@ void main() {
       home: MediaViewer(attachment: {'mediaId': 'unavailable'}, video: false),
     ));
     await tester.pump();
-    final safe = find.byWidgetPredicate((widget) => widget is SafeArea && !widget.top && widget.child is Center);
-    final bounds = tester.getRect(find.descendant(of: safe, matching: find.byType(Center)).first);
+    final bounds = tester.getRect(find.byKey(const ValueKey('media-viewer-viewport')));
+    expect(bounds.top, 24);
     expect(bounds.right, 692);
     expect(bounds.bottom, 312);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('media viewer opens the tapped album item, replies to it, swipes, and dismisses down', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 760);
+    addTearDown(tester.view.reset);
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2'});
+    chat.profiles['2'] = Profile({'id': '2', 'displayName': 'Nadia'});
+    final album = ChatMessage(id: '11', conversationId: '10', senderId: '2', senderDeviceId: '3',
+      kind: 'image', createdAt: '2026-12-09T10:00:00Z', body: {'attachments': [
+        {'mediaId': '31', 'name': 'first.jpg', 'key': 'ready'},
+        {'mediaId': '32', 'name': 'second.jpg', 'key': 'ready'},
+      ]},
+    );
+    final next = ChatMessage(id: '12', conversationId: '10', senderId: '1', senderDeviceId: '3',
+      kind: 'image', createdAt: '2026-12-09T10:01:00Z', body: {'attachments': [
+        {'mediaId': '33', 'name': 'next.jpg', 'key': 'ready'},
+      ]},
+    );
+    chat.threads['10'] = Thread()..loaded = true..items = [album, next];
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: const MaterialApp(home: ThreadScreen(conversationId: '10')),
+    ));
+    await tester.pumpAndSettle();
+    final second = find.byWidgetPredicate((widget) {
+      final key = widget.key;
+      return key is ValueKey && key.value == '32';
+    });
+    await tester.tap(second);
+    await tester.pumpAndSettle();
+    MediaViewer viewer() => tester.widget<MediaViewer>(find.byType(MediaViewer));
+    expect(viewer().attachment['mediaId'], '32');
+    expect(viewer().title, 'Nadia');
+    expect(find.byTooltip('Media details'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Reply'), 'This one works');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send reply'));
+    await tester.pumpAndSettle();
+    expect(chat.sentReplies, [('This one works', '11', '32')]);
+    final viewport = find.byKey(const ValueKey('media-viewer-viewport'));
+    await tester.drag(viewport, const Offset(-150, 0));
+    await tester.pumpAndSettle();
+    expect(viewer().attachment['mediaId'], '33');
+    await tester.drag(viewport, const Offset(150, 0));
+    await tester.pumpAndSettle();
+    expect(viewer().attachment['mediaId'], '32');
+    await tester.drag(viewport, const Offset(0, 90));
+    await tester.pumpAndSettle();
+    expect(find.byType(MediaViewer), findsOneWidget);
+    await tester.dragFrom(tester.getTopLeft(viewport) + const Offset(180, 145), const Offset(0, 390));
+    await tester.pumpAndSettle();
+    expect(find.byType(MediaViewer), findsNothing);
+    expect(find.byType(ThreadScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -569,6 +806,10 @@ void main() {
       ]))),
     ));
     expect(find.byTooltip('Download'), findsOneWidget);
+    expect(tester.getCenter(find.byTooltip('Download')).dx, greaterThan(tester.getCenter(find.text('notes.pdf')).dx));
+    final openArea = find.ancestor(of: find.text('notes.pdf'), matching: find.byType(InkWell));
+    expect(openArea, findsOneWidget);
+    expect(find.descendant(of: openArea, matching: find.byTooltip('Download')), findsNothing);
     expect(find.text('Sending…'), findsOneWidget);
     await tester.tap(find.byTooltip('Download'));
     await tester.pump();

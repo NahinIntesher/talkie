@@ -1,9 +1,9 @@
 {
-  "version": 4060,
-  "versionName": "0.1.10",
+  "version": 4061,
+  "versionName": "0.1.11",
   "minimumSupportedBuild": 4060,
-  "sizeBytes": 66614098,
-  "sha256": "2699970374e924cab27b64381b5364a5995d939b051fbaa80a0c3192a2872039",
+  "sizeBytes": 66721138,
+  "sha256": "a09508c46adacc68cf176e15841be3e8d83da54c92d5f9bb43c7879dc103812d",
   "abis": [
     "armeabi-v7a",
     "arm64-v8a",
@@ -11,14 +11,14 @@
   ],
   "notes": {
     "bn": [
-      "চ্যাটে কে কোন ইমোজি দিয়েছেন দেখুন ও ইমোজি দিয়ে ফিল্টার করুন",
-      "@all ও নিজের মেনশন আলাদা করে দেখুন",
-      "সর্বশেষ যোগ দেওয়া মিটিং সবার আগে, কলের তালিকা ও স্টার্টআপ আরও পরিষ্কার"
+      "চ্যাটে লিংক শেয়ার করলে থাম্বনেইল ও পেজের তথ্য দেখুন",
+      "ভয়েস নোট রেকর্ড ও প্লেব্যাকের নতুন নিয়ন্ত্রণ এবং মিডিয়া ভলিউম শূন্য থাকলে সংকেত",
+      "ছবি ও ভিডিও পূর্ণস্ক্রিনে দেখুন, পোলের ভোট দেখুন এবং চ্যাট থেকে ডকুমেন্ট ডাউনলোড করুন"
     ],
     "en": [
-      "See who reacted to each chat message and filter by emoji",
-      "Group mentions stand out, with highlights for @all and mentions of you",
-      "Your last joined meeting appears first, with cleaner call history and a smaller startup logo"
+      "See thumbnails and page details when sharing links in chat",
+      "Record and play voice notes with more controls, and get a hint when Android media volume is muted",
+      "Open photos and videos full screen, view poll votes and download documents from chat"
     ]
   }
 }

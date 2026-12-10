@@ -25,7 +25,7 @@ if ($manifest.versionName -match '^(\d+)\.(\d+)\.(\d+)$') {
     $published = [version]$manifest.versionName
     if ([version]"$major.$minorPart.$patch" -lt $published) { $major = $published.Major; $minorPart = $published.Minor; $patch = $published.Build }
 }
-if ($Minor) { $minorPart += 1; $patch = 0 } else { $patch += 1 }
+if ($Minor -or $patch -ge 20) { $minorPart += 1; $patch = 0 } else { $patch += 1 }
 $name = "$major.$minorPart.$patch"
 
 if ($DryRun) { Write-Output "Next release: $name (build $build)"; return }
