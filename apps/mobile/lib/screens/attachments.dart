@@ -1035,102 +1035,164 @@ Map<int, List<String>> _pollVotes(ChatMessage message, int optionCount, bool mul
   };
 }
 
-class PollView extends StatelessWidget {
-  const PollView({super.key, required this.message, required this.mine});
+class PollView extends StatefulWidget {
+  const PollView({super.key, required this.message, required this.mine, this.meta});
   final ChatMessage message;
   final bool mine;
+  final Widget? meta;
+
+  static Color surface(BuildContext context, bool mine) => mine
+      ? Color.alphaBlend(ChatThemeScope.of(context).bubble.withValues(alpha: .2), context.palette.surface)
+      : context.palette.surface;
+
+  @override
+  State<PollView> createState() => _PollViewState();
+}
+
+class _PollViewState extends State<PollView> {
+  bool saving = false;
+
+  Future<void> _vote(List<int> next) async {
+    if (saving) return;
+    final chat = context.read<Chat>();
+    final t = context.read<Prefs>().t;
+    final message = widget.message;
+    setState(() => saving = true);
+    try {
+      await chat.vote(message.conversationId, message.id, next);
+    } catch (_) {
+      if (mounted) showMessage(context, t('ভোট সেভ হয়নি। আবার চেষ্টা করুন।', 'Couldn’t save your vote. Try again.'), error: true);
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final chat = context.read<Chat>();
     final prefs = context.read<Prefs>();
+    final t = prefs.t;
     final p = context.palette;
+    final message = widget.message;
     final poll = message.poll!;
     final options = List<String>.from(poll['options'] as List);
     final multiple = poll['multiple'] == true;
     final votes = _pollVotes(message, options.length, multiple);
-    final voters = votes.values.expand((u) => u).toSet().length;
-    final mineSelected = votes.entries.where((e) => e.value.contains(chat.me)).map((e) => e.key).toSet();
-    final fg = mine ? ChatThemeScope.of(context).ink : p.text;
+    final voters = votes.values.expand((ids) => ids).toSet().length;
+    final chosen = votes.entries.where((entry) => entry.value.contains(chat.me)).map((entry) => entry.key).toSet();
+    final surface = PollView.surface(context, widget.mine);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final accent = dark ? const Color(0xffffc735) : const Color(0xff895200);
+    final selectedSurface = Color.alphaBlend(accent.withValues(alpha: .12), surface);
+    final outline = Color.alphaBlend(p.text.withValues(alpha: .21), surface);
+    final footer = Color.alphaBlend(p.surface.withValues(alpha: .55), surface);
+
     return SizedBox(
-      width: 250,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(poll['question'] as String? ?? '', style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 16)),
-        const SizedBox(height: 3),
-        Text(
-          multiple ? prefs.t('এক বা একাধিক বেছে নিন', 'Select one or more') : prefs.t('একটি বেছে নিন', 'Select one'),
-          style: TextStyle(color: mine ? ChatThemeScope.of(context).meta : p.muted, fontSize: 12),
-        ),
-        const SizedBox(height: 6),
-        for (var i = 0; i < options.length; i++)
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: message.local != null
-                ? null
-                : () {
-                    final next = {...mineSelected};
-                    if (next.contains(i)) {
-                      next.remove(i);
-                    } else {
-                      if (!multiple) next.clear();
-                      next.add(i);
-                    }
-                    chat.vote(message.conversationId, message.id, next.toList()).catchError((_) {});
-                  },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(children: [
-                Icon(mineSelected.contains(i) ? LucideIcons.circleCheck : LucideIcons.circle, size: 20, color: mine ? fg : p.brand),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Expanded(child: Text(options[i], style: TextStyle(color: fg, fontWeight: FontWeight.w400))),
-                      Text(digits('${votes[i]?.length ?? 0}', prefs), style: TextStyle(color: fg, fontWeight: FontWeight.w700)),
-                    ]),
-                    const SizedBox(height: 4),
-                    LinearProgressIndicator(
-                      value: voters == 0 ? 0 : (votes[i]?.length ?? 0) / voters,
-                      minHeight: 5,
-                      borderRadius: BorderRadius.circular(9),
-                      color: mine ? fg : p.brand,
-                      backgroundColor: mine ? fg.withValues(alpha: 0.16) : p.surface3,
+      width: 304,
+      child: Material(
+        color: surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13), side: BorderSide(color: outline)),
+        clipBehavior: Clip.antiAlias,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(poll['question'] as String? ?? '', style: TextStyle(color: p.text, fontSize: 16, fontWeight: FontWeight.w600, height: 1.38)),
+              const SizedBox(height: 4),
+              Row(children: [
+                Icon(multiple ? LucideIcons.listChecks : LucideIcons.circleDot, size: 14, color: p.muted),
+                const SizedBox(width: 5),
+                Expanded(child: Text(multiple ? t('এক বা একাধিক বেছে নিন', 'Select one or more') : t('একটি বেছে নিন', 'Select one'),
+                  style: TextStyle(color: p.muted, fontSize: 12))),
+              ]),
+            ]),
+          ),
+          for (var index = 0; index < options.length; index++)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(7, 0, 7, 4),
+              child: Semantics(
+                selected: chosen.contains(index),
+                button: true,
+                child: Material(
+                  color: chosen.contains(index) ? selectedSurface : surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                    side: BorderSide(color: chosen.contains(index) ? outline : Colors.transparent),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: message.local != null || saving ? null : () {
+                      final next = {...chosen};
+                      if (!next.remove(index)) {
+                        if (!multiple) next.clear();
+                        next.add(index);
+                      }
+                      unawaited(_vote(next.toList()));
+                    },
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 46),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                      child: Row(children: [
+                        Container(
+                          width: 18, height: 18,
+                          decoration: BoxDecoration(
+                            color: chosen.contains(index) ? accent : Colors.transparent,
+                            borderRadius: BorderRadius.circular(multiple ? 4 : 99),
+                            border: Border.all(color: chosen.contains(index) ? accent : p.muted),
+                          ),
+                          child: chosen.contains(index) ? Icon(LucideIcons.check, size: 12, color: dark ? const Color(0xff211400) : Colors.white) : null,
+                        ),
+                        const SizedBox(width: 9),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [
+                            Expanded(child: Text(options[index], style: TextStyle(color: p.text, height: 1.35))),
+                            const SizedBox(width: 6),
+                            Text(digits((votes[index]?.length ?? 0).toString(), prefs), style: TextStyle(color: p.muted, fontSize: 12)),
+                          ]),
+                          const SizedBox(height: 5),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(9),
+                            child: LinearProgressIndicator(
+                              value: voters == 0 ? 0 : (votes[index]?.length ?? 0) / voters,
+                              minHeight: 4,
+                              color: accent,
+                              backgroundColor: Color.alphaBlend(accent.withValues(alpha: .2), surface),
+                            ),
+                          ),
+                        ])),
+                      ]),
                     ),
-                  ]),
+                  ),
+                ),
+              ),
+            ),
+          if (widget.meta case final meta?)
+            Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              child: Align(alignment: Alignment.centerRight, child: meta)),
+          if (message.local == null)
+            Material(
+              color: footer,
+              child: Column(children: [
+                Divider(height: 1, color: outline),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton(
+                    style: TextButton.styleFrom(foregroundColor: accent, minimumSize: const Size(0, 44)),
+                    onPressed: () => showModalBottomSheet<void>(
+                      context: context,
+                      useSafeArea: true,
+                      isScrollControlled: true,
+                      showDragHandle: true,
+                      backgroundColor: p.surface,
+                      builder: (_) => _PollDetails(conversationId: message.conversationId, messageId: message.id),
+                    ),
+                    child: Text(t('ভোট দেখুন', 'View votes'), style: const TextStyle(fontWeight: FontWeight.w600)),
+                  ),
                 ),
               ]),
             ),
-          ),
-      ]),
-    );
-  }
-}
-
-class PollVotesButton extends StatelessWidget {
-  const PollVotesButton({super.key, required this.message, required this.mine});
-  final ChatMessage message;
-  final bool mine;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final color = mine ? ChatThemeScope.of(context).ink : p.brand;
-    final t = context.read<Prefs>().t;
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Column(children: [
-        Divider(color: mine ? color.withValues(alpha: 0.22) : p.border),
-        SizedBox(
-          width: double.infinity,
-          child: TextButton(
-            style: TextButton.styleFrom(foregroundColor: color),
-            onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(
-              builder: (_) => _PollDetails(conversationId: message.conversationId, messageId: message.id),
-            )),
-            child: Text(t('ভোট দেখুন', 'View votes')),
-          ),
-        ),
-      ]),
+        ]),
+      ),
     );
   }
 }
@@ -1155,9 +1217,9 @@ class _PollDetailsState extends State<_PollDetails> {
     final message = chat.threads[widget.conversationId]?.items.where((m) => m.id == widget.messageId && !m.deleted).firstOrNull;
     final poll = message?.poll;
     if (message == null || poll == null) {
-      return Scaffold(
-        appBar: AppBar(title: Text(t('পোলের বিস্তারিত', 'Poll details'))),
-        body: Center(child: Text(t('পোলটি আর দেখা যাচ্ছে না', 'This poll is no longer available'))),
+      return SafeArea(
+        child: Padding(padding: const EdgeInsets.all(24),
+          child: Text(t('পোলটি আর দেখা যাচ্ছে না', 'This poll is no longer available'))),
       );
     }
 
@@ -1171,11 +1233,20 @@ class _PollDetailsState extends State<_PollDetails> {
       });
     }
 
-    return Scaffold(
-      appBar: AppBar(title: Text(t('পোলের বিস্তারিত', 'Poll details'))),
-      body: SafeArea(
-        top: false,
-        child: CustomScrollView(
+    return FractionallySizedBox(
+      heightFactor: .78,
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 10, 4),
+          child: Row(children: [
+            Expanded(child: Text(t('পোলের বিস্তারিত', 'Poll details'), style: Theme.of(context).textTheme.titleLarge)),
+            IconButton(tooltip: t('বন্ধ করুন', 'Close'), icon: const Icon(LucideIcons.x), onPressed: () => Navigator.pop(context)),
+          ]),
+        ),
+        Divider(height: 1, color: p.border),
+        Expanded(child: SafeArea(
+          top: false,
+          child: CustomScrollView(
           slivers: [
             SliverToBoxAdapter(child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
@@ -1190,8 +1261,9 @@ class _PollDetailsState extends State<_PollDetails> {
             for (final (index, option) in options.indexed)
               _option(option, votes[index] ?? const [], chat, prefs, p),
           ],
-        ),
-      ),
+          ),
+        )),
+      ]),
     );
   }
 
@@ -1200,12 +1272,14 @@ class _PollDetailsState extends State<_PollDetails> {
     final count = digits('${ids.length}', prefs);
     return SliverPadding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-      sliver: SliverList.builder(
-        itemCount: ids.length + 1,
+      sliver: DecoratedSliver(
+        decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(13), border: Border.all(color: p.border)),
+        sliver: SliverList.builder(
+        itemCount: ids.isEmpty ? 2 : ids.length + 1,
         itemBuilder: (_, index) {
           if (index == 0) {
             return DecoratedBox(
-              decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(14)),
+              decoration: BoxDecoration(color: p.surface2, borderRadius: const BorderRadius.vertical(top: Radius.circular(13))),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 child: Row(children: [
@@ -1216,15 +1290,26 @@ class _PollDetailsState extends State<_PollDetails> {
               ),
             );
           }
+          if (ids.isEmpty) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              child: Text(t('এখনও কেউ ভোট দেননি', 'No votes yet'), style: TextStyle(color: p.muted, fontSize: 13)),
+            );
+          }
           final id = ids[index - 1];
           final profile = chat.profiles[id];
           final name = id == chat.me ? t('আপনি', 'You') : profile?.name ?? t('অজানা ব্যবহারকারী', 'Unknown user');
-          return ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-            leading: Avatar(name: name, url: profile?.avatarUrl, size: 36),
-            title: Text(name, style: TextStyle(color: p.text, fontWeight: FontWeight.w400)),
-          );
+          return Column(mainAxisSize: MainAxisSize.min, children: [
+            Divider(height: 1, color: p.border),
+            ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              leading: Avatar(name: name, url: profile?.avatarUrl, size: 32),
+              title: Text(name, style: TextStyle(color: p.text, fontWeight: FontWeight.w400)),
+            ),
+          ]);
         },
+        ),
       ),
     );
   }

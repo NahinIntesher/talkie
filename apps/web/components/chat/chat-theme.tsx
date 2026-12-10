@@ -63,14 +63,8 @@ function receiptNeedsOutline(ink: string, bubble: string) {
   return ratio > 1 / 3 && ratio < 3;
 }
 
-const receiptStyles = Object.fromEntries(presetKeys.map((id) => {
-  const [light, dark] = presets[id].bubble;
-  const lightInk = receiptNeedsOutline('#14567d', light!) ? '#c7f0ff' : '#14567d';
-  return [id, {
-    ink: `light-dark(${lightInk}, #52f5ff)`,
-    outline: `light-dark(${receiptNeedsOutline(lightInk, light!) ? '#173748' : 'transparent'}, ${receiptNeedsOutline('#52f5ff', dark!) ? '#173748' : 'transparent'})`,
-  }];
-})) as Record<Preset, { ink: string; outline: string }>;
+const receiptOutlines = Object.fromEntries(presetKeys.map((id) => [id, presets[id].bubble
+  .map((fill) => receiptNeedsOutline('#36c6ff', fill) ? 'var(--chat-receipt-outline-ink)' : 'transparent').join(', ')])) as Record<Preset, string>;
 
 const mentionInks = Object.fromEntries(presetKeys.map((id) => [id, presets[id].bubble.map((fill) => {
   const level = luminance(fill);
@@ -87,8 +81,7 @@ export function chatThemeStyle(preset: Preset, preview = false): CSSProperties {
     '--bubble-out-mention': `light-dark(${mentionInks[preset]})`,
     '--bubble-out-meta': preset === 'gold' ? 'light-dark(#634020, #ffffff)' : 'var(--bubble-out-text)',
     '--bubble-out-inset': preset === 'gold' ? 'light-dark(#1c1200, #000000)' : 'var(--bubble-out-text)',
-    '--bubble-receipt-ink': receiptStyles[preset].ink,
-    '--bubble-receipt-outline': receiptStyles[preset].outline,
+    '--bubble-receipt-outline': `light-dark(${receiptOutlines[preset]})`,
     '--chat-doodle': preset === 'gold' ? 'var(--gold-chat-doodle)' : 'doodle' in theme ? `url('/chat-wallpapers/${preset}.png')` : 'initial',
     '--chat-doodle-size': preset === 'gold' ? (preview ? '52px 49px' : '104px 98px') : 'doodle' in theme ? (preview ? '57.6px 54.4px' : '115.2px 108.8px') : '26px 26px',
   } as CSSProperties;

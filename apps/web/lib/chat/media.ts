@@ -97,12 +97,28 @@ export async function uploadPhoto(file: Blob, purpose: 'avatar' | 'group_avatar'
 // ───────── Download ─────────
 
 const cache = new Map<string, Promise<string>>();
+const available = new Set<string>();
+const cacheListeners = new Set<() => void>();
 type CachedRef = Pick<AttachmentRef, 'mediaId' | 'key' | 'header'>;
 const cacheKey = (ref: CachedRef) => JSON.stringify([ref.mediaId, ref.key, ref.header]);
 
 export function clearAttachmentCache() {
   for (const job of cache.values()) void job.then((url) => URL.revokeObjectURL(url), () => {});
   cache.clear();
+  available.clear();
+  for (const listener of cacheListeners) listener();
+}
+
+export function subscribeAttachmentCache(listener: () => void) {
+  cacheListeners.add(listener);
+  return () => { cacheListeners.delete(listener); };
+}
+
+export const attachmentAvailable = (ref: CachedRef) => available.has(cacheKey(ref));
+
+function markAvailable(key: string) {
+  available.add(key);
+  for (const listener of cacheListeners) listener();
 }
 
 export function embeddedThumb(value: unknown): string | undefined {
@@ -153,7 +169,10 @@ export function openAttachment(ref: AttachmentRef, onProgress?: (fraction: numbe
     return URL.createObjectURL(new Blob(out, { type: ref.mime }));
   })();
   cache.set(key, job);
-  void job.catch(() => { if (cache.get(key) === job) cache.delete(key); });
+  void job.then(
+    () => { if (cache.get(key) === job) markAvailable(key); },
+    () => { if (cache.get(key) === job) cache.delete(key); },
+  );
   return job;
 }
 
@@ -164,7 +183,9 @@ export function cachedAttachment(ref: CachedRef): Promise<string> | undefined {
 /** Lets the sender see their own attachment at once, without downloading it again. */
 export function primeAttachment(ref: CachedRef, blob: Blob) {
   const key = cacheKey(ref);
-  if (!cache.has(key)) cache.set(key, Promise.resolve(URL.createObjectURL(blob)));
+  if (cache.has(key)) return;
+  cache.set(key, Promise.resolve(URL.createObjectURL(blob)));
+  markAvailable(key);
 }
 
 // ───────── Preparing files ─────────

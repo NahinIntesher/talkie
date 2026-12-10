@@ -40,10 +40,10 @@
   --bubble-out-text: #1c1200;
   --bubble-out-meta: #634020;
   --bubble-out-inset: #1c1200;
-  --chat-receipt-seen: #14567d;
-  --chat-receipt-on-media: #c7f0ff;
-  --bubble-receipt-ink: var(--chat-receipt-seen);
-  --bubble-receipt-outline: transparent;
+  --chat-receipt-seen: #36c6ff;
+  --chat-receipt-outline-ink: #06131e;
+  --chat-receipt-outline: var(--chat-receipt-outline-ink);
+  --bubble-receipt-outline: var(--chat-receipt-outline);
   /* Shades of the own-bubble text colour, for marks inside your own messages (play button, waveform, poll bars). */
   --bubble-ink-12: color-mix(in srgb, var(--bubble-out-text) 12%, transparent);
   --bubble-ink-20: color-mix(in srgb, var(--bubble-out-text) 20%, transparent);
@@ -95,8 +95,7 @@
   --bubble-out-text: #ffffff;
   --bubble-out-meta: #ffffff;
   --bubble-out-inset: #000000;
-  --chat-receipt-seen: #52f5ff;
-  --chat-receipt-on-media: var(--chat-receipt-seen);
+  --chat-receipt-outline: transparent;
   --bubble-receipt-outline: transparent;
   /* Shades of the own-bubble text colour, for marks inside your own messages (play button, waveform, poll bars). */
   --bubble-ink-12: color-mix(in srgb, var(--bubble-out-text) 12%, transparent);
@@ -238,8 +237,9 @@
   .chat-bubble-surface .chat-mention-highlight {
     color: light-dark(#573400, #ffe091);
     background-color: light-dark(#ffefbd, #493612);
-    border-radius: 0.4em;
-    padding-inline: 0.2em;
+    border-radius: 999px;
+    padding: 0.065em 0.34em;
+    -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
   }
   .chat-bubble-first::before {

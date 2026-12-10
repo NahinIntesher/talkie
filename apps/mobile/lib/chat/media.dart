@@ -29,7 +29,7 @@ class Media {
     await api.post('/media/uploads/$mediaId/complete');
     _checkDevice(device);
     final key = _cacheKey(mediaId, encrypted.key, encrypted.header);
-    await _writeCached(device, key, bytes);
+    await _writeCached(device, key, mediaId, bytes);
     return (mediaId: mediaId, key: encrypted.key, header: encrypted.header);
   }
 
@@ -53,6 +53,8 @@ class Media {
   }
 
   static final _jobs = <String, Future<File>>{};
+  static final _cacheChanges = StreamController<String>.broadcast();
+  static Stream<String> get cacheChanges => _cacheChanges.stream;
 
   static final _id = RegExp(r'^[1-9][0-9]{0,19}$');
   static String _cacheDevice() {
@@ -78,7 +80,7 @@ class Media {
     if (await dir.exists()) await dir.delete(recursive: true);
   }
 
-  static Future<File> _writeCached(String device, String key, Uint8List bytes) async {
+  static Future<File> _writeCached(String device, String key, String mediaId, Uint8List bytes) async {
     final dir = await _cacheDirectory(device);
     _checkDevice(device);
     await dir.create(recursive: true);
@@ -86,7 +88,25 @@ class Media {
     final file = File('${dir.path}/$key');
     await file.writeAsBytes(bytes, flush: true);
     _checkDevice(device);
+    _cacheChanges.add(mediaId);
     return file;
+  }
+
+  /// Check the local decrypted file without fetching its thumbnail or downloading it.
+  static Future<bool> hasCached(Json ref) async {
+    try {
+      final id = ref['mediaId'] as String;
+      if (!_id.hasMatch(id)) return false;
+      final device = _cacheDevice();
+      final key = _cacheKey(id, ref['key'] as String, ref['header'] as String);
+      final dir = await _cacheDirectory(device);
+      _checkDevice(device);
+      final size = (await File('${dir.path}/$key').stat()).size;
+      final expected = ref['size'];
+      return size > 0 && (expected is! int || expected <= 0 || size == expected);
+    } catch (_) {
+      return false;
+    }
   }
 
   /// The decrypted file on disk (downloaded once, then kept in the app's cache folder).
@@ -106,7 +126,7 @@ class Media {
       final data = await api.getBytes('/media/files/$mediaId');
       _checkDevice(device);
       final plain = await Crypto.instance.decryptFile(data, key, header);
-      return _writeCached(device, cacheKey, plain);
+      return _writeCached(device, cacheKey, mediaId, plain);
     }();
     try {
       final file = await job;

@@ -1,12 +1,12 @@
 'use client';
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
 import { AlertCircle, Ban, ChevronDown, Clock, Copy, ExternalLink, Info, Link2, Lock, MessageCircle, Pencil, Pin, PinOff, Play, Reply, ReplyAll, SmilePlus, SquareCheck, Star, StarOff, Trash2 } from 'lucide-react';
-import { DELETE_FOR_EVERYONE_WINDOW_MS, EDIT_WINDOW_MS, readLinkPreview, type AttachmentRef, type LinkPreview, type PollBody } from '@talkie/contracts';
-import { DocumentAttachment, ImageAttachment, MediaGallery, PhotoAlbum, PollView, PollVotesButton, VideoAttachment, VoiceAttachment } from './attachments';
-import { cachedAttachment, embeddedThumb } from '@/lib/chat/media';
+import { DELETE_FOR_EVERYONE_WINDOW_MS, EDIT_WINDOW_MS, findMentions, readLinkPreview, readMentions, type AttachmentRef, type LinkPreview, type Mention, type PollBody } from '@talkie/contracts';
+import { DocumentAttachment, ImageAttachment, MediaGallery, PhotoAlbum, PollView, VideoAttachment, VoiceAttachment } from './attachments';
+import { attachmentAvailable, cachedAttachment, embeddedThumb, subscribeAttachmentCache } from '@/lib/chat/media';
 import { CallLine } from './call-line';
 import { ReactorsDialog } from './reactors';
 import { useI18n } from '@/lib/i18n';
@@ -17,6 +17,8 @@ import { previewText, systemText } from './text';
 import { canForward, canRetrySend, startDirect } from '@/lib/chat/engine';
 import { useRouter } from 'next/navigation';
 import { Avatar } from '@/components/ui/primitives';
+import { groupMentionAliases } from '@/lib/chat/mentions';
+import { MemberProfileDialog } from './member-profile';
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -35,28 +37,29 @@ export interface BubbleActions {
   select: (message: ChatMessage) => void;
 }
 
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 /** Tappable links and group mentions rendered inline with the original message text. */
-const linkify = (text: string, mentions: ReadonlyMap<string, boolean>) => {
-  const names = text.includes('@') ? [...mentions.keys()].sort((a, b) => b.length - a.length) : [];
-  const word = '[\\p{L}\\p{M}\\p{N}_@\\u200c\\u200d]';
-  const mention = names.length
-    ? new RegExp(`((?<!${word})@(?:${names.map(escapeRegExp).join('|')})(?!${word}))`, 'giu')
-    : null;
-  return text.split(/(https?:\/\/[^\s]+)/g).flatMap((part, index) =>
-    /^https?:\/\//.test(part) ? (
-      <a key={index} href={part} target="_blank" rel="noopener noreferrer nofollow" className="break-all underline underline-offset-2 hover:opacity-80">
-        {part}
-      </a>
-    ) : mention && part.includes('@') ? (
-      part.split(mention).map((piece, at) => at % 2 ? (
-        <strong key={`${index}-${at}`} className={clsx('chat-mention', mentions.get(piece.slice(1).toLowerCase()) && 'chat-mention-highlight')}>{piece}</strong>
-      ) : piece)
-    ) : (
-      part
-    ),
-  );
+const linkify = (text: string, mentions: readonly Mention[], me: string | undefined, onProfile: (userId: string) => void) => {
+  const spans: React.ReactNode[] = [];
+  const plain = (part: string, offset: number) => part.split(/(https?:\/\/[^\s]+)/g).forEach((piece, index) => {
+    spans.push(index % 2 ? (
+      <a key={'link-' + offset + '-' + index} href={piece} target="_blank" rel="noopener noreferrer nofollow"
+        className="break-all underline underline-offset-2 hover:opacity-80">{piece}</a>
+    ) : piece);
+  });
+  let at = 0;
+  for (const mention of mentions) {
+    plain(text.slice(at, mention.start), at);
+    const label = text.slice(mention.start, mention.end);
+    spans.push(mention.userId === 'all'
+      ? <strong key={mention.start} className="chat-mention chat-mention-highlight">{label}</strong>
+      : <button type="button" key={mention.start} onClick={() => onProfile(mention.userId)} className={clsx(
+        'chat-mention inline max-w-full text-left wrap-anywhere hover:underline focus-visible:underline',
+        mention.userId === me && 'chat-mention-highlight',
+      )}>{label}</button>);
+    at = mention.end;
+  }
+  plain(text.slice(at), at);
+  return spans;
 };
 
 const onlyEmoji = (text: string) => /^(\p{Extended_Pictographic}|\p{Emoji_Component}|\s){1,12}$/u.test(text) && [...text.replace(/\s/g, '')].length <= 6;
@@ -116,28 +119,29 @@ export const MessageBubble = memo(function MessageBubble({
   const router = useRouter();
   const groupMembers = state.members[conversationId];
   const me = state.me?.userId;
-  const mentions = useMemo(() => {
-    const names = new Map<string, boolean>();
-    if (!isGroup) return names;
-    for (const member of groupMembers ?? []) {
-      const profile = state.profiles[member.userId];
-      if (!profile) continue;
-      for (const label of [profile.displayName, profile.nickname, profile.username]) {
-        if (!label) continue;
-        const key = label.toLowerCase();
-        names.set(key, (names.get(key) ?? true) && member.userId === me);
-      }
-    }
-    return names.set('all', true);
-  }, [isGroup, groupMembers, me, state.profiles]);
+  const mentionAliases = useMemo(() => isGroup && message.body?.text?.includes('@') && !Array.isArray(message.body.mentions)
+    ? groupMentionAliases(state, conversationId) : new Map<string, string | null>(),
+    [isGroup, message.body, conversationId, groupMembers, state.profiles]);
   const mine = message.senderId === me;
   const [menu, setMenu] = useState(false);
   const [picker, setPicker] = useState(false);
   const [reactors, setReactors] = useState(false);
+  const [profileId, setProfileId] = useState<string | null>(null);
+  const closeProfile = useCallback(() => setProfileId(null), []);
   const closeReactors = useCallback(() => setReactors(false), []);
   const [upward, setUpward] = useState(false);
   const [gallery, setGallery] = useState<AttachmentRef | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const attachments = Array.isArray(message.body?.attachments) ? message.body.attachments as AttachmentRef[] : undefined;
+  const hasForwardFiles = !!attachments?.length && canForward(message);
+  const forwardReady = useSyncExternalStore(subscribeAttachmentCache,
+    () => hasForwardFiles && attachments!.every(attachmentAvailable), () => false);
+  const quickForward = forwardReady ? <button type="button" onClick={() => actions.forward(message)}
+    aria-label={locale === 'bn' ? 'ফরওয়ার্ড' : 'Forward'}
+    className={clsx('absolute top-1/2 z-20 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-surface text-muted shadow-soft hover:text-text',
+      mine ? 'right-full mr-1' : 'left-full ml-1')}>
+    <ReplyAll className="size-5 -scale-x-100" aria-hidden />
+  </button> : null;
 
   useEffect(() => {
     if (!menu && !picker) return;
@@ -171,9 +175,10 @@ export const MessageBubble = memo(function MessageBubble({
     if (!item.mediaId.startsWith('local-') || cachedAttachment(item)) setGallery(item);
   };
   const text = message.body?.text ?? '';
+  const mentions = isGroup ? readMentions(text, message.body?.mentions) ?? findMentions(text, mentionAliases) : [];
   const linkPreview = !deleted && message.kind === 'text' ? readLinkPreview(message.body?.linkPreview, text) : undefined;
-  const attachments = message.body?.attachments as AttachmentRef[] | undefined;
   const poll = message.body?.poll as PollBody | undefined;
+  const pollWithMeta = !deleted && !!poll && !text;
   const uploading = state.uploads[message.id] ?? null;
   const emojiOnly = !deleted && !!text && !attachments && onlyEmoji(text);
   // Photos and videos: with no caption the time sits on the picture, and with nothing else around them
@@ -218,15 +223,14 @@ export const MessageBubble = memo(function MessageBubble({
   const time = (
     <span className={clsx('flex flex-wrap items-center justify-end gap-1 text-[0.68rem] select-none', photo
       ? clsx('pointer-events-none absolute bottom-1.5 z-10 max-w-[calc(100%_-_26px)] font-semibold text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.6)]', mediaTail && mine ? 'right-4' : 'right-2.5')
-      : 'ml-auto mt-1 w-fit', !photo && (gold ? 'text-[var(--bubble-out-meta)]' : 'text-muted'), emojiOnly && 'rounded-full bg-surface/90 px-2 py-0.5 text-subtle')}>
+      : 'ml-auto mt-1 w-fit', !photo && (gold && !pollWithMeta ? 'text-[var(--bubble-out-meta)]' : 'text-muted'), emojiOnly && 'rounded-full bg-surface/90 px-2 py-0.5 text-subtle')}>
       {message.starred && <Star className="size-3 fill-current" aria-label={s.star} />}
       {message.expiresAt && <Clock className="size-3" aria-hidden />}
       {message.editedAt && !deleted && <span>{s.edited}</span>}
       <time dateTime={message.createdAt}>{timeOf(message.createdAt, locale)}</time>
       {mine && !deleted && (message.local === 'failed' ? <AlertCircle className="size-3.5" /> : <Ticks
         state={state} conversationId={conversationId} messageId={message.id}
-        seenColor={photo ? 'var(--chat-receipt-on-media)' : emojiOnly ? undefined : 'var(--bubble-receipt-ink)'}
-        seenOutline={photo || emojiOnly ? undefined : 'var(--bubble-receipt-outline)'} />)}
+        seenOutline={photo ? 'var(--chat-receipt-outline-ink)' : emojiOnly || pollWithMeta ? undefined : 'var(--bubble-receipt-outline)'} />)}
     </span>
   );
 
@@ -249,7 +253,7 @@ export const MessageBubble = memo(function MessageBubble({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           className={clsx(
             'relative min-w-[5rem] max-w-full text-[0.95rem] leading-relaxed chat-bubble-surface',
-            bare ? '!bg-transparent p-0 !shadow-none' : media ? 'p-1' : 'px-3 pt-1.5 pb-1',
+            bare ? '!bg-transparent p-0 !shadow-none' : media || pollWithMeta ? 'p-1' : 'px-3 pt-1.5 pb-1',
             emojiOnly && '!bg-transparent px-1 !shadow-none',
             gold ? 'chat-bubble-out text-[var(--bubble-out-text)]' : 'chat-bubble-in text-text',
             !emojiOnly && !bare && firstOfRun && 'chat-bubble-first',
@@ -258,7 +262,7 @@ export const MessageBubble = memo(function MessageBubble({
             message.local === 'failed' && 'ring-2 ring-danger/60',
           )}
         >
-          {named && <p className={clsx('text-[0.8rem] font-medium', bare ? 'mb-1 px-1' : 'mb-0.5', photo && !bare && 'px-1.5', senderTone(message.senderId))}>{nameOf(state, message.senderId, s.you)}</p>}
+          {named && <button type="button" onClick={() => setProfileId(message.senderId)} className={clsx('block text-left text-[0.8rem] font-medium hover:underline focus-visible:underline', bare ? 'mb-1 px-1' : 'mb-0.5', photo && !bare && 'px-1.5', senderTone(message.senderId))}>{nameOf(state, message.senderId, s.you)}</button>}
           {message.forwardedCount > 0 && !deleted && (
             <p className="mb-0.5 flex items-center gap-1 text-xs font-medium">
               <ReplyAll className="size-3.5 -scale-x-100" aria-hidden />
@@ -284,7 +288,8 @@ export const MessageBubble = memo(function MessageBubble({
             </p>
           ) : message.body ? (
             <>
-              {media && attachments ? <div className={clsx('relative overflow-hidden',
+              {media && attachments ? <div className="relative">
+                <div className={clsx('relative overflow-hidden',
                 mediaTail ? (mine ? 'chat-media-tail-out' : 'chat-media-tail-in') : bare ? 'rounded-[1.125rem]' : 'rounded-[0.875rem]')}>
                 {attachments.length > 1
                   ? <PhotoAlbum attachments={attachments} uploading={uploading} kind={message.kind} onOpen={openMedia} />
@@ -294,7 +299,10 @@ export const MessageBubble = memo(function MessageBubble({
                 {gallery && <MediaGallery conversationId={conversationId} messageId={message.id} kind={message.kind} attachment={gallery} onClose={() => setGallery(null)} />}
                 {photo && <span className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-b from-transparent to-black/45" aria-hidden />}
                 {photo && time}
-              </div> : attachments?.map((attachment) =>
+                </div>
+                {quickForward}
+              </div> : !!attachments?.length && <div className="relative">
+                {attachments.map((attachment) =>
                 message.kind === 'video' ? (
                   <VideoAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} />
                 ) : message.kind === 'voice' ? (
@@ -303,10 +311,12 @@ export const MessageBubble = memo(function MessageBubble({
                 ) : (
                   <DocumentAttachment key={attachment.mediaId} attachment={attachment} uploading={uploading} mine={gold} delivery={message.local} />
                 ),
-              )}
-              {poll && <PollView poll={poll} conversationId={conversationId} messageId={message.id} votes={message.pollVotes ?? []} mine={mine} />}
+                )}
+                {quickForward}
+              </div>}
+              {poll && <PollView poll={poll} conversationId={conversationId} messageId={message.id} votes={message.pollVotes ?? []} mine={mine} meta={pollWithMeta ? time : undefined} />}
               {linkPreview && <LinkPreviewCard key={linkPreview.url} preview={linkPreview} mine={mine} />}
-              {text && <p className={clsx('break-words font-normal [letter-spacing:normal] whitespace-pre-wrap', media && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text, mentions)}</p>}
+              {text && <p className={clsx('break-words font-normal [letter-spacing:normal] whitespace-pre-wrap', media && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text, mentions, me, setProfileId)}</p>}
             </>
           ) : (
             <p className="flex items-center gap-1.5 text-[0.9rem] leading-snug">
@@ -314,8 +324,7 @@ export const MessageBubble = memo(function MessageBubble({
               {message.unreadable === 'not_for_this_device' ? s.notForDevice : s.decryptFailed}
             </p>
           )}
-          {!photo && !voiceWithMeta && <span className={clsx(media && 'block px-1.5')}>{time}</span>}
-          {!deleted && poll && <PollVotesButton poll={poll} votes={message.pollVotes ?? []} mine={mine} />}
+          {!photo && !voiceWithMeta && !pollWithMeta && <span className={clsx(media && 'block px-1.5')}>{time}</span>}
         </motion.div>
 
         {message.local === 'failed' && (
@@ -330,7 +339,7 @@ export const MessageBubble = memo(function MessageBubble({
             onClick={() => setReactors(true)}
             aria-label={locale === 'bn' ? 'রিঅ্যাকশন দেখুন' : 'See reactions'}
             aria-haspopup="dialog"
-            className="flex min-h-9 min-w-11 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-brand"
+            className="relative z-10 mx-1 -mt-1.5 flex min-h-9 min-w-11 items-start justify-center rounded-full focus-visible:outline-2 focus-visible:outline-brand"
           >
             <span className={clsx('flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-sm transition-colors hover:bg-surface-2', myReaction && 'ring-1 ring-brand/40')}>
               {message.reactions.slice(0, 3).map((reaction) => <span key={reaction.emoji}>{reaction.emoji}</span>)}
@@ -339,6 +348,7 @@ export const MessageBubble = memo(function MessageBubble({
           </button>
         )}
         {reactors && <ReactorsDialog message={message} onClose={closeReactors} onRemove={() => actions.react(message, null)} />}
+        {profileId && <MemberProfileDialog key={profileId} userId={profileId} onClose={closeProfile} />}
 
         {/* Hover actions */}
         {!deleted && !local && (

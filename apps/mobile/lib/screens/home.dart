@@ -33,6 +33,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const _meetLink = MethodChannel('talkie/meet-link');
   int tab = 0;
+  final chatsKey = GlobalKey<ChatsScreenState>();
   final replies = ReplyListener();
 
   @override
@@ -142,10 +143,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final unread = context.select<Chat, int>((c) => c.unreadChats);
     final p = context.palette;
     final freshStatus = context.select<Statuses, bool>((s) => s.groups.any((g) => !g.allViewed && !s.muted.contains(g.ownerId)));
-    final pages = [const ChatsScreen(), const StatusScreen(), const CallsScreen(), MeetScreen(active: tab == 3)];
+    final pages = [ChatsScreen(key: chatsKey, homeTabActive: tab == 0), const StatusScreen(), const CallsScreen(), MeetScreen(active: tab == 3)];
     final ongoing = context.select<Calls, bool>((c) => c.phase != null) || context.select<MeetingHub, bool>((h) => h.current?.room != null);
     return PopScope(canPop: !ongoing, onPopInvokedWithResult: (popped, _) {
-      if (!popped && ongoing) CallOverlay.native.invokeMethod<void>('background');
+      if (popped || (tab == 0 && (chatsKey.currentState?.dismissLocalBackState() ?? false))) return;
+      if (ongoing) CallOverlay.native.invokeMethod<void>('background');
     }, child: Scaffold(
       body: IndexedStack(index: tab, children: pages),
       bottomNavigationBar: NavigationBarTheme(

@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -6,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../call/calls.dart';
 import '../chat/chat.dart';
 import '../chat/link_preview.dart';
+import '../chat/mentions.dart';
 import '../chat/media.dart';
 import '../chat/models.dart';
 import '../core/config.dart';
@@ -16,6 +20,7 @@ import '../ui/chat_theme.dart';
 import '../ui/widgets.dart';
 import 'attachments.dart';
 import 'chats.dart';
+import 'member_profile.dart';
 
 class MessageBubble extends StatefulWidget {
   const MessageBubble({super.key, required this.message, required this.conversation, required this.firstOfRun, required this.lastOfRun, required this.onReply, required this.onLongPress, this.onForward});
@@ -32,6 +37,50 @@ class MessageBubble extends StatefulWidget {
 
 class _MessageBubbleState extends State<MessageBubble> {
   double drag = 0;
+  StreamSubscription<String>? cacheWatch;
+  bool forwardReady = false;
+  int cacheCheck = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _watchAttachments();
+  }
+
+  @override
+  void didUpdateWidget(MessageBubble oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.message.id != widget.message.id || oldWidget.message.body?['attachments'] != widget.message.body?['attachments'] ||
+        (oldWidget.onForward == null) != (widget.onForward == null)) {
+      _watchAttachments();
+    }
+  }
+
+  void _watchAttachments() {
+    unawaited(cacheWatch?.cancel());
+    cacheWatch = null;
+    forwardReady = false;
+    cacheCheck++;
+    if (widget.onForward == null || widget.message.attachments.isEmpty) return;
+    final attachments = widget.message.attachments;
+    final ids = attachments.map((item) => item['mediaId']).toSet();
+    cacheWatch = Media.cacheChanges.where(ids.contains).listen((_) => unawaited(_checkAttachments(attachments)));
+    unawaited(_checkAttachments(attachments));
+  }
+
+  Future<void> _checkAttachments(List<Json> attachments) async {
+    final run = ++cacheCheck;
+    final available = (await Future.wait(attachments.map(Media.hasCached))).every((cached) => cached);
+    if (mounted && run == cacheCheck && available != forwardReady) {
+      setState(() => forwardReady = available);
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(cacheWatch?.cancel());
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +99,7 @@ class _MessageBubbleState extends State<MessageBubble> {
     final gold = mine;
     final fg = gold ? colors.ink : p.text;
     final text = m.text ?? '';
+    final pollWithMeta = !m.deleted && m.unreadable == null && m.poll != null && text.isEmpty;
     final link = m.kind == 'text' && !m.deleted && m.unreadable == null
         ? LinkPreview.fromBody(m.body?['linkPreview'], text) : null;
     final reactionTotal = m.reactions.fold<int>(0, (total, reaction) => total + reaction.userIds.length);
@@ -64,14 +114,15 @@ class _MessageBubbleState extends State<MessageBubble> {
         m.forwardedCount == 0 &&
         m.poll == null;
     final mediaTail = bare && widget.firstOfRun && !named;
-    final meta = overlayTime ? Colors.white : (gold ? colors.meta : p.muted);
+    final meta = overlayTime ? Colors.white : (pollWithMeta ? p.muted : gold ? colors.meta : p.muted);
     const radius = BorderRadius.all(Radius.circular(18));
 
     final time = Wrap(spacing: 3, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.end, children: [
       if (m.starred) Icon(LucideIcons.star, size: 11, color: meta),
       if (m.editedAt != null && !m.deleted) Text('${t('সম্পাদিত', 'edited')} · ', style: TextStyle(fontSize: 11, color: meta, fontWeight: FontWeight.w400)),
       Text(clock(m.time, prefs), style: TextStyle(fontSize: 11, color: meta, fontWeight: overlayTime ? FontWeight.w500 : FontWeight.w400, shadows: overlayTime ? const [Shadow(color: Color(0x99000000), blurRadius: 4)] : null)),
-      if (mine) Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: overlayTime, color: meta, background: colors.bubble),
+      if (mine) Ticks(message: m, receipts: chat.receipts[m.conversationId], size: 15, onBubble: overlayTime, color: meta,
+        background: pollWithMeta ? PollView.surface(context, mine) : colors.bubble),
     ]);
 
     Widget content;
@@ -107,13 +158,14 @@ class _MessageBubbleState extends State<MessageBubble> {
           for (final a in m.attachments)
             Padding(padding: EdgeInsets.only(bottom: (m.text ?? '').isNotEmpty ? 6 : 0),
               child: AttachmentView(message: m, attachment: a, mine: gold, voiceMeta: voiceWithMeta ? time : null)),
-        if (m.poll != null) PollView(message: m, mine: mine),
+        if (m.poll != null) PollView(message: m, mine: mine, meta: pollWithMeta ? time : null),
         if (link != null)
           _LinkPreviewCard(preview: link, foreground: fg, secondary: meta,
             background: Color.alphaBlend(fg.withValues(alpha: .075), fill)),
         if (text.isNotEmpty && (link == null || text.trim() != previewUrl(text))) Padding(
           padding: EdgeInsets.fromLTRB(media ? 6 : 0, overlayTime ? 5 : 0, media ? 6 : 0, 0),
-          child: _LinkText(text: text, color: fg, background: fill, groupId: widget.conversation.isGroup ? m.conversationId : null),
+          child: _LinkText(text: text, color: fg, background: fill, groupId: widget.conversation.isGroup ? m.conversationId : null,
+            savedMentions: m.body?['mentions']),
         ),
       ]);
     }
@@ -126,17 +178,22 @@ class _MessageBubbleState extends State<MessageBubble> {
     final shape = widget.firstOfRun
         ? _LeadingMessageBorder(mine: mine, borderRadius: radius)
         : const RoundedRectangleBorder(borderRadius: radius);
+    Widget senderName() => InkWell(
+      borderRadius: BorderRadius.circular(5),
+      onTap: () => showMemberProfile(context, m.senderId),
+      child: Text(chat.nameOf(m.senderId), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.brand)),
+    );
     final bubble = callEntry ? _CallHistoryCard(message: m, mine: mine, shape: shape) : bare ? ConstrainedBox(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
       child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        if (named) Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 4), child: Text(chat.nameOf(m.senderId), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.brand))),
+        if (named) Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 4), child: senderName()),
         mediaTail ? ClipPath(clipper: _MediaOutline(mine: mine, radius: radius), child: content)
             : ClipRRect(borderRadius: radius, child: content),
         if (progress != null) Padding(padding: const EdgeInsets.only(top: 5), child: SizedBox(width: 120, child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: p.brand, backgroundColor: p.text.withValues(alpha: 0.16)))),
       ]),
     ) : Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
-      padding: media && (m.text ?? '').isEmpty ? const EdgeInsets.all(4) : EdgeInsets.fromLTRB(media ? 4 : 13, media ? 4 : 8, media ? 4 : 13, 7),
+      padding: pollWithMeta || (media && text.isEmpty) ? const EdgeInsets.all(4) : EdgeInsets.fromLTRB(media ? 4 : 13, media ? 4 : 8, media ? 4 : 13, 7),
       decoration: ShapeDecoration(
         color: fill,
         shape: shape,
@@ -145,7 +202,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
         Align(widthFactor: 1, alignment: Alignment.centerLeft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (named)
-          Padding(padding: EdgeInsets.fromLTRB(media ? 6 : 0, media ? 4 : 0, 0, 3), child: Text(chat.nameOf(m.senderId), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.brand))),
+          Padding(padding: EdgeInsets.fromLTRB(media ? 6 : 0, media ? 4 : 0, 0, 3), child: senderName()),
         if (m.forwardedCount > 0)
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
@@ -155,12 +212,11 @@ class _MessageBubbleState extends State<MessageBubble> {
         content,
         if (progress != null && m.kind != 'document') Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: gold ? colors.ink : p.brand, backgroundColor: (gold ? colors.ink : p.text).withValues(alpha: 0.16))),
         ])),
-        if (!overlayTime && !voiceWithMeta) Padding(padding: media ? const EdgeInsets.fromLTRB(6, 4, 6, 3) : const EdgeInsets.only(top: 2), child: time),
-        if (!m.deleted && m.unreadable == null && m.poll != null) PollVotesButton(message: m, mine: mine),
+        if (!overlayTime && !voiceWithMeta && !pollWithMeta) Padding(padding: media ? const EdgeInsets.fromLTRB(6, 4, 6, 3) : const EdgeInsets.only(top: 2), child: time),
       ]),
     );
 
-    final forward = bare && widget.onForward != null ? Padding(
+    final forward = forwardReady && widget.onForward != null ? Padding(
       padding: const EdgeInsets.symmetric(horizontal: 3),
       child: IconButton(
         tooltip: t('ফরওয়ার্ড', 'Forward'),
@@ -194,14 +250,21 @@ class _MessageBubbleState extends State<MessageBubble> {
                     const SizedBox(width: 26),
                   const SizedBox(width: 10),
                 ],
-                if (mine && forward != null) Center(child: forward),
                 Flexible(child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
                   children: [
-                  bubble,
+                  Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
+                    if (mine && forward != null) forward,
+                    Flexible(child: bubble),
+                    if (!mine && forward != null) forward,
+                  ]),
                   if (reactionTotal > 0)
-                    Semantics(
+                    Transform.translate(
+                      offset: const Offset(0, -5),
+                      child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 5),
+                      child: Semantics(
                       label: t('রিঅ্যাকশন দেখুন', 'See reactions'),
                       value: digits('$reactionTotal', prefs),
                       container: true,
@@ -214,6 +277,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(minHeight: 36, minWidth: 44),
                           child: Align(
+                            alignment: Alignment.topCenter,
                             widthFactor: 1,
                             heightFactor: 1,
                             child: DecoratedBox(
@@ -230,8 +294,9 @@ class _MessageBubbleState extends State<MessageBubble> {
                         ),
                       ),
                     ),
+                    ),
+                    ),
                 ])),
-                if (!mine && forward != null) Center(child: forward),
               ]),
             ),
           ),
@@ -421,42 +486,50 @@ class _CallHistoryCard extends StatelessWidget {
     final meta = mine ? colors.meta : p.muted;
     final accent = missed ? p.danger : (mine ? colors.ink : p.brand);
     final calls = context.read<Calls?>();
+    final innerShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(13),
+      side: BorderSide(color: mine ? fg.withValues(alpha: .23) : p.border),
+    );
     return DecoratedBox(
       decoration: ShapeDecoration(
         color: mine ? colors.bubble : colors.incoming,
         shape: shape,
         shadows: [BoxShadow(color: Colors.black.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.13 : 0.06), blurRadius: 1.5, offset: const Offset(0, 1))],
       ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          customBorder: shape,
-          onTap: calls == null ? null : () async {
-            final error = await calls.start(message.conversationId, video);
-            if (error != null && context.mounted) showMessage(context, error, error: true);
-          },
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 9, 14, 8),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: accent.withValues(alpha: mine ? 0.18 : 0.12)),
-                child: Icon(
-                  missed ? (video ? LucideIcons.videoOff : LucideIcons.phoneMissed) : (video ? LucideIcons.video : (mine ? LucideIcons.phoneOutgoing : LucideIcons.phoneIncoming)),
-                  size: 18,
-                  color: accent,
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Material(
+          shape: innerShape,
+          color: Color.alphaBlend(fg.withValues(alpha: .045), mine ? colors.bubble : colors.incoming),
+          child: InkWell(
+            customBorder: innerShape,
+            onTap: calls == null ? null : () async {
+              final error = await calls.start(message.conversationId, video);
+              if (error != null && context.mounted) showMessage(context, error, error: true);
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 9, 14, 8),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: accent.withValues(alpha: mine ? 0.18 : 0.12)),
+                  child: Icon(
+                    missed ? (video ? LucideIcons.videoOff : LucideIcons.phoneMissed) : (video ? LucideIcons.video : (mine ? LucideIcons.phoneOutgoing : LucideIcons.phoneIncoming)),
+                    size: 18,
+                    color: accent,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Flexible(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, style: TextStyle(fontWeight: FontWeight.w500, color: fg)),
-                const SizedBox(height: 2),
-                if (seconds > 0) Text(length, style: TextStyle(fontSize: 12, color: meta)),
-              ])),
-              const SizedBox(width: 12),
-              Text(clock(message.time, prefs), style: TextStyle(fontSize: 11, color: meta)),
-            ]),
+                const SizedBox(width: 10),
+                Flexible(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: TextStyle(fontWeight: FontWeight.w500, color: fg)),
+                  const SizedBox(height: 2),
+                  if (seconds > 0) Text(length, style: TextStyle(fontSize: 12, color: meta)),
+                ])),
+                const SizedBox(width: 12),
+                Text(clock(message.time, prefs), style: TextStyle(fontSize: 11, color: meta)),
+              ]),
+            ),
           ),
         ),
       ),
@@ -505,59 +578,41 @@ class _ReplyQuote extends StatelessWidget {
 }
 
 /// Message text with tappable links.
-class _LinkText extends StatelessWidget {
-  const _LinkText({required this.text, required this.color, required this.background, this.groupId});
+class _LinkText extends StatefulWidget {
+  const _LinkText({required this.text, required this.color, required this.background, this.groupId, this.savedMentions});
   final String text;
   final Color color;
   final Color background;
   final String? groupId;
+  final Object? savedMentions;
 
-  Map<String, bool> _mentions(BuildContext context) {
-    if (groupId == null || !text.contains('@')) return const {};
-    final chat = context.read<Chat>();
-    final mentions = <String, bool>{};
-    for (final member in chat.members[groupId] ?? const <Member>[]) {
-      final self = member.userId == chat.me;
-      final profile = chat.profiles[member.userId] ?? (self ? Profile(chat.session.user ?? {}) : null);
-      if (profile == null) continue;
-      for (final label in [profile.displayName, profile.nickname ?? '', profile.username]) {
-        if (label.isEmpty) continue;
-        final key = label.toLowerCase();
-        mentions[key] = (mentions[key] ?? true) && self;
-      }
-    }
-    return mentions..['all'] = true;
-  }
+  @override
+  State<_LinkText> createState() => _LinkTextState();
+}
 
-  void _plain(String part, List<InlineSpan> spans, RegExp? pattern, Map<String, bool> mentions, TextStyle accent, TextStyle highlight) {
-    if (pattern == null || !part.contains('@')) {
-      spans.add(TextSpan(text: part));
-      return;
-    }
-    var at = 0;
-    for (final match in pattern.allMatches(part)) {
-      if (match.start > at) spans.add(TextSpan(text: part.substring(at, match.start)));
-      spans.add(TextSpan(text: match[0], style: mentions[match[1]!.toLowerCase()] == true ? highlight : accent));
-      at = match.end;
-    }
-    if (at < part.length) spans.add(TextSpan(text: part.substring(at)));
-  }
+class _LinkTextState extends State<_LinkText> {
   static final _link = RegExp(r'(https?://[^\s]+)');
+  final recognizers = <String, TapGestureRecognizer>{};
+
+  @override
+  void dispose() {
+    for (final recognizer in recognizers.values) {
+      recognizer.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final text = widget.text;
+    final color = widget.color;
+    final background = widget.background;
+    final group = widget.groupId;
     final emojiOnly = text.runes.length <= 3 && !RegExp(r'[A-Za-z0-9ঀ-৿]').hasMatch(text);
     // Material's default letter spacing can separate Bengali headline strokes.
     final style = TextStyle(color: color, fontSize: emojiOnly ? 38 : 15.5, height: 1.4,
       fontWeight: FontWeight.w400, letterSpacing: 0);
     if (!text.contains('@') && !_link.hasMatch(text)) return Text(text, style: style);
-    final mentions = _mentions(context);
-    final names = mentions.keys.toList()..sort((a, b) => b.length.compareTo(a.length));
-    const word = r'[\p{L}\p{M}\p{N}_@\u200c\u200d]';
-    final pattern = names.isEmpty ? null : RegExp(
-      '(?<!$word)@(${names.map(RegExp.escape).join('|')})(?!$word)',
-      caseSensitive: false, unicode: true,
-    );
     final luminance = background.computeLuminance();
     final darkBubble = luminance < 0.18;
     final accent = TextStyle(
@@ -565,26 +620,57 @@ class _LinkText extends StatelessWidget {
       fontWeight: FontWeight.w700,
     );
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final highlight = accent.copyWith(
-      color: dark ? const Color(0xffffe091) : const Color(0xff573400),
-      background: Paint()..color = dark ? const Color(0xff493612) : const Color(0xffffefbd),
-    );
+    final chat = context.read<Chat>();
+    final mentions = group == null ? const <ChatMention>[] : readMentions(text, widget.savedMentions) ?? findMentions(text, chat.groupMentionAliases(group));
     final spans = <InlineSpan>[];
-    var last = 0;
-    for (final match in _link.allMatches(text)) {
-      if (match.start > last) _plain(text.substring(last, match.start), spans, pattern, mentions, accent, highlight);
-      final url = match[0]!;
-      spans.add(WidgetSpan(
-        alignment: PlaceholderAlignment.baseline,
-        baseline: TextBaseline.alphabetic,
-        child: GestureDetector(
-          onTap: () => _openChatLink(context, url),
-          child: Text(url, style: style.copyWith(decoration: TextDecoration.underline, decorationColor: color)),
-        ),
-      ));
-      last = match.end;
+    void appendPlain(String part) {
+      var at = 0;
+      for (final match in _link.allMatches(part)) {
+        if (match.start > at) spans.add(TextSpan(text: part.substring(at, match.start)));
+        final url = match[0]!;
+        spans.add(WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: GestureDetector(
+            onTap: () => _openChatLink(context, url),
+            child: Text(url, style: style.copyWith(decoration: TextDecoration.underline, decorationColor: color)),
+          ),
+        ));
+        at = match.end;
+      }
+      if (at < part.length) spans.add(TextSpan(text: part.substring(at)));
     }
-    if (last < text.length) _plain(text.substring(last), spans, pattern, mentions, accent, highlight);
+
+    var at = 0;
+    for (final mention in mentions) {
+      appendPlain(text.substring(at, mention.start));
+      final label = text.substring(mention.start, mention.end);
+      if (mention.userId == 'all' || mention.userId == chat.me) {
+        final badge = DecoratedBox(
+          decoration: BoxDecoration(
+            color: dark ? const Color(0xff493612) : const Color(0xffffefbd),
+            borderRadius: BorderRadius.circular(99),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            child: Text(label, style: style.merge(accent).copyWith(
+              color: dark ? const Color(0xffffe091) : const Color(0xff573400))),
+          ),
+        );
+        spans.add(WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: mention.userId == 'all' ? badge : GestureDetector(
+            onTap: () => showMemberProfile(context, mention.userId), child: badge),
+        ));
+      } else {
+        final recognizer = recognizers.putIfAbsent(mention.userId, () => TapGestureRecognizer()
+          ..onTap = () => showMemberProfile(this.context, mention.userId));
+        spans.add(TextSpan(text: label, style: accent, recognizer: recognizer));
+      }
+      at = mention.end;
+    }
+    appendPlain(text.substring(at));
     return Text.rich(TextSpan(children: spans), style: style);
   }
 }

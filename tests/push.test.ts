@@ -75,6 +75,28 @@ describe('push notifications', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('only lets allowed mentions through a muted group, and never alerts the sender', async () => {
+    const { push, sent } = setup(tokens, [
+      { user_id: '3', messages: 1, groups_enabled: 1, calls: 1, show_preview: 0, muted_group_mentions: 'everyone' },
+    ]);
+    const mutedGroup = { recipients: ['1', '2', '3'], conversationId: 'g', messageId: 'm',
+      senderId: '1', kind: 'text', groupName: 'Trip', mutedBy: ['1', '2', '3'] };
+    await push.messageSent(event('message.sent', { ...mutedGroup, mentionIds: ['1', '2'] }));
+    expect(sent.map((item) => item.token).sort()).toEqual(['t-rafi-phone', 't-rafi-tablet']);
+    expect(sent[0]!.message.body).toContain('আপনাকে মেনশন করেছেন');
+    sent.length = 0;
+    await push.messageSent(event('message.sent', { ...mutedGroup, mentionIds: ['all'] }));
+    expect(sent.map((item) => item.token)).toEqual(['t-mim']);
+    expect(sent[0]!.message).toMatchObject({ title: 'Talkie', body: 'New message' });
+
+    const disabled = setup(tokens, [
+      { user_id: '2', groups_enabled: 1, show_preview: 1, muted_group_mentions: 'off' },
+      { user_id: '3', groups_enabled: 0, show_preview: 1, muted_group_mentions: 'everyone' },
+    ]);
+    await disabled.push.messageSent(event('message.sent', { ...mutedGroup, mentionIds: ['2', '3', 'all'] }));
+    expect(disabled.sent).toEqual([]);
+  });
+
   it('respect notification switches and hidden previews', async () => {
     const prefs = [
       { user_id: '2', messages: 0, groups_enabled: 1, calls: 1, show_preview: 1 },

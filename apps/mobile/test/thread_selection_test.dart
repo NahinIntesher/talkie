@@ -4,15 +4,19 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
+import 'package:talkie/call/calls.dart';
 import 'package:talkie/chat/chat.dart';
 import 'package:talkie/chat/media.dart';
 import 'package:talkie/chat/models.dart';
 import 'package:talkie/chat/voice_playback.dart';
 import 'package:talkie/core/prefs.dart';
 import 'package:talkie/core/session.dart';
+import 'package:talkie/meet/meet_screen.dart';
 import 'package:talkie/screens/attachments.dart';
 import 'package:talkie/screens/bubble.dart';
 import 'package:talkie/screens/chats.dart';
+import 'package:talkie/screens/composer.dart';
+import 'package:talkie/screens/home.dart';
 import 'package:talkie/screens/thread.dart';
 import 'package:talkie/status/status.dart';
 import 'package:talkie/ui/chat_theme.dart';
@@ -25,10 +29,17 @@ class _TestChat extends Chat {
 
   final deleted = <String>[];
   final reactions = <String>[];
+  final pollSelections = <List<int>>[];
   final sentReplies = <(String, String?, String?)>[];
   final loadedProfileIds = <String>[];
   final profileResults = <String, Profile>{};
   final pinChanges = <({List<String> ids, bool pinned, int? seconds})>[];
+
+  @override
+  Future<void> start({bool loadList = true}) async {}
+
+  @override
+  void setTyping(String conversationId, bool active) {}
 
   void replaceMessages(String conversationId, List<ChatMessage> messages) {
     threads[conversationId]!.items = messages;
@@ -54,6 +65,19 @@ class _TestChat extends Chat {
   }
 
   @override
+  Future<void> vote(String conversationId, String messageId, List<int> options) async {
+    pollSelections.add([...options]);
+    final message = findMessage(conversationId, messageId)!;
+    final tallies = {for (final entry in message.pollVotes ?? <MapEntry<int, List<String>>>[])
+      entry.key: entry.value.where((id) => id != me).toList()};
+    for (final index in options) {
+      tallies.putIfAbsent(index, () => []).add(me);
+    }
+    message.pollVotes = tallies.entries.where((entry) => entry.value.isNotEmpty).toList();
+    notifyListeners();
+  }
+
+  @override
   Future<void> sendText(String conversationId, String text, {String? replyToId, String? replyMediaId, ChatMessage? retry, String? requestId}) async {
     sentReplies.add((text, replyToId, replyMediaId));
   }
@@ -76,6 +100,14 @@ class _TestChat extends Chat {
   }
 }
 
+class _ActiveCall extends ChangeNotifier implements Calls {
+  @override
+  CallPhase get phase => CallPhase.active;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _TestStatuses extends Statuses {
   _TestStatuses(super.chat);
 
@@ -85,6 +117,103 @@ class _TestStatuses extends Statuses {
 
 void main() {
   setUpAll(() => initializeDateFormatting('en'));
+
+  testWidgets('the first Back on Home during a call dismisses selection without backgrounding the app', (tester) async {
+    final chat = _TestChat()..ready = true;
+    final calls = _ActiveCall();
+    final statuses = _TestStatuses(chat);
+    final meeting = MeetingHub(chat);
+    final prefs = Prefs()..locale = 'en';
+    const channel = MethodChannel('talkie/ongoing');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var backgrounds = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'background') backgrounds++;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2', 'active': true});
+    chat.profiles['2'] = Profile({'id': '2', 'displayName': 'Sara'});
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Session>.value(value: chat.session),
+        ChangeNotifierProvider<Calls>.value(value: calls),
+        ChangeNotifierProvider<Statuses>.value(value: statuses),
+        ChangeNotifierProvider<MeetingHub>.value(value: meeting),
+        ChangeNotifierProvider<Prefs>.value(value: prefs),
+      ],
+      child: const MaterialApp(home: HomeScreen()),
+    ));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Sara'));
+    await tester.pumpAndSettle();
+    expect(tester.state<ChatsScreenState>(find.byType(ChatsScreen)).selecting, isTrue);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tester.state<ChatsScreenState>(find.byType(ChatsScreen)).selecting, isFalse);
+    expect(backgrounds, 0);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(backgrounds, 1);
+  });
+
+  testWidgets('choosing a member immediately formats just the mention in the composer', (tester) async {
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'group', 'active': true});
+    chat.members['10'] = [Member('2', 'member')];
+    chat.profiles['2'] = Profile({'id': '2', 'displayName': 'আরিফ রহমান', 'username': 'arif'});
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: MaterialApp(home: Scaffold(body: Composer(conversationId: '10', onCancel: () {}))),
+    ));
+    final editable = find.byType(EditableText);
+    await tester.enterText(editable, '@আর');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('আরিফ রহমান'));
+    await tester.pumpAndSettle();
+    final controller = tester.widget<EditableText>(editable).controller;
+    expect(controller.text, '@আরিফ রহমান ');
+    TextSpan styled() => controller.buildTextSpan(context: tester.element(editable), withComposing: false);
+    expect(styled().children!.whereType<TextSpan>().where((span) => span.style?.fontWeight == FontWeight.w700).single.text, '@আরিফ রহমান');
+    await tester.enterText(editable, '${controller.text}কাল দেখা হবে');
+    await tester.pumpAndSettle();
+    expect(styled().children!.last.style, isNull);
+    expect(styled().children!.last.toPlainText(), ' কাল দেখা হবে');
+  });
+
+  testWidgets('a group sender name and a mention open the intended profiles', (tester) async {
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'group', 'active': true});
+    chat.profiles['2'] = Profile({'id': '2', 'displayName': 'Sara', 'username': 'sara'});
+    chat.profiles['3'] = Profile({'id': '3', 'displayName': 'Rafi', 'username': 'rafi'});
+    chat.threads['10'] = Thread()..loaded = true..items = [
+      ChatMessage(id: '11', conversationId: '10', senderId: '2', senderDeviceId: '4', kind: 'text',
+        createdAt: '2026-12-10T10:00:00Z', body: {'text': '@Rafi',
+          'mentions': [{'start': 0, 'end': 5, 'userId': '3'}]}),
+    ];
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: const MaterialApp(home: ThreadScreen(conversationId: '10')),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sara'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(BottomSheet), matching: find.text('@sara')), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('@Rafi', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(BottomSheet), matching: find.text('@rafi')), findsOneWidget);
+  });
 
   testWidgets('Android voice volume check reads the media channel', (tester) async {
     const channel = MethodChannel('talkie/media');
@@ -189,6 +318,11 @@ void main() {
         home: const ThreadScreen(conversationId: '10')),
     ));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Saturday'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Saturday'));
+    await tester.pumpAndSettle();
+    expect(chat.pollSelections, [[0, 1], [0]]);
     await tester.tap(find.text('View votes'));
     await tester.pumpAndSettle();
     expect(find.text('Poll details'), findsOneWidget);
@@ -205,7 +339,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 person voted'), findsOneWidget);
     expect(find.text('Nadia'), findsNothing);
-    await tester.pageBack();
+    await tester.tap(find.descendant(of: find.byType(BottomSheet), matching: find.byTooltip('Close')));
     await tester.pumpAndSettle();
     expect(find.text('View votes'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -221,7 +355,7 @@ void main() {
       chat.conversations['10'] = Conversation({'id': '10', 'kind': group ? 'group' : 'direct', 'peerId': '2'});
       chat.profileResults['2'] = Profile({'id': '2', 'displayName': 'Nadia'});
       chat.profileResults['3'] = Profile({'id': '3', 'displayName': 'Rafi'});
-      final message = ChatMessage(id: '11', conversationId: '10', senderId: '1', senderDeviceId: '4',
+      final message = ChatMessage(id: '11', conversationId: '10', senderId: group ? '2' : '1', senderDeviceId: '4',
         kind: 'text', createdAt: '2026-12-09T10:00:00Z', body: {'text': 'OK'},
         reactions: [Reaction('👍', ['2', '1']), if (group) Reaction('❤️', ['3'])],
       );
@@ -235,10 +369,18 @@ void main() {
           home: const ThreadScreen(conversationId: '10')),
       ));
       await tester.pumpAndSettle();
-      final badge = tester.getRect(find.byWidgetPredicate(
+      final badge = find.byWidgetPredicate(
         (widget) => widget is Semantics && widget.properties.label == 'See reactions',
-      ));
-      await tester.tapAt(badge.bottomCenter - const Offset(0, 3));
+      );
+      final target = tester.getRect(badge);
+      final pill = tester.getRect(find.descendant(of: badge, matching: find.byType(DecoratedBox)));
+      final bubble = tester.getRect(find.ancestor(of: find.text('OK'), matching: find.byWidgetPredicate(
+        (widget) => widget is Container && widget.decoration is ShapeDecoration,
+      )));
+      expect(bubble.bottom - pill.top, closeTo(5, 0.1));
+      expect(pill.bottom, greaterThan(bubble.bottom));
+      expect(target.height, greaterThanOrEqualTo(36));
+      await tester.tapAt(group ? Offset(pill.center.dx, bubble.bottom - 2) : target.bottomCenter - const Offset(0, 3));
       await tester.pumpAndSettle();
       Finder inSheet(String label) => find.descendant(of: find.byType(BottomSheet), matching: find.text(label));
       expect(find.text(group ? '3 reactions' : '2 reactions'), findsOneWidget);
@@ -302,21 +444,29 @@ void main() {
       child: MaterialApp(theme: buildTheme(Brightness.dark, bangla: false),
         home: const ThreadScreen(conversationId: '10')),
     ));
-    final message = find.byWidgetPredicate((widget) => widget is Text && widget.textSpan?.toPlainText() == text);
+    final message = find.byWidgetPredicate((widget) => widget is Text && widget.textSpan?.toPlainText().startsWith('বাংলা যুক্তাক্ষর') == true);
     final widget = tester.widget<Text>(message);
     final span = widget.textSpan! as TextSpan;
     expect(widget.style?.fontWeight, FontWeight.w400);
     expect(widget.style?.letterSpacing, 0);
     expect(widget.style?.color, Colors.white);
-    final parts = span.children!.cast<TextSpan>();
-    expect(parts.map((part) => part.text), ['বাংলা যুক্তাক্ষর @নামি, a@নাম, ', '@নাম', ', ', '@আমার নাম', ' ও ', '@ALL']);
-    for (final part in [parts[1], parts[3], parts[5]]) {
-      expect(part.style?.fontWeight, FontWeight.w700);
-      expect(part.style?.color, isNot(widget.style?.color));
+    final parts = span.children!;
+    expect(parts.whereType<TextSpan>().map((part) => part.text), ['বাংলা যুক্তাক্ষর @নামি, a@নাম, ', '@নাম', ', ', ' ও ']);
+    final other = parts[1] as TextSpan;
+    expect(other.style?.fontWeight, FontWeight.w700);
+    expect(other.style?.color, isNot(widget.style?.color));
+    expect(other.style?.background, isNull);
+    final badges = parts.whereType<WidgetSpan>().map((part) {
+      final child = part.child;
+      return (child is GestureDetector ? child.child : child) as DecoratedBox;
+    });
+    expect(badges.map((badge) => (((badge.child as Padding).child) as Text).data), ['@আমার নাম', '@ALL']);
+    for (final badge in badges) {
+      final decoration = badge.decoration as BoxDecoration;
+      expect(decoration.color?.toARGB32(), 0xff493612);
+      expect(decoration.borderRadius, BorderRadius.circular(99));
+      expect(((badge.child as Padding).child as Text).style?.fontWeight, FontWeight.w700);
     }
-    expect(parts[1].style?.background, isNull);
-    expect(parts[3].style?.background?.color.toARGB32(), 0xff493612);
-    expect(parts[5].style?.background?.color.toARGB32(), 0xff493612);
     expect(tester.takeException(), isNull);
   });
 

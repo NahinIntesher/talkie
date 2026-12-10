@@ -209,12 +209,18 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: Context) {
           [id],
         );
         const group = await tx.one<{ name: string }>('SELECT name FROM `groups` WHERE conversation_id = ?', [id]);
-        await emit(tx, ctx, 'message.sent', id, await activeMemberIds(tx, id), {
+        const recipients = await activeMemberIds(tx, id);
+        const members = new Set(recipients);
+        const mentionIds = group && input.forwardedCount === 0
+          ? [...new Set(input.mentionIds)].filter((target) => target !== me.userId && (target === 'all' || members.has(target)))
+          : [];
+        await emit(tx, ctx, 'message.sent', id, recipients, {
           messageId,
           senderId: me.userId,
           kind: input.kind,
           mutedBy: muted.map((row) => row.user_id),
           groupName: group?.name ?? null,
+          ...(mentionIds.length ? { mentionIds } : {}),
           ...(sealed ? { sealed } : {}),
         });
       });

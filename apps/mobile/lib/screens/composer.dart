@@ -15,6 +15,7 @@ import 'package:record/record.dart';
 import 'package:video_player/video_player.dart';
 
 import '../chat/chat.dart';
+import '../chat/mentions.dart';
 import '../chat/media.dart';
 import '../chat/models.dart';
 import '../core/api.dart';
@@ -36,7 +37,7 @@ class Composer extends StatefulWidget {
 }
 
 class _ComposerState extends State<Composer> {
-  final text = TextEditingController();
+  final text = _MentionController();
   final focus = FocusNode();
   bool typing = false;
   final recorder = AudioRecorder();
@@ -85,7 +86,7 @@ class _ComposerState extends State<Composer> {
     setState(() {});
   }
 
-  static final _mentionAt = RegExp(r'(?:^|\s)@([^\s@]{0,30})$');
+  static final _mentionAt = RegExp(r'(?:^|[\s(])@([^\s@]{0,40})$');
 
   /// Group members matching an @word being typed right before the cursor.
   List<String> _mentionCandidates() {
@@ -99,15 +100,22 @@ class _ComposerState extends State<Composer> {
     return [
       if ('all'.startsWith(query)) 'all',
       for (final m in members)
-        if (m.userId != chat.me && (chat.profiles[m.userId]?.name ?? '').toLowerCase().contains(query)) m.userId,
+        if (m.userId != chat.me)
+          if (chat.profiles[m.userId] case final profile?)
+            if (mentionLabel(profile, text.aliases).isNotEmpty &&
+                [profile.name, profile.displayName, profile.username].any((name) => name.toLowerCase().contains(query))) m.userId,
     ].take(6).toList();
   }
 
   void _mention(String userId) {
     final sel = text.selection;
+    if (!sel.isValid || !sel.isCollapsed) return;
     final before = text.text.substring(0, sel.start);
+    if (!_mentionAt.hasMatch(before)) return;
     final at = before.lastIndexOf('@');
-    final name = userId == 'all' ? 'all' : chat.profiles[userId]?.name ?? '';
+    final profile = chat.profiles[userId];
+    final name = userId == 'all' ? 'all' : profile == null ? '' : mentionLabel(profile, text.aliases);
+    if (name.isEmpty) return;
     final head = '${before.substring(0, at)}@$name ';
     text.value = TextEditingValue(text: head + text.text.substring(sel.start), selection: TextSelection.collapsed(offset: head.length));
     _onChanged(text.text);
@@ -135,7 +143,7 @@ class _ComposerState extends State<Composer> {
 
   @override
   void dispose() {
-    if (typing) chat.setTyping(widget.conversationId, false);
+    if (typing) _chat.setTyping(widget.conversationId, false);
     if (widget.editing == null) {
       final owner = _chat, id = widget.conversationId, value = text.text;
       // Not during unmount: the chat list rebuilds on this.
@@ -581,6 +589,7 @@ class _ComposerState extends State<Composer> {
 
   @override
   Widget build(BuildContext context) {
+    text.aliases = context.watch<Chat>().groupMentionAliases(widget.conversationId);
     final p = context.palette;
     final chat = context.read<Chat>();
     final prefs = context.read<Prefs>();
@@ -601,20 +610,24 @@ class _ComposerState extends State<Composer> {
             Container(
               margin: const EdgeInsets.fromLTRB(10, 8, 10, 0),
               constraints: const BoxConstraints(maxHeight: 232),
-              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(20), boxShadow: shadow),
-              clipBehavior: Clip.antiAlias,
-              child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 6), children: [
-                for (final id in mentions)
-                  ListTile(
-                    dense: true,
-                    leading: id == 'all'
-                        ? SizedBox.square(dimension: 34, child: Icon(LucideIcons.users, color: p.brand, size: 20))
-                        : Avatar(name: chat.nameOf(id), url: chat.profiles[id]?.avatarUrl, size: 34),
-                    title: Text(id == 'all' ? '@all' : chat.nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text)),
-                    subtitle: (chat.profiles[id]?.username ?? '').isEmpty ? null : Text('@${chat.profiles[id]!.username}', style: TextStyle(color: p.muted, fontSize: 12)),
-                    onTap: () => _mention(id),
-                  ),
-              ]),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), boxShadow: shadow),
+              child: Material(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
+                child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 6), children: [
+                    for (final id in mentions)
+                      ListTile(
+                        dense: true,
+                        leading: id == 'all'
+                            ? SizedBox.square(dimension: 34, child: Icon(LucideIcons.users, color: p.brand, size: 20))
+                            : Avatar(name: chat.nameOf(id), url: chat.profiles[id]?.avatarUrl, size: 34),
+                        title: Text(id == 'all' ? '@all' : chat.nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text)),
+                        subtitle: (chat.profiles[id]?.username ?? '').isEmpty ? null : Text('@${chat.profiles[id]!.username}', style: TextStyle(color: p.muted, fontSize: 12)),
+                        onTap: () => _mention(id),
+                      ),
+                ]),
+              ),
             ),
           if (quoted != null)
             Container(
@@ -737,5 +750,29 @@ class _ComposerState extends State<Composer> {
         ]),
       ),
     );
+  }
+}
+
+class _MentionController extends TextEditingController {
+  Map<String, String?> aliases = const {};
+
+  @override
+  TextSpan buildTextSpan({required BuildContext context, TextStyle? style, required bool withComposing}) {
+    if (withComposing && value.isComposingRangeValid && !value.composing.isCollapsed) {
+      return super.buildTextSpan(context: context, style: style, withComposing: true);
+    }
+    final mentions = findMentions(text, aliases);
+    if (mentions.isEmpty) return super.buildTextSpan(context: context, style: style, withComposing: withComposing);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final accent = TextStyle(color: dark ? const Color(0xffffe08a) : const Color(0xff714200), fontWeight: FontWeight.w700);
+    final spans = <TextSpan>[];
+    var at = 0;
+    for (final mention in mentions) {
+      spans.add(TextSpan(text: text.substring(at, mention.start)));
+      spans.add(TextSpan(text: text.substring(mention.start, mention.end), style: accent));
+      at = mention.end;
+    }
+    spans.add(TextSpan(text: text.substring(at)));
+    return TextSpan(style: style, children: spans);
   }
 }

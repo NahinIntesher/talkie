@@ -18,6 +18,7 @@ import { useSession } from '@/lib/session';
 import { appFonts, getAppFont, setAppFont, useTheme } from '@/lib/theme';
 import { registerWebPush } from '@/lib/push';
 import { ChatThemePicker } from '@/components/chat/chat-theme';
+import { loadNotificationPreferences, notificationDefaults, saveNotificationPreferences, type NotificationPreferences } from '@/lib/notification-preferences';
 
 type Section = 'profile' | 'privacy' | 'devices' | 'appearance' | 'notifications';
 
@@ -668,28 +669,29 @@ function AppearanceSection() {
   );
 }
 
-const notificationDefaults = { messages: true, groups: true, calls: true, showPreview: true };
-
 function NotificationSection() {
   const { locale } = useI18n();
+  const userId = useSession().user?.id;
   const toast = useToast();
   const t = (bn: string, en: string) => locale === 'bn' ? bn : en;
-  const [prefs, setPrefs] = useState<typeof notificationDefaults | null>(null);
+  const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (!userId) return;
     const controller = new AbortController();
-    void api<typeof notificationDefaults>('/notify/preferences', { signal: controller.signal }).then(
+    void loadNotificationPreferences(userId, true, controller.signal).then(
       (value) => { if (!controller.signal.aborted) setPrefs(value); },
       () => { if (!controller.signal.aborted) setPrefs(null); },
     ).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [attempt]);
-  const save = async (value: typeof notificationDefaults) => {
+  }, [attempt, userId]);
+  const save = async (value: NotificationPreferences) => {
+    if (!userId) return;
     setSaving(true);
     try {
-      await api('/notify/preferences', { method: 'PUT', body: value });
+      await saveNotificationPreferences(userId, value);
       setPrefs(value);
     } catch {
       toast(t('সেটিংস সেভ হয়নি।', 'Could not save settings.'), 'error');
@@ -711,6 +713,16 @@ function NotificationSection() {
             <span className="font-medium">{label}</span>
             <Switch checked={prefs[key]} label={label} onChange={(enabled) => void save({ ...prefs, [key]: enabled })} />
           </div>)}
+          <label className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <span className="font-medium">{t('মিউট করা গ্রুপে মেনশন', 'Mentions in muted groups')}</span>
+            <select value={prefs.mutedGroupMentions} disabled={!prefs.groups || saving}
+              className="max-w-full rounded-xl border border-border bg-surface-2 px-3 py-2 text-sm text-text"
+              onChange={(event) => void save({ ...prefs, mutedGroupMentions: event.target.value as NotificationPreferences['mutedGroupMentions'] })}>
+              <option value="personal">{t('শুধু আমাকে মেনশন করলে', 'Only when I’m mentioned')}</option>
+              <option value="everyone">{t('আমাকে বা @all মেনশন করলে', 'Mentions of me and @all')}</option>
+              <option value="off">{t('বন্ধ', 'Off')}</option>
+            </select>
+          </label>
           <Button variant="ghost" onClick={() => void save(notificationDefaults)}>{t('ডিফল্ট ফিরিয়ে আনুন', 'Reset preferences')}</Button>
         </div>}
     </Panel>

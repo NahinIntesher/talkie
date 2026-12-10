@@ -185,7 +185,6 @@ class _MeetScreenState extends State<MeetScreen> {
     final me = context.read<Chat>().me;
     final host = m['hostId'] == me;
     final canHide = !host && (m['inviteeIds'] as List?)?.contains(me) == true;
-    final live = m['status'] == 'live';
     final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -197,11 +196,8 @@ class _MeetScreenState extends State<MeetScreen> {
             );
         return SafeArea(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            item('copy', LucideIcons.link, t('লিংক কপি', 'Copy link')),
             item('share', LucideIcons.messageCirclePlus, t('চ্যাটে শেয়ার করুন', 'Share in chat')),
-            if (host) item('invite', LucideIcons.userPlus, t('আমন্ত্রণ', 'Invite')),
             if (host) item('edit', LucideIcons.pencil, t('মিটিং এডিট করুন', 'Edit meeting')),
-            if (host) item('access', LucideIcons.userCheck, t('কে ঢুকতে পারবে', 'Who can join')),
             if (host) item('delete', LucideIcons.trash2, t('মিটিং মুছুন', 'Delete meeting'), danger: true),
             if (canHide) item('leave', LucideIcons.eyeOff, t('আমার তালিকা থেকে সরান', 'Remove from my list'), danger: true),
             const SizedBox(height: 8),
@@ -211,20 +207,12 @@ class _MeetScreenState extends State<MeetScreen> {
     );
     if (!mounted || choice == null) return;
     switch (choice) {
-      case 'copy':
-        Clipboard.setData(ClipboardData(text: '${Config.origin}/meet/${m['code']}'));
-        showMessage(context, t('লিংক কপি হয়েছে', 'Link copied'));
       case 'share':
         await shareMeetingInChat(context, code: m['code'] as String, title: m['title'] as String?);
-      case 'invite':
-        await invite(m['code'] as String);
       case 'edit':
         await _schedule(editing: m);
       case 'delete':
         await _delete(m);
-      case 'access':
-        final access = await showAccessSheet(context, code: m['code'] as String, access: m['access'] as String? ?? 'trusted', live: live);
-        if (mounted) setState(() => m['access'] = access);
       case 'leave':
         await _hide(m);
     }
@@ -432,6 +420,9 @@ class _MeetScreenState extends State<MeetScreen> {
       };
       if (editing != null) {
         await api.patch('/meet/meetings/${editing['code']}', body);
+        if (access == 'open' && editing['access'] != 'open' && editing['status'] == 'live') {
+          await api.post('/meet/meetings/${editing['code']}/admit-all').catchError((_) => null);
+        }
       } else {
         await api.post('/meet/meetings', body);
       }

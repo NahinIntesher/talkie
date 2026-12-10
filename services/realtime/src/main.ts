@@ -182,8 +182,18 @@ bus.subscribe('realtime', ['message.sent', 'message.updated', 'conversation.upda
   const payload = event.payload as Record<string, unknown> & { recipients?: string[]; conversationId?: string };
   const { recipients, ...rest } = payload;
   switch (event.type) {
-    case 'message.sent':
-      return toUsers(recipients, 'chat:message', rest);
+    case 'message.sent': {
+      const mentions = new Set(Array.isArray(rest.mentionIds) ? rest.mentionIds : []);
+      const muted = new Set(Array.isArray(rest.mutedBy) ? rest.mutedBy : []);
+      for (const id of recipients ?? []) {
+        const mention = mentions.has(id) ? 'personal' : mentions.has('all') ? 'everyone' : undefined;
+        toUsers([id], 'chat:message', {
+          conversationId: rest.conversationId, messageId: rest.messageId, senderId: rest.senderId,
+          kind: rest.kind, group: !!rest.groupName, muted: muted.has(id), mention,
+        });
+      }
+      return;
+    }
     case 'message.updated':
       return toUsers(recipients, 'chat:message-updated', rest);
     case 'receipt.updated':

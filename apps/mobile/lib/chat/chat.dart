@@ -8,6 +8,7 @@ import '../core/realtime.dart';
 import '../core/session.dart';
 import 'chat_cache.dart';
 import 'link_preview.dart';
+import 'mentions.dart';
 import 'models.dart';
 import 'voice_playback.dart';
 
@@ -675,8 +676,25 @@ class Chat extends ChangeNotifier {
     _changed();
   }
 
+  Map<String, String?> groupMentionAliases(String conversationId) {
+    if (conversations[conversationId]?.isGroup != true) return const {};
+    return mentionAliases([
+      for (final member in members[conversationId] ?? const <Member>[])
+        ?(profiles[member.userId] ?? (member.userId == me && session.user != null ? Profile(session.user!) : null)),
+    ]);
+  }
+
   Future<void> _send(String conversationId, String kind, Json body, {String? replyToId, String? requestId, ChatMessage? retry, int forwardedCount = 0, Future<({Json? body, List<String> mediaIds})> Function(String localId)? prepare}) async {
     if (_disposed || session.deviceId == null) throw StateError('This device signed out');
+    final text = body['text'];
+    final mentions = text is String && text.contains('@')
+        ? (retry == null ? null : readMentions(text, body['mentions'])) ??
+            findMentions(text, groupMentionAliases(conversationId)).take(256).toList()
+        : null;
+    final mentionIds = (retry?.forwardedCount ?? forwardedCount) == 0
+        ? mentions?.map((mention) => mention.userId).toSet() ?? const <String>{} : const <String>{};
+    body = {...body}..remove('mentions');
+    if (mentions != null) body['mentions'] = mentions.map((mention) => mention.toJson()).toList();
     final clientMessageId = retry?.id.substring(6) ?? requestId ?? _crypto.clientMessageId();
     final localId = 'local:$clientMessageId';
     final optimistic = retry?.copyWith(local: 'sending') ??
@@ -707,6 +725,7 @@ class Chat extends ChangeNotifier {
           'kind': kind,
           ...sealed.toJson(),
           'mediaIds': prepared.mediaIds,
+          if (mentionIds.isNotEmpty) 'mentionIds': mentionIds.toList(),
           'forwardedCount': optimistic.forwardedCount,
           if (optimistic.replyToId != null) 'replyToId': optimistic.replyToId,
           });
@@ -812,16 +831,28 @@ class Chat extends ChangeNotifier {
       _send(conversationId, 'poll', {'v': 1, 'poll': {'question': question, 'options': options, 'multiple': multiple}});
 
   Future<void> vote(String conversationId, String messageId, List<int> options) async {
-    final m = threads[conversationId]?.items.where((m) => m.id == messageId).firstOrNull;
-    if (m != null) {
-      final tallies = {for (final t in m.pollVotes ?? <MapEntry<int, List<String>>>[]) t.key: t.value.where((u) => u != me).toList()};
+    final message = threads[conversationId]?.items.where((m) => m.id == messageId).firstOrNull;
+    final previous = message?.pollVotes;
+    List<MapEntry<int, List<String>>>? optimistic;
+    if (message != null) {
+      final tallies = {for (final t in previous ?? <MapEntry<int, List<String>>>[]) t.key: t.value.where((u) => u != me).toList()};
       for (final o in options) {
         tallies.putIfAbsent(o, () => []).add(me);
       }
-      m.pollVotes = tallies.entries.where((e) => e.value.isNotEmpty).map((e) => MapEntry(e.key, e.value)).toList();
+      optimistic = tallies.entries.where((e) => e.value.isNotEmpty).toList();
+      message.pollVotes = optimistic;
       _changed();
     }
-    await api.put('/chat/messages/$messageId/vote', {'options': options});
+    try {
+      await api.put('/chat/messages/$messageId/vote', {'options': options});
+    } catch (_) {
+      if (!_disposed && message != null && identical(findMessage(conversationId, messageId), message) &&
+          identical(message.pollVotes, optimistic)) {
+        message.pollVotes = previous;
+        _changed();
+      }
+      rethrow;
+    }
   }
 
   Future<void> editText(String conversationId, String messageId, String text) async {
@@ -830,7 +861,8 @@ class Chat extends ChangeNotifier {
     final url = previewUrl(text);
     final oldPreview = previous?['linkPreview'];
     final preview = LinkPreview.fromBody(oldPreview, text) != null ? oldPreview : url == null ? null : await fetchLinkPreview(text, url);
-    final body = {'v': 1, 'text': text, if (replyMediaId is String) 'replyMediaId': replyMediaId, 'linkPreview': ?preview};
+    final body = {'v': 1, 'text': text, if (replyMediaId is String) 'replyMediaId': replyMediaId, 'linkPreview': ?preview,
+      if (text.contains('@')) 'mentions': findMentions(text, groupMentionAliases(conversationId)).take(256).map((mention) => mention.toJson()).toList()};
     final result = await sealAndPost(conversationId, body, (sealed) => api.patch('/chat/messages/$messageId', sealed.toJson()));
     _upsert(conversationId, ChatMessage.fromWire(result['message'] as Json)..body = body);
   }

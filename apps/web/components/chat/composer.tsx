@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
 import { BarChart3, Camera, FileText, Image as ImageIcon, Paperclip, Pencil, Reply, SendHorizontal, Smile, Users, X } from 'lucide-react';
-import type { PollBody } from '@talkie/contracts';
+import { findMentions, mentionLabel, type PollBody } from '@talkie/contracts';
 import { Menu } from '@/components/ui/overlay';
 import { Avatar } from '@/components/ui/primitives';
 import { AttachDialog, CameraDialog, MicButton, PollDialog, validFiles, VoiceRecorder, type RecordingMode } from './compose-extras';
@@ -17,6 +17,10 @@ import { previewText } from './text';
 import { EmojiPicker } from './emoji-picker';
 import { drafts } from '@/lib/chat/drafts';
 import { stopVoice } from '@/lib/chat/voice-playback';
+import { groupMentionAliases } from '@/lib/chat/mentions';
+
+const composerText = 'px-1 py-1.5 text-[0.97rem] font-normal leading-6 [letter-spacing:normal]';
+const mentionQuery = /(?:^|[\s(])@([^\s@]{0,40})$/u;
 
 /**
  * Unsent text per chat, kept while the tab is open, including when switching chats (the composer is recreated per
@@ -107,6 +111,8 @@ export function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dropped]);
   const input = useRef<HTMLTextAreaElement>(null);
+  const mirror = useRef<HTMLDivElement>(null);
+  const [composing, setComposing] = useState(false);
 
   // Each conversation keeps its own unsent draft.
   useEffect(() => {
@@ -138,20 +144,27 @@ export function Composer({
   const [mentionIndex, setMentionIndex] = useState(0);
   const members = state.members[conversationId];
   const isGroup = state.conversations[conversationId]?.kind === 'group';
+  const aliases = useMemo(() => groupMentionAliases(state, conversationId), [conversationId, isGroup, members, state.profiles]);
+  const highlights = composing ? [] : findMentions(text, aliases);
   const mentions = useMemo(() => {
-    if (!isGroup || emoji) return [];
-    const match = /(?:^|\s)@([^\s@]{0,30})$/.exec(text.slice(0, caret));
+    if (!isGroup || emoji || composing) return [];
+    const match = mentionQuery.exec(text.slice(0, caret));
     if (!match) return [];
     const query = match[1]!.toLowerCase();
-    const people = (members ?? [])
-      .filter((member) => member.userId !== state.me?.userId && (state.profiles[member.userId]?.displayName ?? '').toLowerCase().includes(query))
-      .map((member) => member.userId);
+    const people = (members ?? []).flatMap((member) => {
+      const profile = state.profiles[member.userId];
+      return member.userId !== state.me?.userId && profile && mentionLabel(profile, aliases) &&
+        [profile.displayName, profile.nickname, profile.username].some((name) => name?.toLowerCase().includes(query)) ? [member.userId] : [];
+    });
     return ('all'.startsWith(query) ? ['all', ...people] : people).slice(0, 6);
-  }, [isGroup, members, emoji, text, caret, state.me?.userId, state.profiles]);
+  }, [isGroup, members, emoji, composing, text, caret, state.me?.userId, state.profiles, aliases]);
   const pickMention = (userId: string) => {
     const before = text.slice(0, caret);
+    if (!mentionQuery.test(before)) return;
     const at = before.lastIndexOf('@');
-    const name = userId === 'all' ? 'all' : state.profiles[userId]?.displayName ?? '';
+    const profile = state.profiles[userId];
+    const name = userId === 'all' ? 'all' : profile ? mentionLabel(profile, aliases) : '';
+    if (!name) return;
     const head = `${before.slice(0, at)}@${name} `;
     update(head + text.slice(caret));
     setCaret(head.length);
@@ -304,8 +317,18 @@ export function Composer({
               <button onClick={() => setEmoji((v) => !v)} aria-label="Emoji" aria-pressed={emoji} className={clsx('inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-colors', emoji ? 'text-brand' : 'text-muted hover:text-text')}>
                 <Smile className="size-[1.35rem]" />
               </button>
+              <div className="relative min-w-0 flex-1">
+              {!!highlights.length && <div ref={mirror} aria-hidden="true" dir="auto"
+                className={clsx('pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap [overflow-wrap:break-word]', composerText)}>
+                {highlights.map((part, index) => <span key={part.start}>
+                  {text.slice(highlights[index - 1]?.end ?? 0, part.start)}
+                  <span className="text-[light-dark(#693d00,#ffe08a)] [-webkit-text-stroke:0.45px_currentColor]">{text.slice(part.start, part.end)}</span>
+                </span>)}
+                {text.slice(highlights.at(-1)?.end)}{text.endsWith('\n') ? '\u200b' : ''}
+              </div>}
               <textarea
                 ref={input}
+                dir="auto"
                 rows={1}
                 value={text}
                 onChange={(event) => {
@@ -313,6 +336,9 @@ export function Composer({
                   setCaret(event.target.selectionStart ?? event.target.value.length);
                 }}
                 onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
+                onCompositionStart={() => setComposing(true)}
+                onCompositionEnd={() => setComposing(false)}
+                onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop; }}
                 onPaste={(event) => {
                   const pasted = [...event.clipboardData.files];
                   if (pasted.length) {
@@ -344,8 +370,10 @@ export function Composer({
                 }}
                 placeholder={s.message}
                 aria-label={s.message}
-                className="max-h-42 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-[0.97rem] font-normal leading-6 [letter-spacing:normal] outline-none placeholder:text-subtle"
+                className={clsx('relative block max-h-42 min-h-9 w-full resize-none bg-transparent outline-none placeholder:text-subtle [scrollbar-width:none]',
+                  composerText, !!highlights.length && 'text-transparent caret-[var(--text)]')}
               />
+              </div>
               {!editing && (
                 <div className="shrink-0 [&>div>div[role=menu]]:top-auto [&>div>div[role=menu]]:bottom-full [&>div>div[role=menu]]:mb-2">
                   <Menu

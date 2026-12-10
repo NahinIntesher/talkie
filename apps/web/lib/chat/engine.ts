@@ -8,8 +8,10 @@ import { deviceKeys, ensureDeviceKeys, forgetDeviceKeys, isKeyOwner, rememberKey
 import { pinExpired, resetChat, useChat, type ChatMessage, type ChatPin, type Profile, type Thread } from './store';
 import { clearAttachmentCache, kindOf, prepareImage, prepareVideo, primeAttachment, uploadEncrypted } from './media';
 import type { AttachmentRef, MessageKind, PinDuration, PollBody } from '@talkie/contracts';
-import { previewUrl, readLinkPreview } from '@talkie/contracts';
+import { allowMessageAlert, findMentions, previewUrl, readLinkPreview, type MentionAlert } from '@talkie/contracts';
 import { createLinkPreview } from './link-preview';
+import { groupMentionAliases } from './mentions';
+import { loadNotificationPreferences } from '../notification-preferences';
 
 /**
  * The chat engine: loads conversations, decrypts and sends messages, and keeps everything current from live
@@ -457,6 +459,11 @@ async function sendMessage(conversationId: string, kind: Exclude<MessageKind, 's
   const signal = options.signal ?? sendScope.signal;
   signal.throwIfAborted();
   const me = get().me!;
+  const text = body.text ?? '';
+  const mentions = text.includes('@') ? findMentions(text, groupMentionAliases(get(), conversationId)).slice(0, 256) : undefined;
+  const mentionIds = !options.forwardedCount && mentions ? [...new Set(mentions.map((mention) => mention.userId))] : [];
+  const { mentions: _oldMentions, ...content } = body;
+  body = mentions ? { ...content, mentions } : content;
   const clientMessageId = options.local?.id.slice(6) ?? e2ee.clientMessageId();
   const localId = `local:${clientMessageId}`;
   const optimistic: ChatMessage = options.local
@@ -491,7 +498,8 @@ async function sendMessage(conversationId: string, kind: Exclude<MessageKind, 's
       retryTemporary(() => api<{ message: WireMessage }>(`/chat/conversations/${conversationId}/messages`, {
         method: 'POST',
         signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-        body: { clientMessageId, kind, ...sealed, mediaIds: prepared.mediaIds ?? [], forwardedCount: optimistic.forwardedCount, ...(optimistic.replyToId ? { replyToId: optimistic.replyToId } : {}) },
+        body: { clientMessageId, kind, ...sealed, mediaIds: prepared.mediaIds ?? [], forwardedCount: optimistic.forwardedCount,
+          ...(mentionIds.length ? { mentionIds } : {}), ...(optimistic.replyToId ? { replyToId: optimistic.replyToId } : {}) },
       })), signal,
     );
     signal.throwIfAborted();
@@ -659,25 +667,44 @@ export async function sendPoll(conversationId: string, poll: PollBody) {
 
 export async function vote(conversationId: string, messageId: string, options: number[]) {
   const me = get().me!.userId;
+  const signal = sendScope.signal;
+  let previous: ChatMessage['pollVotes'];
+  let optimistic: ChatMessage['pollVotes'];
   set((state) => {
     const thread = state.threads[conversationId];
     if (!thread) return {};
     const items = thread.items.map((m) => {
       if (m.id !== messageId) return m;
+      previous = m.pollVotes;
       const tallies = new Map((m.pollVotes ?? []).map((t) => [t.option, t.userIds.filter((u) => u !== me)]));
       for (const option of options) tallies.set(option, [...(tallies.get(option) ?? []), me]);
-      return { ...m, pollVotes: [...tallies.entries()].filter(([, users]) => users.length).map(([option, userIds]) => ({ option, userIds })) };
+      optimistic = [...tallies.entries()].filter(([, users]) => users.length).map(([option, userIds]) => ({ option, userIds }));
+      return { ...m, pollVotes: optimistic };
     });
     return { threads: { ...state.threads, [conversationId]: { ...thread, items } } };
   });
-  await api(`/chat/messages/${messageId}/vote`, { method: 'PUT', body: { options } });
+  try {
+    await api(`/chat/messages/${messageId}/vote`, { method: 'PUT', body: { options }, signal });
+  } catch (error) {
+    if (!signal.aborted && optimistic !== undefined) {
+      set((state) => {
+        const thread = state.threads[conversationId];
+        if (!thread) return {};
+        const items = thread.items.map((message) => message.id === messageId && message.pollVotes === optimistic
+          ? { ...message, pollVotes: previous } : message);
+        return { threads: { ...state.threads, [conversationId]: { ...thread, items } } };
+      });
+    }
+    throw error;
+  }
 }
 
 export async function editText(conversationId: string, messageId: string, text: string) {
   const previous = get().threads[conversationId]?.items.find((item) => item.id === messageId)?.body;
   const replyMediaId = previous?.replyMediaId;
   const linkPreview = readLinkPreview(previous?.linkPreview, text) ?? await createLinkPreview(text);
-  const body: e2ee.MessageBody = { v: 1, text, ...(replyMediaId ? { replyMediaId } : {}), ...(linkPreview ? { linkPreview } : {}) };
+  const mentions = text.includes('@') ? findMentions(text, groupMentionAliases(get(), conversationId)).slice(0, 256) : undefined;
+  const body: e2ee.MessageBody = { v: 1, text, ...(replyMediaId ? { replyMediaId } : {}), ...(linkPreview ? { linkPreview } : {}), ...(mentions ? { mentions } : {}) };
   const { message } = await sealAndPost(conversationId, body, (sealed) => api<{ message: WireMessage }>(`/chat/messages/${messageId}`, { method: 'PATCH', body: sealed }));
   upsertMessage(conversationId, { ...message, body });
 }
@@ -859,7 +886,9 @@ function bindRealtime() {
     }).catch(() => {});
   });
 
-  on('chat:message', async ({ conversationId, messageId, senderId }: { conversationId: string; messageId: string; senderId: string }) => {
+  on('chat:message', async ({ conversationId, messageId, senderId, kind, group, muted, mention }: {
+    conversationId: string; messageId: string; senderId: string; kind?: string; group?: boolean; muted?: boolean; mention?: MentionAlert;
+  }) => {
     const me = get().me?.userId;
     if (!get().conversations[conversationId]) {
       await reloadConversation(conversationId);
@@ -889,7 +918,14 @@ function bindRealtime() {
         delete typing[senderId];
         return { typing: { ...state.typing, [conversationId]: typing } };
       });
-      if (get().activeId !== conversationId && !get().conversations[conversationId]?.mutedUntil) notifyIncoming();
+      if (me && get().activeId !== conversationId && kind !== 'system' && kind !== 'call') {
+        const summary = get().conversations[conversationId];
+        const isMuted = muted ?? (!!summary?.mutedUntil && Date.parse(summary.mutedUntil) > Date.now());
+        void loadNotificationPreferences(me).then((pref) => {
+          if (get().me?.userId === me && get().activeId !== conversationId &&
+            allowMessageAlert(pref, group ?? summary?.kind === 'group', isMuted, mention)) notifyIncoming();
+        }, () => {});
+      }
     }
   });
 

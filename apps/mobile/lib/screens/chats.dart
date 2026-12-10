@@ -29,13 +29,15 @@ void openThread(BuildContext context, String conversationId, {String? focusMessa
 }
 
 class ChatsScreen extends StatefulWidget {
-  const ChatsScreen({super.key, this.archived = false});
+  const ChatsScreen({super.key, this.archived = false, this.homeTabActive});
   final bool archived;
+  /// Home owns the back action when this screen is in its IndexedStack.
+  final bool? homeTabActive;
   @override
-  State<ChatsScreen> createState() => _ChatsScreenState();
+  State<ChatsScreen> createState() => ChatsScreenState();
 }
 
-class _ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
+class ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
   final search = TextEditingController();
   final _searchFocus = FocusNode();
   bool _keyboardWasVisible = false;
@@ -68,6 +70,18 @@ class _ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
   }
 
   void clearSelection() => setState(selected.clear);
+
+  bool dismissLocalBackState() {
+    if (selecting) {
+      clearSelection();
+      return true;
+    }
+    if (_searchFocus.hasFocus) {
+      _searchFocus.unfocus();
+      return true;
+    }
+    return false;
+  }
 
   List<Conversation> _picked(Chat chat) => [for (final id in selected) ?chat.conversations[id]];
 
@@ -335,14 +349,9 @@ class _ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
     selected.removeWhere((id) => !chat.conversations.containsKey(id));
 
     return PopScope(
-      canPop: !selecting && !_searchFocus.hasFocus,
+      canPop: widget.homeTabActive == false || (!selecting && !_searchFocus.hasFocus),
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (_searchFocus.hasFocus) {
-          _searchFocus.unfocus();
-        } else if (selecting) {
-          clearSelection();
-        }
+        if (!didPop && widget.homeTabActive == null) dismissLocalBackState();
       },
       child: Scaffold(
       appBar: selecting ? _selectionBar(chat, prefs) : AppBar(
@@ -624,19 +633,12 @@ class Ticks extends StatelessWidget {
   final bool onBubble;
   final Color? color;
   final Color? background;
-  static const seenColor = Color(0xff52f5ff);
-  static const lightSeenColor = Color(0xff14567d);
-  static const lightSeenOnMedia = Color(0xffc7f0ff);
-  static const outlineColor = Color(0xff173748);
+  static const seenColor = Color(0xff36c6ff);
+  static const outlineColor = Color(0xff06131e);
 
   static bool needsOutline(Color surface, {Color ink = seenColor}) {
     final ratio = (ink.computeLuminance() + .05) / (surface.computeLuminance() + .05);
     return ratio > 1 / 3 && ratio < 3;
-  }
-
-  static Color seenColorFor(Brightness brightness, Color surface, {bool onMedia = false}) {
-    if (brightness == Brightness.dark) return seenColor;
-    return onMedia || needsOutline(surface, ink: lightSeenColor) ? lightSeenOnMedia : lightSeenColor;
   }
 
   @override
@@ -650,15 +652,14 @@ class Ticks extends StatelessWidget {
     final delivered = r != null && !newer(message.id, r.delivered);
     final t = context.read<Prefs>().t;
     final surface = background ?? p.surface;
-    final ink = read ? seenColorFor(Theme.of(context).brightness, surface, onMedia: onBubble) : base;
     return Semantics(
       label: read ? t('দেখেছেন', 'Seen') : delivered ? t('পৌঁছেছে', 'Delivered') : t('পাঠানো হয়েছে', 'Sent'),
       child: CustomPaint(
         size: Size.square(size),
         painter: _ReceiptPainter(
-          color: ink,
+          color: read ? seenColor : base,
           doubleTick: read || delivered,
-          outlined: read && !onBubble && needsOutline(surface, ink: ink),
+          outlined: read && (onBubble || needsOutline(surface)),
         ),
       ),
     );
@@ -680,7 +681,7 @@ class _ReceiptPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    if (outlined) canvas.drawPath(path, stroke..color = Ticks.outlineColor..strokeWidth = 4);
+    if (outlined) canvas.drawPath(path, stroke..color = Ticks.outlineColor..strokeWidth = 3.8);
     canvas.drawPath(path, stroke..color = color..strokeWidth = 2);
   }
 

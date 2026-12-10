@@ -1,7 +1,7 @@
 import type { Logger } from '@talkie/core';
 import type { Database } from '@talkie/db';
 import type { BusEvent } from '@talkie/bus';
-import { CALL_RING_MS } from '@talkie/contracts';
+import { CALL_RING_MS, allowMessageAlert, type MentionAlert, type MutedGroupMentions } from '@talkie/contracts';
 import type { Fcm, PushMessage } from './fcm.ts';
 
 type Locale = 'bn' | 'en';
@@ -15,6 +15,8 @@ interface Profile {
 const words: Record<Locale, Record<string, string> & { text: string; hidden: string; videoCall: string; voiceCall: string; groupCall: string }> = {
   en: {
     text: 'New message',
+    mentioned: 'mentioned you',
+    everyone: 'mentioned everyone',
     image: '📷 Photo',
     video: '🎥 Video',
     voice: '🎤 Voice message',
@@ -31,6 +33,8 @@ const words: Record<Locale, Record<string, string> & { text: string; hidden: str
   },
   bn: {
     text: 'নতুন মেসেজ',
+    mentioned: 'আপনাকে মেনশন করেছেন',
+    everyone: 'সবাইকে মেনশন করেছেন',
     image: '📷 ছবি',
     video: '🎥 ভিডিও',
     voice: '🎤 ভয়েস মেসেজ',
@@ -63,6 +67,7 @@ interface Preference {
   groups_enabled: number;
   calls: number;
   show_preview: number;
+  muted_group_mentions?: MutedGroupMentions;
 }
 
 export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
@@ -114,11 +119,14 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
         kind: string;
         mutedBy?: string[];
         groupName?: string | null;
+        mentionIds?: string[];
         sealed?: { ciphertext: string; nonce: string; senderDeviceId: string; senderIdentityKey: string; keys: Record<string, string> };
       };
       if (p.kind === 'system' || p.kind === 'call') return;
       const muted = new Set(p.mutedBy ?? []);
-      const targets = p.recipients.filter((id) => id !== p.senderId && !muted.has(id));
+      const group = p.groupName ?? null;
+      const mentions = new Set(group ? p.mentionIds ?? [] : []);
+      const targets = p.recipients.filter((id) => id !== p.senderId && (!muted.has(id) || mentions.has(id) || mentions.has('all')));
       if (!targets.length) return;
       const [people, prefer, photo] = await Promise.all([
         profiles([p.senderId, ...targets]), preferences(targets),
@@ -127,10 +135,10 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
       const photoRecipients = new Set(photo?.recipients);
       const byId = new Map(people.map((person) => [person.id, person]));
       const sender = byId.get(p.senderId)?.displayName ?? 'Talkie';
-      const group = p.groupName ?? null;
       await deliver(targets, (userId, deviceId) => {
         const pref = prefer(userId);
-        if (group ? !pref.groups_enabled : !pref.messages) return null;
+        const mention: MentionAlert | undefined = mentions.has(userId) ? 'personal' : mentions.has('all') ? 'everyone' : undefined;
+        if (!allowMessageAlert({ messages: !!pref.messages, groups: !!pref.groups_enabled, mutedGroupMentions: pref.muted_group_mentions }, !!group, muted.has(userId), mention)) return null;
         // Still encrypted: only this phone's own key opens it, to put the real text in the notification.
         const sealedKey = pref.show_preview ? p.sealed?.keys[deviceId] : undefined;
         const envelope: Record<string, string> = sealedKey && p.sealed
@@ -141,7 +149,7 @@ export function pushHandlers({ origin, db, fcm, log, profiles, avatar }: Deps) {
         const preview = !!pref.show_preview;
         return {
           title: preview ? (group ?? sender) : 'Talkie',
-          body: preview ? (group ? `${sender}: ${what}` : what) : w.hidden,
+          body: preview ? (mention ? `${sender} ${w[mention === 'personal' ? 'mentioned' : 'everyone']}` : group ? `${sender}: ${what}` : what) : w.hidden,
           data: {
             type: 'message', conversationId: p.conversationId, messageId: p.messageId, locale: byId.get(userId)?.locale ?? 'bn',
             ...envelope, ...(preview ? { sn: sender, ...(group ? { g: '1' } : {}) } : {}),

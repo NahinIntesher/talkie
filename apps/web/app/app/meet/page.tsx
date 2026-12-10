@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import clsx from 'clsx';
-import { CalendarClock, CalendarPlus, Check, Copy, EyeOff, UserCheck, Keyboard, Link2, MessageSquarePlus, MoreVertical, Pencil, Plus, Trash2, UserPlus, Video, X } from 'lucide-react';
+import { CalendarClock, CalendarPlus, Check, Copy, EyeOff, Keyboard, Link2, MessageSquarePlus, MoreVertical, Pencil, Plus, Trash2, UserPlus, Video, X } from 'lucide-react';
 import type { MeetingInfo } from '@talkie/contracts';
 import { Avatar, Button, Switch, TextField } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
@@ -51,7 +51,6 @@ const copy = {
     trustedNote: 'Others with the link ask to join',
     restricted: 'Only invited people, no one else',
     restrictedNote: 'Others can’t even ask',
-    whoJoins: 'Who can join',
     hide: 'Remove from my list',
     hideAsk: 'Remove from your list?',
     hideBody: 'You stay invited and can still join with the link.',
@@ -102,7 +101,6 @@ const copy = {
     trustedNote: 'লিংক পাওয়া অন্যরা অনুমতি চাইবে',
     restricted: 'শুধু আমন্ত্রিতরা, আর কেউ না',
     restrictedNote: 'অন্যরা অনুমতিও চাইতে পারবে না',
-    whoJoins: 'কে ঢুকতে পারবে',
     hide: 'আমার তালিকা থেকে সরান',
     hideAsk: 'তালিকা থেকে সরাবেন?',
     hideBody: 'আমন্ত্রণ থাকবে, লিংক দিয়ে আগের মতোই ঢুকতে পারবেন।',
@@ -150,7 +148,6 @@ export default function MeetPage() {
   const [hiding, setHiding] = useState<MeetingInfo | null>(null);
   const [sharing, setSharing] = useState<MeetingInfo | null>(null);
   const [declining, setDeclining] = useState<MeetingInfo | null>(null);
-  const [accessFor, setAccessFor] = useState<MeetingInfo | null>(null);
 
   const load = useCallback(async () => {
     const request = ++loadRequest.current;
@@ -209,6 +206,9 @@ export default function MeetPage() {
   const update = async (meeting: MeetingInfo, body: object) => {
     try {
       await api(`/meet/meetings/${meeting.code}`, { method: 'PATCH', body });
+      if (meeting.status === 'live' && meeting.access !== 'open' && 'access' in body && body.access === 'open') {
+        await api(`/meet/meetings/${meeting.code}/admit-all`, { method: 'POST', body: {} }).catch(() => {});
+      }
       setEditing(null);
       toast(locale === 'bn' ? 'মিটিং আপডেট হয়েছে' : 'Meeting updated', 'success');
       void load();
@@ -224,21 +224,6 @@ export default function MeetPage() {
       setMeetings((list) => list?.filter((m) => m.id !== meeting.id) ?? null);
       setRecentMeeting((recent) => recent?.id === meeting.id ? null : recent);
       void load();
-    } catch (error) {
-      toast(error instanceof ApiError ? error.message : 'Something went wrong', 'error');
-    }
-  };
-
-  // The host changes who walks straight in; opening it up lets in anyone already waiting.
-  const changeAccess = async (meeting: MeetingInfo, access: MeetingInfo['access']) => {
-    try {
-      await api(`/meet/meetings/${meeting.code}`, { method: 'PATCH', body: { access } });
-      if (access === 'open' && meeting.status === 'live') await api(`/meet/meetings/${meeting.code}/admit-all`, { method: 'POST', body: {} }).catch(() => {});
-      const next = { ...meeting, access };
-      setMeetings((list) => list?.map((m) => (m.id === next.id ? next : m)) ?? null);
-      setRecentMeeting((recent) => recent?.id === next.id ? next : recent);
-      setCreated((value) => (value?.id === next.id ? next : value));
-      setAccessFor((value) => (value?.id === next.id ? next : value));
     } catch (error) {
       toast(error instanceof ApiError ? error.message : 'Something went wrong', 'error');
     }
@@ -371,7 +356,6 @@ export default function MeetPage() {
             ? [
                 { label: t.shareInChat, icon: <MessageSquarePlus />, onSelect: () => setSharing(meeting) },
                 { label: t.edit, icon: <Pencil />, onSelect: () => setEditing(meeting) },
-                { label: t.whoJoins, icon: <UserCheck />, onSelect: () => setAccessFor(meeting) },
                 { label: t.remove, icon: <Trash2 />, danger: true, onSelect: () => setRemoving(meeting) },
               ]
             : [
@@ -628,14 +612,6 @@ export default function MeetPage() {
         )}
       </Dialog>
 
-      <Dialog open={!!accessFor} onClose={() => setAccessFor(null)} title={t.whoJoins}>
-        {accessFor && (
-          <div className="space-y-4 px-5 pb-6">
-            <AccessPicker label={false} value={accessFor.access} onChange={(access) => void changeAccess(accessFor, access)} />
-            <Button block variant="secondary" onClick={() => setAccessFor(null)}>{locale === 'bn' ? 'ঠিক আছে' : 'Done'}</Button>
-          </div>
-        )}
-      </Dialog>
       <Dialog open={!!hiding} onClose={() => setHiding(null)} title={t.hideAsk}>
         <div className="space-y-5 px-5 pb-6">
           <p className="font-semibold text-muted">{t.hideBody}</p>

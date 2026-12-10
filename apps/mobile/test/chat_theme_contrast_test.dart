@@ -28,8 +28,7 @@ void main() {
           greaterThanOrEqualTo(4.5),
           reason: '$label metadata',
         );
-        final seen = Ticks.seenColorFor(mode, colors.bubble);
-        final seenEdge = Ticks.needsOutline(colors.bubble, ink: seen) ? Ticks.outlineColor : seen;
+        final seenEdge = Ticks.needsOutline(colors.bubble) ? Ticks.outlineColor : Ticks.seenColor;
         expect(contrast(seenEdge, colors.bubble), greaterThanOrEqualTo(3), reason: '$label receipt');
         expect(
           contrast(colors.ink, inset),
@@ -48,10 +47,8 @@ void main() {
     expect(dark.bubble, const Color(0xff956c13));
     expect(dark.ink, Colors.white);
     expect(contrast(dark.ink, dark.bubble), greaterThanOrEqualTo(4.5));
-    expect(Ticks.seenColorFor(Brightness.light, light.bubble), const Color(0xff14567d));
-    expect(Ticks.seenColorFor(Brightness.light, Colors.white), const Color(0xff14567d));
-    expect(Ticks.seenColorFor(Brightness.light, light.bubble, onMedia: true), const Color(0xffc7f0ff));
-    expect(Ticks.seenColorFor(Brightness.dark, dark.bubble), const Color(0xff52f5ff));
+    expect(Ticks.seenColor, const Color(0xff36c6ff));
+    expect(Ticks.needsOutline(Colors.white), isTrue);
     expect(contrast(Ticks.seenColor, Ticks.outlineColor), greaterThanOrEqualTo(3));
     expect(light.doodle, 'gold-light');
     expect(dark.doodle, 'gold-dark');

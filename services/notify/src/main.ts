@@ -156,8 +156,8 @@ service.app.delete('/notify/push-token', { preHandler: guards.requireAuth }, asy
 
 /** The person's notification switches. */
 service.app.get('/notify/preferences', { preHandler: guards.requireAuth }, async (request) => {
-  const row = await db.one<{ messages: number; groups_enabled: number; calls: number; show_preview: number }>(
-    'SELECT messages, groups_enabled, calls, show_preview FROM notification_preferences WHERE user_id = ?',
+  const row = await db.one<{ messages: number; groups_enabled: number; calls: number; show_preview: number; muted_group_mentions: contract.MutedGroupMentions }>(
+    'SELECT messages, groups_enabled, calls, show_preview, muted_group_mentions FROM notification_preferences WHERE user_id = ?',
     [caller(request).userId],
   );
   return {
@@ -165,15 +165,19 @@ service.app.get('/notify/preferences', { preHandler: guards.requireAuth }, async
     groups: row ? !!row.groups_enabled : true,
     calls: row ? !!row.calls : true,
     showPreview: row ? !!row.show_preview : true,
+    mutedGroupMentions: row?.muted_group_mentions ?? 'personal',
   };
 });
 
 service.app.put('/notify/preferences', { preHandler: guards.requireAuth }, async (request) => {
-  const input = z.object({ messages: z.boolean(), groups: z.boolean(), calls: z.boolean(), showPreview: z.boolean() }).parse(request.body);
+  const input = z.object({ messages: z.boolean(), groups: z.boolean(), calls: z.boolean(), showPreview: z.boolean(),
+    mutedGroupMentions: z.enum(['personal', 'everyone', 'off']).optional(),
+  }).parse(request.body);
   await db.run(
-    `INSERT INTO notification_preferences (user_id, messages, groups_enabled, calls, show_preview) VALUES (?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE messages = VALUES(messages), groups_enabled = VALUES(groups_enabled), calls = VALUES(calls), show_preview = VALUES(show_preview)`,
-    [caller(request).userId, input.messages, input.groups, input.calls, input.showPreview],
+    `INSERT INTO notification_preferences (user_id, messages, groups_enabled, calls, show_preview, muted_group_mentions) VALUES (?, ?, ?, ?, ?, COALESCE(?, 'personal'))
+     ON DUPLICATE KEY UPDATE messages = VALUES(messages), groups_enabled = VALUES(groups_enabled), calls = VALUES(calls),
+       show_preview = VALUES(show_preview), muted_group_mentions = COALESCE(?, muted_group_mentions)`,
+    [caller(request).userId, input.messages, input.groups, input.calls, input.showPreview, input.mutedGroupMentions ?? null, input.mutedGroupMentions ?? null],
   );
   return { ok: true };
 });

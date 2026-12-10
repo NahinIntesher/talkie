@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Check, ChevronLeft, ChevronRight, Download, FileArchive, FileAudio, FileSpreadsheet, FileText, FileVideo, File as FileIcon, Loader2, Mic, Pause, Play, RotateCw, X } from 'lucide-react';
+import { Check, CircleDot, ChevronLeft, ChevronRight, Download, FileArchive, FileAudio, FileSpreadsheet, FileText, FileVideo, File as FileIcon, ListChecks, Loader2, Mic, Pause, Play, RotateCw, X } from 'lucide-react';
 import type { AttachmentRef, PollBody } from '@talkie/contracts';
 import { Avatar } from '@/components/ui/primitives';
 import { useI18n } from '@/lib/i18n';
@@ -294,7 +294,9 @@ export function fairVotes(votes: PollVotes, optionCount: number, multiple: boole
   return valid.map((v) => ({ option: v.option, userIds: v.userIds.filter((u) => !counted.has(u) && (counted.add(u), true)) }));
 }
 
-export function PollView({ poll, conversationId, messageId, votes: raw, mine }: { poll: PollBody; conversationId: string; messageId: string; votes: PollVotes; mine: boolean }) {
+export function PollView({ poll, conversationId, messageId, votes: raw, mine, meta }: {
+  poll: PollBody; conversationId: string; messageId: string; votes: PollVotes; mine: boolean; meta?: React.ReactNode;
+}) {
   const votes = fairVotes(raw, poll.options.length, poll.multiple);
   const { locale } = useI18n();
   const s = chatStrings(locale);
@@ -302,49 +304,68 @@ export function PollView({ poll, conversationId, messageId, votes: raw, mine }: 
   const me = useChat((state) => state.me?.userId ?? '');
   const total = new Set(votes.flatMap((v) => v.userIds)).size;
   const chosen = votes.filter((v) => v.userIds.includes(me)).map((v) => v.option);
-  const choose = (index: number) => {
+  const pending = messageId.startsWith('local:');
+  const submitting = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const choose = async (index: number) => {
+    if (pending || submitting.current) return;
     const next = poll.multiple ? (chosen.includes(index) ? chosen.filter((o) => o !== index) : [...chosen, index]) : chosen.includes(index) ? [] : [index];
-    void engine.vote(conversationId, messageId, next).catch(() => toast(locale === 'bn' ? 'ভোট দেওয়া যায়নি। আবার চেষ্টা করুন।' : 'Couldn’t save your vote. Try again.', 'error'));
+    submitting.current = true;
+    setSaving(true);
+    try {
+      await engine.vote(conversationId, messageId, next);
+    } catch {
+      toast(locale === 'bn' ? 'ভোট সেভ হয়নি। আবার চেষ্টা করুন।' : 'Couldn’t save your vote. Try again.', 'error');
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+    }
   };
   return (
-    <div className="w-72 max-w-full py-1">
-      <p className="text-[1rem] font-bold">{poll.question}</p>
-      <p className="mb-2 text-xs opacity-70">{poll.multiple ? s.selectMany : s.selectOne}</p>
-      <div className="space-y-2" role="group" aria-label={poll.question}>
+    <div className={clsx('w-[19rem] max-w-full overflow-hidden rounded-xl border border-border-strong text-text',
+      '[--poll-accent:light-dark(#895200,#ffc735)] [--poll-on-accent:light-dark(#fff,#211400)]',
+      mine ? 'bg-[color-mix(in_srgb,var(--bubble-out)_20%,var(--surface))]' : 'bg-surface')}>
+      <div className="px-3 pt-2.5 pb-2">
+        <p className="text-base leading-snug font-semibold wrap-anywhere">{poll.question}</p>
+        <p className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+          {poll.multiple ? <ListChecks className="size-3.5" aria-hidden /> : <CircleDot className="size-3.5" aria-hidden />}
+          {poll.multiple ? s.selectMany : s.selectOne}
+        </p>
+      </div>
+      <div className="space-y-1 px-2 pb-1" role="group" aria-label={poll.question} aria-busy={saving}>
         {poll.options.map((option, index) => {
           const count = votes.find((v) => v.option === index)?.userIds.length ?? 0;
           const selected = chosen.includes(index);
           return (
-            <button key={index} type="button" disabled={messageId.startsWith('local:')} onClick={() => choose(index)} className="block min-h-8 w-full text-left" aria-pressed={selected}>
+            <button key={index} type="button" disabled={pending || saving} onClick={() => void choose(index)}
+              className={clsx('block min-h-11 w-full rounded-[0.7rem] border px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--poll-accent)]',
+                selected ? 'border-border-strong bg-[color-mix(in_srgb,var(--poll-accent)_12%,transparent)]' : 'border-transparent hover:bg-surface-2')}
+              aria-pressed={selected}>
               <span className="flex items-center gap-2.5">
-                <span className={clsx('inline-flex size-5 shrink-0 items-center justify-center border-2', poll.multiple ? 'rounded-md' : 'rounded-full', selected ? (mine ? 'border-[var(--bubble-out-text)] bg-[var(--bubble-out-text)] text-[var(--bubble-out)]' : 'border-brand bg-brand text-[var(--surface)]') : 'border-current opacity-60')}>
-                  {selected && <Check className="size-3" strokeWidth={3.5} />}
+                <span className={clsx('grid size-[18px] shrink-0 place-items-center border', poll.multiple ? 'rounded-sm' : 'rounded-full',
+                  selected ? 'border-[var(--poll-accent)] bg-[var(--poll-accent)] text-[var(--poll-on-accent)]' : 'border-muted')}>
+                  {selected && <Check className="size-3" strokeWidth={3} aria-hidden />}
                 </span>
-                <span className="min-w-0 flex-1 text-sm break-words">{option}</span>
-                <span className="text-sm font-semibold tabular-nums">{count.toLocaleString(locale === 'bn' ? 'bn-BD' : 'en')}</span>
+                <span className="min-w-0 flex-1 text-sm wrap-anywhere">{option}</span>
+                <span className="text-xs text-muted tabular-nums">{count.toLocaleString(locale === 'bn' ? 'bn-BD' : 'en')}</span>
               </span>
-              <span className={clsx('mt-1.5 ml-7.5 block h-1.5 overflow-hidden rounded-full', mine ? 'bg-[var(--bubble-ink-25)]' : 'bg-surface-3')}>
-                <motion.span className={clsx('block h-full rounded-full', mine ? 'bg-[var(--bubble-out-text)]' : 'bg-brand')} initial={false} animate={{ width: `${total ? (count / total) * 100 : 0}%` }} />
+              <span className="mt-1 ml-7 block h-1 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--poll-accent)_20%,transparent)]" aria-hidden>
+                <motion.span className="block h-full rounded-full bg-[var(--poll-accent)]" initial={false} animate={{ width: (total ? count / total * 100 : 0) + '%' }} />
               </span>
             </button>
           );
         })}
       </div>
+      {meta && <div className="px-3 pb-1.5">{meta}</div>}
+      {!pending && <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
+        className="min-h-11 w-full border-t border-border-strong bg-surface/55 px-2 text-center text-sm font-semibold text-[var(--poll-accent)] transition-colors hover:bg-surface">
+        {s.viewVotes}
+      </button>}
+      {open && <PollResultsDialog poll={poll} votes={raw} onClose={close} />}
     </div>
   );
-}
-
-export function PollVotesButton({ poll, votes, mine }: { poll: PollBody; votes: PollVotes; mine: boolean }) {
-  const { locale } = useI18n();
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  return <>
-    <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
-      className={clsx('mt-1 min-h-10 w-full rounded-b-xl border-t px-2 text-center text-sm font-semibold transition-colors', mine ? 'border-[var(--bubble-ink-25)] hover:bg-[var(--bubble-ink-12)]' : 'border-border text-brand hover:bg-surface-2')}>
-      {chatStrings(locale).viewVotes}
-    </button>
-    {open && <PollResultsDialog poll={poll} votes={votes} onClose={close} />}
-  </>;
 }
 
 function PollResultsDialog({ poll, votes: raw, onClose }: { poll: PollBody; votes: PollVotes; onClose: () => void }) {
@@ -390,6 +411,7 @@ function PollResultsDialog({ poll, votes: raw, onClose }: { poll: PollBody; vote
                     );
                   })}
                 </ul>}
+                {!voters.length && <p className="px-3.5 py-2 text-sm text-muted">{locale === 'bn' ? 'এখনও কেউ ভোট দেননি' : 'No votes yet'}</p>}
               </section>
             );
           })}

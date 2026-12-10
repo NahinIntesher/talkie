@@ -1,5 +1,6 @@
 import { z } from 'zod';
 export * from './link-preview.ts';
+export * from './mentions.ts';
 
 // ───────── Shared field rules (used by services for validation and by clients for instant feedback) ─────────
 
@@ -172,6 +173,8 @@ export const sendMessage = z.object({
   forwardedCount: z.number().int().min(0).max(255).default(0),
   /** Uploaded (encrypted) files this message carries; their keys travel inside the ciphertext. */
   mediaIds: z.array(id).max(10).default([]),
+  /** Routing hints for group mention notifications. Message text and mention positions stay encrypted. */
+  mentionIds: z.array(z.union([id, z.literal('all')])).max(GROUP_MAX_MEMBERS + 1).default([]),
 });
 
 export const editMessage = z.object({ ciphertext: b64(140_000), nonce: b64(40), keys: sealedKeys });

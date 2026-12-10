@@ -368,12 +368,11 @@ const Row = memo(function Row({
   );
 });
 
-export function Ticks({ state, conversationId, messageId, className, seenColor, seenOutline }: {
+export function Ticks({ state, conversationId, messageId, className, seenOutline = 'var(--chat-receipt-outline)' }: {
   state: ChatState;
   conversationId: string;
   messageId: string;
   className?: string;
-  seenColor?: string;
   seenOutline?: string;
 }) {
   const { locale } = useI18n();
@@ -386,8 +385,8 @@ export function Ticks({ state, conversationId, messageId, className, seenColor, 
   const path = seen || delivered ? 'm3 12 4 4L17 6m-6 10L21 6' : 'm5 12 4 4L19 6';
   return (
     <svg className={clsx('size-4 shrink-0', className)} viewBox="0 0 24 24" fill="none" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={label}>
-      {seen && seenOutline && <path d={path} style={{ stroke: seenOutline }} strokeWidth="4" />}
-      <path d={path} style={{ stroke: seen ? (seenColor ?? 'var(--chat-receipt-seen)') : 'currentColor' }} strokeWidth="2" />
+      {seen && <path d={path} style={{ stroke: seenOutline }} strokeWidth="3.8" />}
+      <path d={path} style={{ stroke: seen ? 'var(--chat-receipt-seen)' : 'currentColor' }} strokeWidth="2" />
     </svg>
   );
 }

@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { cachedAttachment, clearAttachmentCache, embeddedThumb, primeAttachment } from './media';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fileEncryptor, ready } from '@talkie/e2ee';
+import { attachmentAvailable, cachedAttachment, clearAttachmentCache, embeddedThumb, openAttachment, primeAttachment } from './media';
 
 describe('chat attachment display', () => {
   afterEach(clearAttachmentCache);
@@ -20,5 +21,29 @@ describe('chat attachment display', () => {
     expect(cachedAttachment({ ...attachment, header: 'other' })).toBeUndefined();
     clearAttachmentCache();
     expect(cachedAttachment(attachment)).toBeUndefined();
+  });
+
+  it('makes Forward available only after the encrypted file has been downloaded and verified', async () => {
+    await ready();
+    const data = new TextEncoder().encode('downloaded document');
+    const crypt = fileEncryptor();
+    const encrypted = crypt.push(data, true);
+    const attachment = { mediaId: '42', key: crypt.key, header: crypt.header, mime: 'application/pdf', name: 'notes.pdf', size: data.length };
+    let respond!: (response: Response) => void;
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { respond = resolve; }));
+    try {
+      const job = openAttachment(attachment);
+      expect(cachedAttachment(attachment)).toBe(job);
+      expect(attachmentAvailable(attachment)).toBe(false);
+      await vi.waitFor(() => expect(respond).toBeTypeOf('function'));
+      respond(new Response(encrypted as BodyInit));
+      await job;
+      expect(attachmentAvailable(attachment)).toBe(true);
+      expect(attachmentAvailable({ ...attachment, header: 'different' })).toBe(false);
+      clearAttachmentCache();
+      expect(attachmentAvailable(attachment)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

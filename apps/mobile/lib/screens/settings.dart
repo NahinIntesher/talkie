@@ -183,8 +183,8 @@ class _NotificationSettings extends StatefulWidget {
 }
 
 class _NotificationSettingsState extends State<_NotificationSettings> {
-  static const defaults = {'messages': true, 'groups': true, 'calls': true, 'showPreview': true};
-  Map<String, bool>? _values;
+  static const defaults = {'messages': true, 'groups': true, 'calls': true, 'showPreview': true, 'mutedGroupMentions': 'personal'};
+  Map<String, Object>? _values;
   bool _loading = false, _saving = false;
 
   @override
@@ -197,7 +197,13 @@ class _NotificationSettingsState extends State<_NotificationSettings> {
     setState(() => _loading = true);
     try {
       final data = await api.get('/notify/preferences');
-      if (mounted) setState(() => _values = {for (final key in defaults.keys) key: data[key] == true});
+      if (mounted) {
+        setState(() => _values = {
+          for (final key in ['messages', 'groups', 'calls', 'showPreview']) key: data[key] == true,
+          'mutedGroupMentions': const ['personal', 'everyone', 'off'].contains(data['mutedGroupMentions'])
+            ? data['mutedGroupMentions'] as String : 'personal',
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _values = null);
     } finally {
@@ -205,7 +211,7 @@ class _NotificationSettingsState extends State<_NotificationSettings> {
     }
   }
 
-  Future<void> _save(Map<String, bool> next) async {
+  Future<void> _save(Map<String, Object> next) async {
     if (_saving) return;
     setState(() => _saving = true);
     try {
@@ -232,6 +238,11 @@ class _NotificationSettingsState extends State<_NotificationSettings> {
   Widget build(BuildContext context) {
     final t = context.watch<Prefs>().t;
     final values = _values;
+    final mentionOptions = {
+      'personal': t('শুধু আমাকে মেনশন করলে', 'Only when I’m mentioned'),
+      'everyone': t('আমাকে বা @all মেনশন করলে', 'Mentions of me and @all'),
+      'off': t('বন্ধ', 'Off'),
+    };
     return Scaffold(
       appBar: AppBar(title: PageTitle(t('নোটিফিকেশন', 'Notifications'))),
       body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.only(top: 8, bottom: 16), children: [
@@ -245,8 +256,32 @@ class _NotificationSettingsState extends State<_NotificationSettings> {
               ('calls', t('কল', 'Calls'), t('ইনকামিং কলের এলার্ট', 'Incoming call alerts')),
               ('showPreview', t('মেসেজ প্রিভিউ', 'Message previews'), t('নোটিফিকেশনে নাম ও মেসেজ দেখান', 'Show sender and message in notifications')),
             ])
-              SwitchListTile(title: Text(label), subtitle: Text(subtitle), value: values[key]!,
+              SwitchListTile(title: Text(label), subtitle: Text(subtitle), value: values[key] == true,
                 onChanged: _saving ? null : (value) => _save({...values, key: value})),
+            ListTile(
+              leading: const Icon(LucideIcons.atSign),
+              title: Text(t('মিউট করা গ্রুপে মেনশন', 'Mentions in muted groups')),
+              subtitle: Text(mentionOptions[values['mutedGroupMentions']]!),
+              trailing: const Icon(LucideIcons.chevronRight),
+              enabled: !_saving && values['groups'] == true,
+              onTap: () async {
+                final selection = await showDialog<String>(context: context, builder: (dialog) => SimpleDialog(
+                  title: Text(t('মিউট করা গ্রুপে মেনশন', 'Mentions in muted groups')),
+                  children: [
+                    for (final choice in mentionOptions.entries)
+                      ListTile(
+                        title: Text(choice.value),
+                        selected: choice.key == values['mutedGroupMentions'],
+                        trailing: choice.key == values['mutedGroupMentions'] ? const Icon(LucideIcons.check) : null,
+                        onTap: () => Navigator.pop(dialog, choice.key),
+                      ),
+                  ],
+                ));
+                if (selection != null && mounted && selection != values['mutedGroupMentions']) {
+                  await _save({...values, 'mutedGroupMentions': selection});
+                }
+              },
+            ),
           ]),
           _Section(children: [
             _Row(icon: LucideIcons.volume2, label: t('ডিভাইসের সাউন্ড ও ব্যানার', 'Device sound and banners'),
@@ -266,13 +301,16 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: p.border)),
-      clipBehavior: Clip.antiAlias,
-      child: Column(children: [
-        for (var i = 0; i < children.length; i++) ...[if (i > 0) Divider(indent: 62, color: p.border), children[i]],
-      ]),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+      child: Material(
+        color: p.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: p.border)),
+        clipBehavior: Clip.antiAlias,
+        child: Column(children: [
+          for (var i = 0; i < children.length; i++) ...[if (i > 0) Divider(indent: 62, color: p.border), children[i]],
+        ]),
+      ),
     );
   }
 }
