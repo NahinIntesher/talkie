@@ -85,6 +85,33 @@ void main() {
     expect(updates.available, 4040);
   });
 
+  test('raising the minimum alone makes an already advertised update mandatory', () async {
+    useAndroid();
+    var minimum = 4060;
+    final client = MockClient((_) async => http.Response(jsonEncode({
+      'version': 4061,
+      'versionName': '0.1.11',
+      'minimumSupportedBuild': minimum,
+    }), 200));
+    final previous = AppUpdates(readVersion: () async => 4060, client: client);
+    addTearDown(previous.dispose);
+    expect(await previous.check(), UpdateResult.available);
+    expect(previous.required, isFalse);
+
+    minimum = 4061;
+    expect(await previous.check(manual: true), UpdateResult.available);
+    expect(previous.available, 4061);
+    expect(previous.required, isTrue);
+
+    final current = AppUpdates(
+      readVersion: () async => 4061,
+      client: MockClient((_) async => http.Response('', 503)),
+    );
+    addTearDown(current.dispose);
+    expect(await current.check(), UpdateResult.unavailable);
+    expect(current.required, isFalse);
+  });
+
   test('an update confirmed on the server stays required across an offline restart', () async {
     useAndroid();
     final online = AppUpdates(
