@@ -64,7 +64,7 @@ function receiptNeedsOutline(ink: string, bubble: string) {
 }
 
 const receiptOutlines = Object.fromEntries(presetKeys.map((id) => [id, presets[id].bubble
-  .map((fill) => receiptNeedsOutline('#36c6ff', fill) ? 'var(--chat-receipt-outline-ink)' : 'transparent').join(', ')])) as Record<Preset, string>;
+  .map((fill) => receiptNeedsOutline('#28bde7', fill) ? 'var(--chat-receipt-outline-ink)' : 'transparent').join(', ')])) as Record<Preset, string>;
 
 const mentionInks = Object.fromEntries(presetKeys.map((id) => [id, presets[id].bubble.map((fill) => {
   const level = luminance(fill);

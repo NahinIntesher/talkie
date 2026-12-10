@@ -155,8 +155,8 @@ class _MessageBubbleState extends State<MessageBubble> {
         else if (media && m.attachments.length > 1)
           PhotoAlbum(message: m, attachments: m.attachments)
         else
-          for (final a in m.attachments)
-            Padding(padding: EdgeInsets.only(bottom: (m.text ?? '').isNotEmpty ? 6 : 0),
+          for (final (index, a) in m.attachments.indexed)
+            Padding(padding: EdgeInsets.only(bottom: text.isNotEmpty || index < m.attachments.length - 1 ? 6 : 0),
               child: AttachmentView(message: m, attachment: a, mine: gold, voiceMeta: voiceWithMeta ? time : null)),
         if (m.poll != null) PollView(message: m, mine: mine, meta: pollWithMeta ? time : null),
         if (link != null)

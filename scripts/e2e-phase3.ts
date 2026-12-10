@@ -1,5 +1,6 @@
 // Phase 3 checks (files, polls, status, photos), run by e2e-chat.ts after the messaging checks.
 import * as e2ee from '@talkie/e2ee';
+import type { PollBody } from '@talkie/contracts';
 
 export interface Person {
   name: string;
@@ -98,8 +99,24 @@ export async function phase3(
     token: ayesha.token,
     body: { clientMessageId: e2ee.clientMessageId(), kind: 'poll', ...e2ee.seal({ v: 1, poll: { question: 'Where?', options: ['Sajek', 'Bandarban'], multiple: false } }, ayesha.keys, groupDevices.devices) },
   });
-  await call('chat', `/chat/messages/${poll.body.message.id}/vote`, { method: 'PUT', token: mim.token, body: { options: [1] } });
-  await call('chat', `/chat/messages/${poll.body.message.id}/vote`, { method: 'PUT', token: rafi.token, body: { options: [1] } });
+  const pollPath = `/chat/messages/${poll.body.message.id}`;
+  const updated = e2ee.seal({ v: 1, poll: { question: 'Where should we meet?', options: ['Sajek', 'Rangamati'], multiple: false } }, ayesha.keys, groupDevices.devices);
+  const wrongAuthor = await call('chat', pollPath, { method: 'PATCH', token: mim.token, body: { ...updated, pollRevision: null } });
+  check('another member cannot edit a poll', wrongAuthor.status === 403, wrongAuthor.body);
+  const edit = await call('chat', pollPath, { method: 'PATCH', token: ayesha.token, body: { ...updated, pollRevision: null } });
+  const revision = edit.body.message?.editedAt ?? null;
+  check('creator can edit an unvoted poll', edit.status === 200 && !!revision, edit.body);
+  if (revision) {
+    const { body: fresh } = await call('chat', pollPath, { token: rafi.token });
+    const decoded = e2ee.open(fresh.message, ayesha.keys.publicKey, rafi.keys);
+    check('the recipient decrypts the updated options', (decoded.poll as PollBody | undefined)?.options[1] === 'Rangamati');
+    const stale = await call('chat', pollPath + '/vote', { method: 'PUT', token: rafi.token, body: { options: [1], pollRevision: null } });
+    check('a vote from the old poll revision is rejected', stale.status === 409, stale.body);
+  }
+  await call('chat', pollPath + '/vote', { method: 'PUT', token: mim.token, body: { options: [1], pollRevision: revision } });
+  await call('chat', pollPath + '/vote', { method: 'PUT', token: rafi.token, body: { options: [1], pollRevision: revision } });
+  const withVotes = await call('chat', pollPath, { method: 'PATCH', token: ayesha.token, body: { ...updated, pollRevision: revision } });
+  check('editing a poll with votes is blocked', withVotes.status === 409, withVotes.body);
   const { body: tally } = await call('chat', `/chat/messages/${poll.body.message.id}`, { token: ayesha.token });
   check('poll votes are counted', tally.message.pollVotes?.[0]?.option === 1 && tally.message.pollVotes[0].userIds.length === 2, tally.message.pollVotes);
 

@@ -53,7 +53,7 @@ class LinkPreview {
 Future<Map<String, dynamic>?> fetchLinkPreview(String text, String url) async {
   if (utf8.encode(text).length > 24000) return null;
   try {
-    final json = await api.post('/chat/link-preview', {'url': url}).timeout(const Duration(seconds: 4));
+    final json = await api.post('/chat/link-preview', {'url': url}).timeout(const Duration(milliseconds: 5400));
     final preview = json is Map ? json['preview'] : null;
     return preview is Map<String, dynamic> && LinkPreview.fromBody(preview, text) != null ? preview : null;
   } catch (_) {

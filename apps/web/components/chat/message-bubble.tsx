@@ -193,6 +193,7 @@ export const MessageBubble = memo(function MessageBubble({
   const age = Date.now() - new Date(message.createdAt).getTime();
   const local = message.id.startsWith('local:');
   const canEdit = mine && !deleted && !local && message.kind === 'text' && age < EDIT_WINDOW_MS;
+  const canEditPoll = mine && !deleted && !local && !!poll && !message.pollVotes?.some((vote) => vote.userIds.length > 0);
   const canDeleteEveryone = !deleted && !local && ((mine && age < DELETE_FOR_EVERYONE_WINDOW_MS) || (isGroup && canModerate));
   const myReaction = message.reactions.find((r) => me && r.userIds.includes(me))?.emoji ?? null;
   const reactionTotal = message.reactions.reduce((sum, r) => sum + r.userIds.length, 0);
@@ -207,6 +208,7 @@ export const MessageBubble = memo(function MessageBubble({
     { label: s.copy, icon: <Copy />, run: () => actions.copy(text), show: !!text && !deleted },
     { label: locale === 'bn' ? 'ফরওয়ার্ড' : 'Forward', icon: <ReplyAll className="-scale-x-100" />, run: () => actions.forward(message), show: canForward(message) },
     { label: s.edit, icon: <Pencil />, run: () => actions.edit(message), show: canEdit },
+    { label: locale === 'bn' ? 'পোল সম্পাদনা করুন' : 'Edit poll', icon: <Pencil />, run: () => actions.edit(message), show: canEditPoll },
     { label: message.starred ? s.unstar : s.star, icon: message.starred ? <StarOff /> : <Star />, run: () => actions.star(message), show: !deleted && !local },
     { label: pinned ? s.unpin : s.pin, icon: pinned ? <PinOff /> : <Pin />, run: () => actions.pin(message, !pinned), show: canManagePins && message.kind !== 'system' && !deleted && !local },
     { label: s.info, icon: <Info />, run: () => actions.info(message), show: mine && !local && !deleted },
@@ -316,7 +318,7 @@ export const MessageBubble = memo(function MessageBubble({
                 )}
                 {quickForward}
               </div>}
-              {poll && <PollView poll={poll} conversationId={conversationId} messageId={message.id} votes={message.pollVotes ?? []} mine={mine} meta={pollWithMeta ? time : undefined} />}
+              {poll && <PollView poll={poll} conversationId={conversationId} messageId={message.id} revision={message.editedAt ?? null} votes={message.pollVotes ?? []} mine={mine} meta={pollWithMeta ? time : undefined} />}
               {linkPreview && <LinkPreviewCard key={linkPreview.url} preview={linkPreview} mine={mine} />}
               {text && <p className={clsx('break-words font-normal [letter-spacing:normal] whitespace-pre-wrap', media && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text, mentions, me, setProfileId)}</p>}
             </>

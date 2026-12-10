@@ -4,6 +4,7 @@ import { request as https } from 'node:https';
 import { ipToBuffer } from '@talkie/core';
 import type { LinkPreview } from '@talkie/contracts';
 import type { FastifyInstance } from 'fastify';
+import sharp from 'sharp';
 import { z } from 'zod';
 import type { Context } from './context.ts';
 
@@ -11,6 +12,8 @@ const raster = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const html = new Set(['text/html', 'application/xhtml+xml']);
 const resolver = new Resolver({ timeout: 800, tries: 1 });
 const thumbnailLimit = 48 * 1024;
+const imageLimit = 4 * 1024 * 1024;
+const imageTypes = new Set([...raster, 'application/octet-stream']);
 
 export function publicAddress(address: string): boolean {
   const ip = ipToBuffer(address);
@@ -112,7 +115,8 @@ export function pageMetadata(document: string) {
   return {
     title: plain(fields.get('og:title') ?? fields.get('twitter:title') ?? /<title[^>]*>([^<]+)<\/title>/i.exec(cleanHead)?.[1], 240),
     description: plain(fields.get('og:description') ?? fields.get('twitter:description') ?? fields.get('description'), 500),
-    image: decodeEntities(fields.get('og:image:secure_url') ?? fields.get('og:image') ?? fields.get('twitter:image') ?? ''),
+    image: decodeEntities(fields.get('og:image:secure_url') ?? fields.get('og:image') ?? fields.get('og:image:url') ??
+      fields.get('twitter:image') ?? fields.get('twitter:image:src') ?? '').trim(),
     video: /^video(?:[.:]|$)/i.test(fields.get('og:type') ?? '') || fields.get('twitter:card') === 'player',
   };
 }
@@ -131,10 +135,23 @@ export function rasterType(bytes: Buffer): string | undefined {
   if (bytes.length >= 16 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
 }
 
+/** Store a small raster inside the encrypted message, without a receiver-side request to the original site. */
+export async function previewThumbnail(bytes: Buffer, signal?: AbortSignal): Promise<string | undefined> {
+  if (bytes.length > imageLimit || !rasterType(bytes)) return;
+  for (const size of [480, 320, 200]) {
+    signal?.throwIfAborted();
+    const thumbnail = await sharp(bytes, { failOn: 'error', limitInputPixels: 24_000_000 })
+      .autoOrient().resize({ width: size, height: size, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 76, effort: 2 }).toBuffer();
+    signal?.throwIfAborted();
+    if (thumbnail.length <= thumbnailLimit) return 'data:image/webp;base64,' + thumbnail.toString('base64');
+  }
+}
+
 async function buildPreview(raw: string): Promise<LinkPreview | null> {
   const url = new URL(raw);
   url.hash = '';
-  const signal = AbortSignal.timeout(3_400);
+  const signal = AbortSignal.timeout(4_500);
   const id = videoId(url);
   let metadata: ReturnType<typeof pageMetadata> | undefined;
   let base = url;
@@ -163,8 +180,12 @@ async function buildPreview(raw: string): Promise<LinkPreview | null> {
   if (!metadata.title) return null;
   let thumbnail: string | undefined;
   if (metadata.image) {
-    const image = await Promise.resolve().then(() => readPublic(new URL(metadata.image, base), raster, thumbnailLimit, signal)).catch(() => null);
-    if (image && rasterType(image.bytes) === image.type) thumbnail = 'data:' + image.type + ';base64,' + image.bytes.toString('base64');
+    try {
+      const image = await readPublic(new URL(metadata.image, base), imageTypes, imageLimit, signal);
+      if (image && (image.type === 'application/octet-stream' || rasterType(image.bytes) === image.type)) {
+        thumbnail = await previewThumbnail(image.bytes, signal);
+      }
+    } catch { /* Keep the title and description if the remote image isn't usable. */ }
   }
   return { url: raw, title: metadata.title, ...(metadata.description ? { description: metadata.description } : {}),
     ...(thumbnail ? { thumbnail } : {}), ...(metadata.video ? { video: true } : {}) };

@@ -1,9 +1,9 @@
 {
-  "version": 4063,
-  "versionName": "0.1.13",
-  "minimumSupportedBuild": 4063,
-  "sizeBytes": 66793942,
-  "sha256": "6bccf413e5775d3ab07c1ccc9cb4e49245c84c212915437d0f1eb4e37f581812",
+  "version": 4064,
+  "versionName": "0.1.14",
+  "minimumSupportedBuild": 4064,
+  "sizeBytes": 66824534,
+  "sha256": "15ae1126a3f4bc4bec44893ba7096853a78a282b515a0d3f7809d4e93e236cc8",
   "abis": [
     "armeabi-v7a",
     "arm64-v8a",
@@ -11,14 +11,14 @@
   ],
   "notes": {
     "en": [
-      "Smoother live waveform and clearer controls when recording a voice message",
-      "Borderless chat polls with clearer voting controls and result bars",
-      "Subtle call history cards and thinner blue Seen ticks in both themes"
+      "Send multiple PDFs, and open received PDFs after downloading",
+      "Edit your own polls while they have no votes",
+      "See more link thumbnails, with a softer blue Seen tick and correctly aligned voice playback"
     ],
     "bn": [
-      "ভয়েস রেকর্ডিংয়ের সময় মসৃণ লাইভ ওয়েভফর্ম ও স্পষ্ট কন্ট্রোল",
-      "বর্ডার ছাড়া পোল, গোল ভোট বাটন ও স্পষ্ট ফলাফলের বার",
-      "দুই থিমেই হালকা টোনের কল হিস্ট্রি কার্ড ও সরু নীল Seen টিক"
+      "একসঙ্গে একাধিক PDF পাঠান এবং ডাউনলোডের পর চ্যাট থেকে PDF খুলুন",
+      "ভোট না থাকা অবস্থায় নিজের পোল সম্পাদনা করুন",
+      "লিংকের থাম্বনেইল, নরম নীল Seen টিক ও ভয়েস প্লেব্যাক মার্কারের উন্নতি"
     ]
   }
 }

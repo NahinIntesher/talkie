@@ -177,7 +177,8 @@ export const sendMessage = z.object({
   mentionIds: z.array(z.union([id, z.literal('all')])).max(GROUP_MAX_MEMBERS + 1).default([]),
 });
 
-export const editMessage = z.object({ ciphertext: b64(140_000), nonce: b64(40), keys: sealedKeys });
+const pollRevision = z.iso.datetime().nullable().optional();
+export const editMessage = z.object({ ciphertext: b64(140_000), nonce: b64(40), keys: sealedKeys, pollRevision });
 
 export const createGroup = z.object({
   name: z.string().trim().min(1).max(GROUP_NAME_MAX),
@@ -357,7 +358,7 @@ export interface PollBody {
 
 // ───────── Polls and status ─────────
 
-export const pollVote = z.object({ options: z.array(z.number().int().min(0).max(11)).max(12) });
+export const pollVote = z.object({ options: z.array(z.number().int().min(0).max(11)).max(12), pollRevision });
 
 export interface PollTally {
   option: number;

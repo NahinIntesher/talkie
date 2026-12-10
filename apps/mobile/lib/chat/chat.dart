@@ -830,7 +830,15 @@ class Chat extends ChangeNotifier {
   Future<void> sendPoll(String conversationId, String question, List<String> options, bool multiple) =>
       _send(conversationId, 'poll', {'v': 1, 'poll': {'question': question, 'options': options, 'multiple': multiple}});
 
-  Future<void> vote(String conversationId, String messageId, List<int> options) async {
+  Future<void> editPoll(ChatMessage message, String question, List<String> options, bool multiple) async {
+    final body = <String, dynamic>{...?message.body, 'v': 1, 'poll': {'question': question, 'options': options, 'multiple': multiple}};
+    final result = await sealAndPost(message.conversationId, body, (sealed) => api.patch('/chat/messages/${message.id}', {
+      ...sealed.toJson(), 'pollRevision': message.editedAt,
+    }));
+    _upsert(message.conversationId, ChatMessage.fromWire(result['message'] as Json)..body = body);
+  }
+
+  Future<void> vote(String conversationId, String messageId, List<int> options, {String? pollRevision}) async {
     final message = threads[conversationId]?.items.where((m) => m.id == messageId).firstOrNull;
     final previous = message?.pollVotes;
     List<MapEntry<int, List<String>>>? optimistic;
@@ -844,12 +852,15 @@ class Chat extends ChangeNotifier {
       _changed();
     }
     try {
-      await api.put('/chat/messages/$messageId/vote', {'options': options});
-    } catch (_) {
+      await api.put('/chat/messages/$messageId/vote', {'options': options, 'pollRevision': pollRevision});
+    } catch (error) {
       if (!_disposed && message != null && identical(findMessage(conversationId, messageId), message) &&
           identical(message.pollVotes, optimistic)) {
         message.pollVotes = previous;
         _changed();
+      }
+      if (!_disposed && error is ApiError && error.details?['reason'] == 'poll_changed') {
+        unawaited(_refreshMessage(conversationId, messageId));
       }
       rethrow;
     }

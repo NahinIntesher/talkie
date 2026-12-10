@@ -47,7 +47,7 @@ void main() {
     expect(dark.bubble, const Color(0xff956c13));
     expect(dark.ink, Colors.white);
     expect(contrast(dark.ink, dark.bubble), greaterThanOrEqualTo(4.5));
-    expect(Ticks.seenColor, const Color(0xff36c6ff));
+    expect(Ticks.seenColor, const Color(0xff28bde7));
     expect(Ticks.needsOutline(Colors.white), isTrue);
     expect(contrast(Ticks.seenColor, Ticks.outlineColor), greaterThanOrEqualTo(3));
     expect(light.doodle, 'gold-light');

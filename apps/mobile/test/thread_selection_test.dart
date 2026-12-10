@@ -1,8 +1,10 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart' show FlutterSecureStorage;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:provider/provider.dart';
 import 'package:talkie/call/calls.dart';
 import 'package:talkie/chat/chat.dart';
@@ -34,6 +36,7 @@ class _TestChat extends Chat {
   final loadedProfileIds = <String>[];
   final profileResults = <String, Profile>{};
   final pinChanges = <({List<String> ids, bool pinned, int? seconds})>[];
+  final attachmentBatches = <List<Json>>[];
 
   @override
   Future<void> start({bool loadList = true}) async {}
@@ -65,7 +68,7 @@ class _TestChat extends Chat {
   }
 
   @override
-  Future<void> vote(String conversationId, String messageId, List<int> options) async {
+  Future<void> vote(String conversationId, String messageId, List<int> options, {String? pollRevision}) async {
     pollSelections.add([...options]);
     final message = findMessage(conversationId, messageId)!;
     final tallies = {for (final entry in message.pollVotes ?? <MapEntry<int, List<String>>>[])
@@ -75,6 +78,18 @@ class _TestChat extends Chat {
     }
     message.pollVotes = tallies.entries.where((entry) => entry.value.isNotEmpty).toList();
     notifyListeners();
+  }
+
+  @override
+  Future<void> editPoll(ChatMessage message, String question, List<String> options, bool multiple) async {
+    message.body = {'v': 1, 'poll': {'question': question, 'options': options, 'multiple': multiple}};
+    notifyListeners();
+  }
+
+  @override
+  Future<void> sendWithUpload(String conversationId, String kind, Json body,
+    Future<({Json? body, List<String> mediaIds})> Function(String localId) prepare, {String? replyToId}) async {
+    attachmentBatches.add((body['attachments'] as List).cast<Json>());
   }
 
   @override
@@ -98,6 +113,34 @@ class _TestChat extends Chat {
     }
     notifyListeners();
   }
+}
+
+final class _PickedPdf extends PlatformFile {
+  _PickedPdf(this.name);
+  @override
+  final String name;
+  final _bytes = Uint8List.fromList('%PDF-1.7'.codeUnits);
+  @override
+  Uri get uri => Uri.file(name);
+  @override
+  XFile get xFile => XFile.fromData(_bytes, name: name, mimeType: 'application/pdf');
+  @override
+  int lengthSync() => _bytes.length;
+  @override
+  Future<int> length() async => _bytes.length;
+  @override
+  Future<Uint8List> readAsBytes() async => _bytes;
+  @override
+  Stream<Uint8List> readAsByteStream() => Stream.value(_bytes);
+}
+
+class _MultiPdfPicker extends FilePickerPlatform {
+  @override
+  Future<List<PlatformFile>> pickFiles({String? dialogTitle, String? initialDirectory, FileType type = FileType.any,
+    List<String>? allowedExtensions, Function(FilePickerStatus)? onFileLoading, int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(), DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(), LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions()}) async => [_PickedPdf('notes.pdf'), _PickedPdf('slides.pdf')];
 }
 
 class _ActiveCall extends ChangeNotifier implements Calls {
@@ -324,6 +367,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('every PDF chosen from the document picker reaches the attachment batch', (tester) async {
+    final previousPicker = FilePickerPlatform.instance;
+    FilePickerPlatform.instance = _MultiPdfPicker();
+    addTearDown(() => FilePickerPlatform.instance = previousPicker);
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2', 'active': true});
+    chat.threads['10'] = Thread()..loaded = true;
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: const MaterialApp(home: ThreadScreen(conversationId: '10')),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Attach'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Document'));
+    await tester.pumpAndSettle();
+    expect(find.text('notes.pdf'), findsOneWidget);
+    expect(find.text('slides.pdf'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(BottomSheet), matching: find.text('Send')));
+    await tester.pumpAndSettle();
+    expect(chat.attachmentBatches.single.map((item) => item['name']), ['notes.pdf', 'slides.pdf']);
+    expect(chat.attachmentBatches.single.every((item) => item['mime'] == 'application/pdf'), isTrue);
+  });
+
   testWidgets('poll details show voters per option and update while open', (tester) async {
     final chat = _TestChat();
     chat.conversations['10'] = Conversation({'id': '10', 'kind': 'group', 'active': true});
@@ -373,6 +443,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('View votes'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the creator can edit an unvoted poll from the message menu', (tester) async {
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'group', 'active': true});
+    final poll = ChatMessage(id: '11', conversationId: '10', senderId: '1', senderDeviceId: '4',
+      kind: 'poll', createdAt: '2026-12-09T10:00:00Z',
+      body: {'poll': {'question': 'What time?', 'options': ['Morning', 'Evening'], 'multiple': false}},
+    );
+    chat.threads['10'] = Thread()..loaded = true..items = [poll];
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en'),
+      ],
+      child: MaterialApp(theme: buildTheme(Brightness.light, bangla: false), home: const ThreadScreen(conversationId: '10')),
+    ));
+    await tester.pumpAndSettle();
+
+    Future<void> openActions(Finder question) async {
+      await tester.longPress(question);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+    }
+
+    await openActions(find.text('What time?'));
+    await tester.tap(find.text('Edit poll'));
+    await tester.pumpAndSettle();
+    final questionField = find.widgetWithText(TextField, 'Question');
+    expect(tester.widget<TextField>(questionField).controller?.text, 'What time?');
+    await tester.enterText(questionField, 'When should we meet?');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(find.text('When should we meet?'), findsOneWidget);
+
+    poll.pollVotes = [const MapEntry(0, ['2'])];
+    chat.replaceMessages('10', [poll]);
+    await tester.pumpAndSettle();
+    await openActions(find.text('When should we meet?'));
+    expect(find.text('Edit poll'), findsNothing);
   });
 
   for (final group in [false, true]) {

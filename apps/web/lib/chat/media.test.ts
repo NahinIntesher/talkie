@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fileEncryptor, ready } from '@talkie/e2ee';
-import { attachmentAvailable, cachedAttachment, clearAttachmentCache, embeddedThumb, openAttachment, primeAttachment } from './media';
+import { attachmentAvailable, attachmentMime, cachedAttachment, clearAttachmentCache, embeddedThumb, kindOf, openAttachment, primeAttachment } from './media';
 
 describe('chat attachment display', () => {
   afterEach(clearAttachmentCache);
@@ -11,6 +11,13 @@ describe('chat attachment display', () => {
     expect(embeddedThumb('https://example.test/preview.png')).toBeUndefined();
     expect(embeddedThumb('data:image/svg+xml;base64,AAAA')).toBeUndefined();
     expect(embeddedThumb(`data:image/png;base64,${'A'.repeat(32_769)}`)).toBeUndefined();
+  });
+
+  it('classifies pictures, videos and PDFs when the picker does not supply a MIME type', () => {
+    expect(kindOf(new File(['photo'], 'photo.JPG'))).toBe('image');
+    expect(kindOf(new File(['video'], 'movie.mov', { type: 'application/octet-stream' }))).toBe('video');
+    expect(attachmentMime(new File(['doc'], 'scan.PDF'))).toBe('application/pdf');
+    expect(kindOf(new File(['doc'], 'scan.PDF'))).toBe('document');
   });
 
   it('requires the same encrypted attachment reference and clears on account teardown', () => {

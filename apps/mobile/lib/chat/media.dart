@@ -176,6 +176,22 @@ class Media {
     }
   }
 
+  static Future<File> _downloadMarker(String device, Json ref) async {
+    final root = await getApplicationSupportDirectory();
+    final key = _cacheKey(ref['mediaId'] as String, ref['key'] as String, ref['header'] as String);
+    return File('${root.path}/downloads-v1/$device/$key');
+  }
+
+  static Future<bool> isDownloadSaved(Json ref) async {
+    try {
+      final device = _cacheDevice();
+      final saved = await (await _downloadMarker(device, ref)).exists();
+      return api.mediaCacheDevice == device && saved;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Copies an authenticated, decrypted attachment out of Talkie's private cache.
   static Future<void> saveAttachment(Json ref, AttachmentDestination destination) async {
     final device = _cacheDevice();
@@ -206,6 +222,14 @@ class Media {
     } on PlatformException catch (error) {
       if (error.code != 'storage_permission' || !(await Permission.storage.request()).isGranted) rethrow;
       await save();
+    }
+    if (destination == AttachmentDestination.downloads && api.mediaCacheDevice == device) {
+      try {
+        final marker = await _downloadMarker(device, ref);
+        await marker.create(recursive: true);
+      } catch (_) {
+        // An unavailable marker must not report a successful file copy as failed.
+      }
     }
   }
 

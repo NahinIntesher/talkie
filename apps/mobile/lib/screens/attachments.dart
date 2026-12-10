@@ -13,6 +13,7 @@ import '../chat/chat.dart';
 import '../chat/media.dart';
 import '../chat/models.dart';
 import '../chat/voice_playback.dart';
+import '../core/api.dart';
 import '../core/prefs.dart';
 import '../ui/format.dart';
 import '../ui/chat_theme.dart';
@@ -43,7 +44,7 @@ class AttachmentView extends StatelessWidget {
       case 'voice':
         return _Voice(message: message, attachment: attachment, mine: mine, pending: pending, meta: voiceMeta);
       default:
-        return _Document(attachment: attachment, mine: mine, pending: pending,
+        return _Document(key: ValueKey(attachment['mediaId']), attachment: attachment, mine: mine, pending: pending,
           progress: context.select<Chat, double?>((chat) => chat.uploads[message.id]), failed: message.local == 'failed');
     }
   }
@@ -454,10 +455,11 @@ class _MediaReplyBoxState extends State<_MediaReplyBox> {
 }
 
 class _SaveAttachmentButton extends StatefulWidget {
-  const _SaveAttachmentButton({required this.attachment, required this.destination, required this.color});
+  const _SaveAttachmentButton({required this.attachment, required this.destination, required this.color, this.onSaved});
   final Json attachment;
   final AttachmentDestination destination;
   final Color color;
+  final VoidCallback? onSaved;
 
   @override
   State<_SaveAttachmentButton> createState() => _SaveAttachmentButtonState();
@@ -477,6 +479,7 @@ class _SaveAttachmentButtonState extends State<_SaveAttachmentButton> {
         showMessage(context, gallery
             ? t('গ্যালারিতে সেভ হয়েছে', 'Saved to Gallery')
             : t('Downloads-এ সেভ হয়েছে', 'Saved to Downloads'));
+        widget.onSaved?.call();
       }
     } catch (error) {
       if (mounted) {
@@ -897,24 +900,25 @@ class _VoiceState extends State<_Voice> {
             ),
             Expanded(child: StreamBuilder<Duration>(
               stream: active ? voice.player.positionStream : null,
-              builder: (_, snapshot) {
-                final pos = active ? (snapshot.data ?? voice.player.position).inMilliseconds : 0;
+              builder: (_, _) {
+                final pos = active && !loading && !failed ? voice.player.position.inMilliseconds : 0;
                 final total = active && !loading ? voice.player.duration?.inMilliseconds ?? savedDuration : savedDuration;
                 final fraction = total > 0 ? (pos / total).clamp(0.0, 1.0) : 0.0;
-                final progress = scrub ?? fraction;
+                final progress = active && !loading && !failed ? scrub ?? fraction : 0.0;
                 return Column(mainAxisSize: MainAxisSize.min, children: [
                   SizedBox(height: 29, child: Stack(fit: StackFit.expand, children: [
-                    Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: VoiceWaveform(
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: VoiceWaveform(
                       samples: waveform, color: foreground.withValues(alpha: .28), activeColor: accent, progress: progress,
                     )),
                     SliderTheme(
                       data: SliderTheme.of(context).copyWith(
                         trackHeight: 1, activeTrackColor: Colors.transparent, inactiveTrackColor: Colors.transparent,
-                        thumbColor: accent, overlayColor: Colors.transparent,
+                        thumbColor: accent, disabledThumbColor: accent, overlayColor: Colors.transparent,
                         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5, disabledThumbRadius: 5),
                       ),
                       child: Slider(
                         value: progress,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
                         semanticFormatterCallback: (value) => duration((value * total).round()),
                         onChanged: !active || loading || total <= 0 ? null : (value) => setState(() => scrub = value),
                         onChangeEnd: (value) async {
@@ -942,7 +946,7 @@ class _VoiceState extends State<_Voice> {
 }
 
 class _Document extends StatefulWidget {
-  const _Document({required this.attachment, required this.mine, required this.pending, required this.progress, required this.failed});
+  const _Document({super.key, required this.attachment, required this.mine, required this.pending, required this.progress, required this.failed});
   final Json attachment;
   final bool mine;
   final bool pending;
@@ -954,6 +958,36 @@ class _Document extends StatefulWidget {
 
 class _DocumentState extends State<_Document> {
   bool loading = false;
+  bool savedPdf = false;
+
+  bool get isPdf => widget.attachment['mime'] == 'application/pdf' ||
+      ((widget.attachment['name'] as String?)?.toLowerCase().endsWith('.pdf') ?? false);
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreDownload();
+  }
+
+  @override
+  void didUpdateWidget(_Document oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.attachment['mediaId'] != oldWidget.attachment['mediaId'] ||
+        widget.attachment['key'] != oldWidget.attachment['key'] || widget.mine != oldWidget.mine) {
+      savedPdf = false;
+      _restoreDownload();
+    }
+  }
+
+  Future<void> _restoreDownload() async {
+    if (widget.mine || widget.pending || !isPdf) return;
+    final attachment = widget.attachment;
+    final saved = await Media.isDownloadSaved(attachment);
+    if (mounted && saved && widget.attachment['mediaId'] == attachment['mediaId'] &&
+        widget.attachment['key'] == attachment['key']) {
+      setState(() => savedPdf = true);
+    }
+  }
 
   Future<void> open() async {
     setState(() => loading = true);
@@ -977,7 +1011,7 @@ class _DocumentState extends State<_Document> {
     final t = context.read<Prefs>().t;
     final name = a['name'] as String? ?? '';
     final ext = name.contains('.') ? name.split('.').last.toUpperCase() : '';
-    final pdf = ext == 'PDF' || a['mime'] == 'application/pdf';
+    final pdf = isPdf;
     final status = widget.failed ? t('পাঠানো যায়নি', 'Failed to send')
         : widget.pending ? (widget.progress == null ? t('পাঠানো হচ্ছে…', 'Sending…') : '${(widget.progress! * 100).round()}%')
         : loading ? t('ফাইল খোলা হচ্ছে…', 'Opening…')
@@ -986,7 +1020,8 @@ class _DocumentState extends State<_Document> {
     if ((loading || widget.pending) && !widget.failed) {
       action = SizedBox.square(dimension: 18, child: CircularProgressIndicator(value: widget.progress, strokeWidth: 2, color: fg));
     } else if (Media.canExport && !widget.failed) {
-      action = _SaveAttachmentButton(attachment: a, destination: AttachmentDestination.downloads, color: fg);
+      action = _SaveAttachmentButton(attachment: a, destination: AttachmentDestination.downloads, color: fg,
+        onSaved: !widget.mine && pdf ? () => setState(() => savedPdf = true) : null);
     } else {
       action = Icon(widget.failed ? LucideIcons.circleAlert : LucideIcons.arrowUpRight, size: 18, color: fg);
     }
@@ -1017,8 +1052,10 @@ class _DocumentState extends State<_Document> {
             ),
           ),
         ),
-        const SizedBox(width: 4),
-        SizedBox(width: 44, child: Center(child: action)),
+        if (!savedPdf || loading) ...[
+          const SizedBox(width: 4),
+          SizedBox(width: 44, child: Center(child: action)),
+        ],
       ]),
     );
   }
@@ -1059,9 +1096,14 @@ class _PollViewState extends State<PollView> {
     final message = widget.message;
     setState(() => saving = true);
     try {
-      await chat.vote(message.conversationId, message.id, next);
-    } catch (_) {
-      if (mounted) showMessage(context, t('ভোট সেভ হয়নি। আবার চেষ্টা করুন।', 'Couldn’t save your vote. Try again.'), error: true);
+      await chat.vote(message.conversationId, message.id, next, pollRevision: message.editedAt);
+    } catch (error) {
+      if (mounted) {
+        final message = error is ApiError && error.details?['reason'] == 'poll_changed'
+            ? t('পোল বদলেছে। নতুন অপশন দেখে ভোট দিন।', 'The poll changed. Review the updated options before voting.')
+            : t('ভোট সেভ হয়নি। আবার চেষ্টা করুন।', 'Couldn’t save your vote. Try again.');
+        showMessage(context, message, error: true);
+      }
     } finally {
       if (mounted) setState(() => saving = false);
     }

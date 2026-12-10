@@ -242,12 +242,25 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: Context) {
     const input = contract.editMessage.parse(request.body);
     const { row } = await loadOne(id, me);
     if (row.sender_id !== me.userId) fail('forbidden', 'You can only edit your own messages.');
-    if (row.kind !== 'text' || row.deleted_at) fail('bad_request', 'This message cannot be edited.');
-    if (Date.now() - row.created_at.getTime() > contract.EDIT_WINDOW_MS) fail('forbidden', 'Messages can be edited for 15 minutes after sending.');
+    if ((row.kind !== 'text' && row.kind !== 'poll') || row.deleted_at) fail('bad_request', 'This message cannot be edited.');
+    if (row.kind === 'text' && Date.now() - row.created_at.getTime() > contract.EDIT_WINDOW_MS) fail('forbidden', 'Messages can be edited for 15 minutes after sending.');
     await membership(db, row.conversation_id, me.userId);
     const keys = await checkKeys(row.conversation_id, me, input.keys);
     await db.tx(async (tx) => {
-      const result = await tx.run('UPDATE messages SET ciphertext = ?, nonce = ?, edited_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND deleted_at IS NULL', [decode(input.ciphertext), decode(input.nonce), id]);
+      if (row.kind === 'poll') {
+        const current = await tx.one<{ edited_at: Date | null; deleted_at: Date | null }>(
+          'SELECT edited_at, deleted_at FROM messages WHERE id = ? FOR UPDATE', [id]);
+        if (!current || current.deleted_at) return fail('bad_request', 'This poll cannot be edited.');
+        if (input.pollRevision !== (current.edited_at?.toISOString() ?? null)) {
+          fail('conflict', 'This poll changed. Open the latest poll and try again.', { reason: 'poll_changed' });
+        }
+        if (await tx.one('SELECT 1 FROM poll_votes WHERE message_id = ? LIMIT 1', [id])) {
+          fail('conflict', 'This poll cannot be edited while it has votes.', { reason: 'poll_has_votes' });
+        }
+      }
+      // The wire sender device must identify the key that sealed this revision.
+      const result = await tx.run('UPDATE messages SET sender_device_id = ?, ciphertext = ?, nonce = ?, edited_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND deleted_at IS NULL',
+        [me.deviceId, decode(input.ciphertext), decode(input.nonce), id]);
       if (!result.affectedRows) fail('bad_request', 'This message cannot be edited.');
       await tx.run('DELETE FROM message_keys WHERE message_id = ?', [id]);
       await insertKeys(tx, id, keys);
@@ -321,12 +334,18 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: Context) {
   app.put('/chat/messages/:id/vote', auth, async (request) => {
     const me = caller(request);
     const { id } = z.object({ id: contract.id }).parse(request.params);
-    const { options } = contract.pollVote.parse(request.body);
+    const { options, pollRevision } = contract.pollVote.parse(request.body);
     const { row } = await loadOne(id, me);
     await membership(db, row.conversation_id, me.userId);
     if (row.kind !== 'poll' || row.deleted_at) fail('bad_request', 'This is not a poll.');
     const unique = [...new Set(options)];
     await db.tx(async (tx) => {
+      const current = await tx.one<{ edited_at: Date | null; deleted_at: Date | null }>(
+        'SELECT edited_at, deleted_at FROM messages WHERE id = ? FOR UPDATE', [id]);
+      if (!current || current.deleted_at) return fail('bad_request', 'This is not a poll.');
+      if (pollRevision !== undefined && pollRevision !== (current.edited_at?.toISOString() ?? null)) {
+        fail('conflict', 'This poll changed. Review the latest options before voting.', { reason: 'poll_changed' });
+      }
       await tx.run('DELETE FROM poll_votes WHERE message_id = ? AND user_id = ?', [id, me.userId]);
       for (const option of unique) await tx.run('INSERT INTO poll_votes (message_id, user_id, option_index) VALUES (?, ?, ?)', [id, me.userId, option]);
       await emit(tx, ctx, 'message.updated', row.conversation_id, await activeMemberIds(tx, row.conversation_id), { messageId: id, change: 'vote', by: me.userId });

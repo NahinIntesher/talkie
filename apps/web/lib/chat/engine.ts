@@ -6,7 +6,7 @@ import { api, ApiError, refreshSession, retryTemporary } from '../api';
 import { connectRealtime, disconnectRealtime, onConnectionState, realtime, renewRealtimeToken } from '../realtime';
 import { deviceKeys, ensureDeviceKeys, forgetDeviceKeys, isKeyOwner, rememberKeys, senderKeys } from './keys';
 import { pinExpired, resetChat, useChat, type ChatMessage, type ChatPin, type Profile, type Thread } from './store';
-import { clearAttachmentCache, kindOf, prepareImage, prepareVideo, primeAttachment, uploadEncrypted } from './media';
+import { attachmentMime, clearAttachmentCache, kindOf, prepareImage, prepareVideo, primeAttachment, uploadEncrypted } from './media';
 import type { AttachmentRef, MessageKind, PinDuration, PollBody } from '@talkie/contracts';
 import { allowMessageAlert, findMentions, previewUrl, readLinkPreview, type MentionAlert } from '@talkie/contracts';
 import { createLinkPreview } from './link-preview';
@@ -595,7 +595,7 @@ async function prepareFile(
 ) {
   const named = file instanceof File ? file : new File([file], options.name ?? 'voice-note', { type: file.type });
   const kind = options.voice ? 'voice' : kindOf(named);
-  const ref: Partial<AttachmentRef> = { mime: named.type || 'application/octet-stream', name: named.name, size: named.size };
+  const ref: Partial<AttachmentRef> = { mime: attachmentMime(named), name: named.name, size: named.size };
   let upload: Blob = named;
   if (options.voice) Object.assign(ref, { durationMs: options.voice.durationMs, waveform: options.voice.waveform });
   else if (kind === 'image') {
@@ -646,8 +646,11 @@ export async function sendFiles(conversationId: string, files: File[], options: 
   for (let start = 0; start < files.length;) {
     if (signal.aborted) return;
     let end = start + 1;
-    if (['image', 'video'].includes(kindOf(files[start]!))) {
+    const kind = kindOf(files[start]!);
+    if (kind === 'image' || kind === 'video') {
       while (end < files.length && end - start < 10 && ['image', 'video'].includes(kindOf(files[end]!))) end++;
+    } else if (kind === 'document') {
+      while (end < files.length && end - start < 10 && kindOf(files[end]!) === 'document') end++;
     }
     try {
       const prepared = [];
@@ -665,7 +668,7 @@ export async function sendPoll(conversationId: string, poll: PollBody) {
   await sendMessage(conversationId, 'poll', { v: 1, poll });
 }
 
-export async function vote(conversationId: string, messageId: string, options: number[]) {
+export async function vote(conversationId: string, messageId: string, options: number[], pollRevision: string | null) {
   const me = get().me!.userId;
   const signal = sendScope.signal;
   let previous: ChatMessage['pollVotes'];
@@ -684,7 +687,7 @@ export async function vote(conversationId: string, messageId: string, options: n
     return { threads: { ...state.threads, [conversationId]: { ...thread, items } } };
   });
   try {
-    await api(`/chat/messages/${messageId}/vote`, { method: 'PUT', body: { options }, signal });
+    await api(`/chat/messages/${messageId}/vote`, { method: 'PUT', body: { options, pollRevision }, signal });
   } catch (error) {
     if (!signal.aborted && optimistic !== undefined) {
       set((state) => {
@@ -695,8 +698,19 @@ export async function vote(conversationId: string, messageId: string, options: n
         return { threads: { ...state.threads, [conversationId]: { ...thread, items } } };
       });
     }
+    if (!signal.aborted && error instanceof ApiError && error.details?.reason === 'poll_changed') {
+      void refreshMessage(conversationId, messageId);
+    }
     throw error;
   }
+}
+
+export async function editPoll(target: ChatMessage, poll: PollBody) {
+  const body: e2ee.MessageBody = { ...target.body, v: 1, poll };
+  const { message } = await sealAndPost(target.conversationId, body, (sealed) => api<{ message: WireMessage }>(
+    `/chat/messages/${target.id}`, { method: 'PATCH', body: { ...sealed, pollRevision: target.editedAt ?? null } },
+  ));
+  upsertMessage(target.conversationId, { ...message, body });
 }
 
 export async function editText(conversationId: string, messageId: string, text: string) {

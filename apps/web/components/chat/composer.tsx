@@ -51,7 +51,7 @@ export function Composer({
   onSaveEdit: (text: string) => void;
   onSendFiles: (files: File[], caption: string, hd: boolean) => void;
   onSendVoice: (result: { blob: Blob; durationMs: number; waveform: number[] }) => void;
-  onSendPoll: (poll: PollBody) => void;
+  onSendPoll: (poll: PollBody) => Promise<void>;
   /** Files dropped onto the conversation. */
   dropped: File[];
 }) {
@@ -441,10 +441,7 @@ export function Composer({
       <PollDialog
         open={pollOpen}
         onClose={() => setPollOpen(false)}
-        onCreate={(poll) => {
-          setPollOpen(false);
-          onSendPoll(poll);
-        }}
+        onSave={onSendPoll}
       />
     </div>
   );

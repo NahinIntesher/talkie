@@ -22,6 +22,7 @@ import 'chat_media.dart';
 import 'composer.dart';
 import 'info.dart';
 import 'new_chat.dart';
+import 'poll_editor.dart';
 import 'settings.dart';
 
 class ThreadScreen extends StatefulWidget {
@@ -929,6 +930,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
       return;
     }
     final editable = mine && m.kind == 'text' && DateTime.now().difference(m.time).inMinutes < 15;
+    final editablePoll = mine && m.poll != null && !(m.pollVotes?.any((vote) => vote.value.isNotEmpty) ?? false);
     final pinned = chat.activePins(widget.conversationId).any((pin) => pin.id == m.id);
     await showModalBottomSheet<void>(
       context: context,
@@ -949,6 +951,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 editing = m;
                 replyTo = null;
               })),
+          if (editablePoll) _item(sheet, LucideIcons.pencil, t('পোল সম্পাদনা করুন', 'Edit poll'),
+            () {
+              setState(selectedIds.clear);
+              unawaited(showPollEditor(context, widget.conversationId, message: m));
+            }),
           if (mine) _item(sheet, LucideIcons.info, t('তথ্য', 'Info'), () => _info(m)),
           if (!mine && chat.conversations[widget.conversationId]?.isGroup == true && m.kind != 'system')
             _item(sheet, LucideIcons.messageCircle, t('${chat.nameOf(m.senderId)}-কে মেসেজ', 'Message ${chat.nameOf(m.senderId)}'), () => _messagePrivately(m.senderId)),

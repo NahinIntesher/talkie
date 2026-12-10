@@ -192,10 +192,22 @@ export function primeAttachment(ref: CachedRef, blob: Blob) {
 
 export type AttachmentKind = 'image' | 'video' | 'audio' | 'voice' | 'document';
 
+const mediaMimes: Record<string, string> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif',
+  mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', pdf: 'application/pdf',
+};
+
+export function attachmentMime(file: File) {
+  if (file.type && file.type !== 'application/octet-stream' && file.type !== 'video/x-m4v') return file.type;
+  const extension = file.name.includes('.') ? file.name.split('.').pop()!.toLowerCase() : '';
+  return Object.hasOwn(mediaMimes, extension) ? mediaMimes[extension]! : 'application/octet-stream';
+}
+
 export function kindOf(file: File): AttachmentKind {
-  if (/^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)) return 'image';
-  if (/^video\/(mp4|webm|quicktime)$/.test(file.type)) return 'video';
-  if (file.type.startsWith('audio/')) return 'audio';
+  const mime = attachmentMime(file);
+  if (/^image\/(jpeg|png|webp|gif|avif)$/.test(mime)) return 'image';
+  if (/^video\/(mp4|webm|quicktime)$/.test(mime)) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
   return 'document';
 }
 

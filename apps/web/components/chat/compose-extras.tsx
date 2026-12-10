@@ -9,6 +9,7 @@ import { Button, Switch } from '@/components/ui/primitives';
 import { Dialog } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
 import { useI18n } from '@/lib/i18n';
+import { ApiError } from '@/lib/api';
 import { chatStrings, fill } from '@/lib/chat/strings';
 import { formatBytes, formatDuration, kindOf, startRecording, type Recording } from '@/lib/chat/media';
 
@@ -182,30 +183,54 @@ export function AttachDialog({ files, onClose, onSend }: { files: File[]; onClos
   );
 }
 
-export function PollDialog({ open, onClose, onCreate }: { open: boolean; onClose: () => void; onCreate: (poll: PollBody) => void }) {
+export function PollDialog({ open, initial, onClose, onSave }: {
+  open: boolean; initial?: PollBody; onClose: () => void; onSave: (poll: PollBody) => Promise<void>;
+}) {
   const { locale } = useI18n();
   const s = chatStrings(locale);
   const [question, setQuestion] = useState('');
   const [options, setOptions] = useState(['', '']);
   const [multiple, setMultiple] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const submitting = useRef(false);
   useEffect(() => {
     if (open) {
-      setQuestion('');
-      setOptions(['', '']);
-      setMultiple(false);
+      setQuestion(initial?.question ?? '');
+      setOptions(initial?.options ?? ['', '']);
+      setMultiple(initial?.multiple ?? false);
+      setError('');
     }
-  }, [open]);
+  }, [open, initial]);
   const filled = options.map((o) => o.trim()).filter(Boolean);
   const valid = question.trim() && filled.length >= 2 && new Set(filled).size === filled.length;
+  const submit = async () => {
+    if (!valid || submitting.current) return;
+    submitting.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      await onSave({ question: question.trim(), options: filled, multiple });
+      onClose();
+    } catch (failure) {
+      setError(failure instanceof ApiError && failure.code === 'conflict'
+        ? (locale === 'bn' ? 'পোল বদলেছে বা এতে ভোট পড়েছে। সর্বশেষ পোলটি খুলুন।' : 'The poll changed or received votes. Open the latest poll.')
+        : (locale === 'bn' ? 'পোল সেভ হয়নি। আবার চেষ্টা করুন।' : 'Couldn’t save the poll. Try again.'));
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+    }
+  };
   return (
-    <Dialog open={open} onClose={onClose} title={s.createPoll}>
+    <Dialog open={open} onClose={() => { if (!submitting.current) onClose(); }} title={initial ? (locale === 'bn' ? 'পোল সম্পাদনা করুন' : 'Edit poll') : s.createPoll}>
       <form
         className="space-y-4 px-5 pb-5"
         onSubmit={(event) => {
           event.preventDefault();
-          if (valid) onCreate({ question: question.trim(), options: filled, multiple });
+          void submit();
         }}
       >
+        <fieldset disabled={saving} className="space-y-4">
         <label className="block space-y-1.5">
           <span className="text-sm font-semibold">{s.question}</span>
           <input value={question} maxLength={255} onChange={(e) => setQuestion(e.target.value)} placeholder={s.questionPlaceholder} autoFocus className="h-12 w-full rounded-2xl border border-border-strong bg-surface px-4 outline-none focus:border-transparent focus:ring-1 focus:ring-[var(--ring-field)]" />
@@ -244,8 +269,10 @@ export function PollDialog({ open, onClose, onCreate }: { open: boolean; onClose
           <span className="text-sm font-semibold">{s.allowMultiple}</span>
           <Switch checked={multiple} onChange={setMultiple} label={s.allowMultiple} />
         </label>
-        <Button type="submit" block disabled={!valid}>
-          {s.send}
+        </fieldset>
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+        <Button type="submit" block loading={saving} disabled={!valid || saving}>
+          {initial ? (locale === 'bn' ? 'সেভ করুন' : 'Save changes') : s.send}
         </Button>
       </form>
     </Dialog>
@@ -412,7 +439,7 @@ export const MicButton = ({ onClick, onPointerDown, label }: { onClick: () => vo
 export const validFiles = (files: File[], s: ReturnType<typeof chatStrings>, toast: (m: string, t?: 'error') => void) => {
   const ok = files.filter((file) => file.size <= MAX_FILE);
   if (ok.length < files.length) toast(s.tooLarge, 'error');
-  return ok.slice(0, 30);
+  return ok;
 };
 
 export { AnimatePresence };

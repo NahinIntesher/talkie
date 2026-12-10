@@ -633,7 +633,7 @@ class Ticks extends StatelessWidget {
   final bool onBubble;
   final Color? color;
   final Color? background;
-  static const seenColor = Color(0xff36c6ff);
+  static const seenColor = Color(0xff28bde7);
   static const outlineColor = Color(0xff06131e);
 
   static bool needsOutline(Color surface, {Color ink = seenColor}) {

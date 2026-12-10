@@ -24,6 +24,7 @@ import '../ui/format.dart';
 import '../ui/emoji_panel.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'poll_editor.dart';
 
 class Composer extends StatefulWidget {
   const Composer({super.key, required this.conversationId, this.replyTo, this.editing, this.selecting = false, required this.onCancel});
@@ -236,7 +237,7 @@ class _ComposerState extends State<Composer> {
   }
 
   Future<void> pickGallery() async {
-    bool isVideo(XFile file) => (file.mimeType ?? lookupMimeType(file.path) ?? '').startsWith('video/');
+    bool isVideo(XFile file) => _fileMime(file).startsWith('video/');
     try {
       final picked = await ImagePicker().pickMultipleMedia(maxWidth: 2560, maxHeight: 2560, imageQuality: 86, limit: 10);
       if (!mounted || picked.isEmpty) return;
@@ -250,29 +251,38 @@ class _ComposerState extends State<Composer> {
     }
   }
 
+  String _fileMime(XFile file, {String? name}) => [file.mimeType, lookupMimeType(name ?? file.name), lookupMimeType(file.path)]
+      .whereType<String>().firstWhere((mime) => mime != 'application/octet-stream', orElse: () => 'application/octet-stream');
+
   Future<void> _sendAlbum(List<XFile> photos, bool Function(XFile) isVideo) async {
     final client = chat;
-    final conversation = widget.conversationId;
+    final conversationId = widget.conversationId;
     final replyId = widget.replyTo?.id;
     final previews = <Json>[];
     final batch = DateTime.now().microsecondsSinceEpoch;
     for (var i = 0; i < photos.length; i++) {
       final photo = photos[i];
-      final bytes = await photo.readAsBytes();
       final video = isVideo(photo);
+      final bytes = video ? null : await photo.readAsBytes();
       final info = await _visualMetadata(photo, bytes, video);
+      final mime = _fileMime(photo);
       previews.add({'mediaId': 'local-$batch-$i', 'key': '', 'header': '',
-        'mime': photo.mimeType ?? lookupMimeType(photo.path) ?? (video ? 'video/mp4' : 'image/jpeg'), 'name': photo.name,
-        'size': bytes.length, ...info});
+        'mime': mime == 'application/octet-stream' ? (video ? 'video/mp4' : 'image/jpeg') : mime, 'name': photo.name,
+        'size': bytes?.length ?? await photo.length(), ...info});
     }
-    if (mounted) widget.onCancel();
+    if (!mounted) return;
+    widget.onCancel();
+    await _uploadBatch(client, conversationId, photos, previews, photos.every(isVideo) ? 'video' : 'image', replyId);
+  }
+
+  Future<void> _uploadBatch(Chat client, String conversationId, List<XFile> files, List<Json> previews, String kind, String? replyId) async {
     final attachments = <Json>[];
     final ids = <String>[];
-    await client.sendWithUpload(conversation, photos.every(isVideo) ? 'video' : 'image', {'v': 1, 'attachments': previews}, (localId) async {
-      client.setProgress(localId, attachments.length / photos.length);
-      for (var i = attachments.length; i < photos.length; i++) {
-        final uploaded = await Media.uploadEncrypted(await photos[i].readAsBytes(), 'message',
-          onProgress: (progress) => client.setProgress(localId, (i + progress) / photos.length));
+    await client.sendWithUpload(conversationId, kind, {'v': 1, 'attachments': previews}, (localId) async {
+      client.setProgress(localId, attachments.length / files.length);
+      for (var i = attachments.length; i < files.length; i++) {
+        final uploaded = await Media.uploadEncrypted(await files[i].readAsBytes(), 'message',
+          onProgress: (progress) => client.setProgress(localId, (i + progress) / files.length));
         attachments.add({...previews[i], 'mediaId': uploaded.mediaId, 'key': uploaded.key, 'header': uploaded.header});
         ids.add(uploaded.mediaId);
       }
@@ -283,13 +293,14 @@ class _ComposerState extends State<Composer> {
   Future<void> _sendPicked(XFile picked, bool video) async {
     final bytes = await picked.readAsBytes();
     final name = picked.name;
-    final mime = picked.mimeType ?? lookupMimeType(picked.path) ?? (video ? 'video/mp4' : 'image/jpeg');
+    final detectedMime = _fileMime(picked);
+    final mime = detectedMime == 'application/octet-stream' ? (video ? 'video/mp4' : 'image/jpeg') : detectedMime;
     final extra = await _visualMetadata(picked, bytes, video);
     if (!mounted) return;
     await sendFile(bytes, kind: video ? 'video' : 'image', name: name, mime: mime, extra: extra);
   }
 
-  Future<Json> _visualMetadata(XFile picked, Uint8List bytes, bool video) async {
+  Future<Json> _visualMetadata(XFile picked, Uint8List? bytes, bool video) async {
     if (video) {
       final extra = <String, dynamic>{};
       final c = VideoPlayerController.file(File(picked.path));
@@ -309,18 +320,20 @@ class _ComposerState extends State<Composer> {
       }
       return extra;
     } else {
-      final info = await Media.describeImage(bytes);
+      final info = await Media.describeImage(bytes ?? await picked.readAsBytes());
       return {'width': info.width, 'height': info.height, 'thumb': info.thumb};
     }
   }
 
   Future<void> pickDocument() async {
     final result = await FilePicker.pickFiles();
-    if (result.isEmpty) return;
-    final file = result.first;
-    final mime = lookupMimeType(file.name) ?? 'application/octet-stream';
-    if (!mounted) return;
-    if (mime == 'application/pdf') {
+    if (!mounted || result.isEmpty) return;
+    final files = result.map((file) {
+      final data = file.xFile;
+      return (data: data, name: file.name, mime: _fileMime(data, name: file.name));
+    }).toList();
+    final allPdf = files.every((file) => file.mime == 'application/pdf');
+    if (files.length > 1 || allPdf) {
       final t = context.read<Prefs>().t;
       final confirmed = await showModalBottomSheet<bool>(
         context: context,
@@ -328,14 +341,25 @@ class _ComposerState extends State<Composer> {
         builder: (sheet) => SafeArea(child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(t('PDF পাঠান', 'Send PDF'), style: Theme.of(sheet).textTheme.titleLarge),
+            Text(files.length == 1 ? t('PDF পাঠান', 'Send PDF') : t('${files.length}টি ফাইল পাঠান', 'Send ${files.length} files'),
+              style: Theme.of(sheet).textTheme.titleLarge),
             const SizedBox(height: 12),
-            ListTile(
-              tileColor: sheet.palette.surface2,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              leading: const Icon(LucideIcons.fileText, color: Color(0xff993e53)),
-              title: Text(file.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-              subtitle: const Text('PDF'),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .46),
+              child: ListView.separated(shrinkWrap: true, itemCount: files.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 6),
+                itemBuilder: (_, index) {
+                  final file = files[index];
+                  final pdf = file.mime == 'application/pdf';
+                  return ListTile(
+                    tileColor: sheet.palette.surface2,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    leading: Icon(LucideIcons.fileText, color: pdf ? const Color(0xff993e53) : sheet.palette.muted),
+                    title: Text(file.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    subtitle: pdf ? const Text('PDF') : null,
+                  );
+                },
+              ),
             ),
             const SizedBox(height: 14),
             GradientButton(label: t('পাঠান', 'Send'), icon: LucideIcons.send, onPressed: () => Navigator.pop(sheet, true)),
@@ -344,56 +368,35 @@ class _ComposerState extends State<Composer> {
       );
       if (confirmed != true || !mounted) return;
     }
-    final bytes = await file.xFile.readAsBytes();
-    if (!mounted) return;
-    await sendFile(bytes, kind: mime.startsWith('audio/') ? 'audio' : 'document', name: file.name, mime: mime);
+    final client = chat;
+    final conversationId = widget.conversationId;
+    final replyId = widget.replyTo?.id;
+    widget.onCancel();
+    final batchId = DateTime.now().microsecondsSinceEpoch;
+    for (var start = 0; start < files.length;) {
+      final kind = files[start].mime.startsWith('audio/') ? 'audio' : 'document';
+      var end = start + 1;
+      while (kind == 'document' && end < files.length && end - start < 10 && !files[end].mime.startsWith('audio/')) {
+        end++;
+      }
+      final batch = files.sublist(start, end);
+      try {
+        final previews = <Json>[
+          for (final (index, file) in batch.indexed) {
+            'mediaId': 'local-$batchId-${start + index}', 'key': '', 'header': '',
+            'name': file.name, 'mime': file.mime, 'size': await file.data.length(),
+          },
+        ];
+        await _uploadBatch(client, conversationId, batch.map((file) => file.data).toList(), previews, kind, start == 0 ? replyId : null);
+      } catch (error) {
+        _fail(error);
+      }
+      start = end;
+    }
   }
 
   Future<void> createPoll() async {
-    final question = TextEditingController();
-    final options = [TextEditingController(), TextEditingController()];
-    var multiple = false;
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheet) => StatefulBuilder(
-        builder: (sheet, setSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 0, 20, bottomClearance(sheet) + 20),
-          child: SingleChildScrollView(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(t('পোল', 'Poll'), style: Theme.of(sheet).textTheme.titleLarge),
-              const SizedBox(height: 16),
-              TextField(controller: question, autofocus: true, maxLength: 255, decoration: InputDecoration(hintText: t('প্রশ্ন', 'Question'), counterText: '')),
-              const SizedBox(height: 10),
-              for (var i = 0; i < options.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: TextField(
-                    controller: options[i],
-                    maxLength: 100,
-                    onChanged: (_) => setSheet(() {
-                      if (i == options.length - 1 && options[i].text.isNotEmpty && options.length < 12) options.add(TextEditingController());
-                    }),
-                    decoration: InputDecoration(hintText: '${t('বিকল্প', 'Option')} ${digits('${i + 1}', context.read<Prefs>())}', counterText: ''),
-                  ),
-                ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: multiple,
-                onChanged: (v) => setSheet(() => multiple = v),
-                title: Text(t('একাধিক উত্তর', 'Multiple answers'), style: const TextStyle(fontWeight: FontWeight.w700)),
-              ),
-              const SizedBox(height: 8),
-              GradientButton(label: t('পাঠান', 'Send'), onPressed: () => Navigator.pop(sheet, true)),
-            ]),
-          ),
-        ),
-      ),
-    );
-    final choices = options.map((o) => o.text.trim()).where((o) => o.isNotEmpty).toList();
-    if (ok == true && question.text.trim().isNotEmpty && choices.length >= 2) {
-      chat.sendPoll(widget.conversationId, question.text.trim(), choices, multiple).catchError(_fail);
-    }
+    await showPollEditor(context, widget.conversationId);
   }
 
   Future<void> attachMenu() async {

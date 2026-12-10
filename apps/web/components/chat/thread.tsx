@@ -6,7 +6,7 @@ import { NewChatDialog } from './new-chat-dialog';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
 import { Archive, ArrowLeft, BellOff, BellRing, ChevronDown, ChevronUp, Copy, Images, List, Search, UserPlus, UsersRound, Eraser, ReplyAll, MailOpen, MoreVertical, Palette, Phone, Pin, PinOff, Reply, Trash2, Users, Video, X } from 'lucide-react';
-import { DELETE_FOR_EVERYONE_WINDOW_MS, MAX_PINS, type PinDuration } from '@talkie/contracts';
+import { DELETE_FOR_EVERYONE_WINDOW_MS, MAX_PINS, type PinDuration, type PollBody } from '@talkie/contracts';
 import { Avatar, Button, IconButton } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
 import { ChatPicker } from './chat-picker';
@@ -19,6 +19,7 @@ import { chatStrings, dayLabel, lastSeenText } from '@/lib/chat/strings';
 import * as engine from '@/lib/chat/engine';
 import { startCall } from '@/lib/call/engine';
 import { Composer } from './composer';
+import { PollDialog } from './compose-extras';
 import { ChatThemePicker, chatThemeStyle, useChatTheme } from './chat-theme';
 import Link from 'next/link';
 import { MessageBubble, QUICK_REACTIONS, type BubbleActions } from './message-bubble';
@@ -61,6 +62,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const [showJump, setShowJump] = useState(false);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const [editingPoll, setEditingPoll] = useState<ChatMessage | null>(null);
   const [forwarding, setForwarding] = useState<ChatMessage[] | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [reactionsBelow, setReactionsBelow] = useState(false);
@@ -275,8 +277,11 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
         setReplyTo(message);
       },
       edit: (message) => {
-        setReplyTo(null);
-        setEditing(message);
+        if (message.kind === 'poll') setEditingPoll(message);
+        else {
+          setReplyTo(null);
+          setEditing(message);
+        }
       },
       remove: (message) => setDeleting(message),
       react: (message, emoji) => void engine.react(conversationId, message.id, emoji).catch(fail),
@@ -736,7 +741,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
         }}
         onSendPoll={(poll) => {
           atBottom.current = true;
-          void engine.sendPoll(conversationId, poll).catch(fail);
+          return engine.sendPoll(conversationId, poll);
         }}
         onSaveEdit={(text) => {
           const target = editing!;
@@ -744,6 +749,8 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
           if (text !== target.body?.text) void engine.editText(conversationId, target.id, text).catch(fail);
         }}
       />
+      {editingPoll && <PollDialog key={editingPoll.id} open initial={editingPoll.body?.poll as PollBody}
+        onClose={() => setEditingPoll(null)} onSave={(poll) => engine.editPoll(editingPoll, poll)} />}
       </div>
 
       {/* Delete */}

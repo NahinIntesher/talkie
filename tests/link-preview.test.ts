@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { randomBytes } from 'node:crypto';
+import sharp from 'sharp';
 import { previewUrl, readLinkPreview } from '../packages/contracts/src/link-preview.ts';
-import { pageMetadata, publicAddress, rasterType } from '../services/chat/src/link-preview.ts';
+import { pageMetadata, previewThumbnail, publicAddress, rasterType } from '../services/chat/src/link-preview.ts';
 
 describe('shared link previews', () => {
   it('finds a URL in a caption without adjacent punctuation', () => {
@@ -38,5 +40,21 @@ describe('shared link previews', () => {
     }
     expect(publicAddress('1.1.1.1')).toBe(true);
     expect(publicAddress('2606:4700:4700::1111')).toBe(true);
+  });
+
+  it('encodes an OG image larger than the message budget as a bounded raster thumbnail', async () => {
+    const width = 960, height = 540;
+    const source = await sharp(randomBytes(width * height * 3), { raw: { width, height, channels: 3 } }).png().toBuffer();
+    expect(source.length).toBeGreaterThan(48 * 1024);
+    const thumbnail = await previewThumbnail(source);
+    expect(thumbnail).toMatch(/^data:image\/webp;base64,/);
+    const bytes = Buffer.from(thumbnail!.split(',')[1]!, 'base64');
+    const info = await sharp(bytes).metadata();
+    expect(bytes.length).toBeLessThanOrEqual(48 * 1024);
+    expect(info.width).toBeLessThanOrEqual(480);
+    const url = 'https://example.org/article';
+    expect(readLinkPreview({ url, title: 'Article', thumbnail }, url)?.thumbnail).toBe(thumbnail);
+    expect(await previewThumbnail(Buffer.from('<svg/>'))).toBeUndefined();
+    expect(pageMetadata('<head><meta property="og:image:url" content="/og.webp"></head>').image).toBe('/og.webp');
   });
 });

@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Check, CircleDot, ChevronLeft, ChevronRight, Download, FileArchive, FileAudio, FileSpreadsheet, FileText, FileVideo, File as FileIcon, ListChecks, Loader2, Mic, Pause, Play, RotateCw, X } from 'lucide-react';
+import { Check, CircleDot, ChevronLeft, ChevronRight, Download, ExternalLink, FileArchive, FileAudio, FileSpreadsheet, FileText, FileVideo, File as FileIcon, ListChecks, Loader2, Mic, Pause, Play, RotateCw, X } from 'lucide-react';
 import type { AttachmentRef, PollBody } from '@talkie/contracts';
 import { Avatar } from '@/components/ui/primitives';
 import { useI18n } from '@/lib/i18n';
+import { ApiError } from '@/lib/api';
 import { cachedAttachment, embeddedThumb, formatBytes, formatDuration, openAttachment } from '@/lib/chat/media';
 import { nameOf, useChat, type ChatMessage } from '@/lib/chat/store';
 import { chatStrings, fill } from '@/lib/chat/strings';
@@ -171,6 +172,7 @@ export function DocumentAttachment({ attachment, uploading, mine, delivery }: { 
   const Icon = docIcon(attachment.name.toLowerCase(), attachment.mime);
   const extension = attachment.name.includes('.') ? attachment.name.split('.').pop()!.toUpperCase().slice(0, 5) : '';
   const pdf = extension === 'PDF' || attachment.mime === 'application/pdf';
+  const downloadedPdf = pdf && !mine && url;
   const busy = delivery === 'sending' || uploading !== null || progress !== null;
   const available = delivery !== 'failed' && !attachment.mediaId.startsWith('local-');
   const actionStyle = clsx('grid size-11 shrink-0 place-items-center rounded-xl transition-colors after:absolute after:inset-0 after:rounded-xl after:content-[\'\'] focus-visible:outline-2 focus-visible:outline-current',
@@ -203,7 +205,9 @@ export function DocumentAttachment({ attachment, uploading, mine, delivery }: { 
           <Loader2 className="size-5 animate-spin" aria-hidden />
         </span>
       ) : available ? (
-        url
+        downloadedPdf
+          ? attachment.mime === 'application/pdf' && <a href={downloadedPdf} target="_blank" rel="noopener noreferrer" aria-label={locale === 'bn' ? 'PDF খুলুন' : 'Open PDF'} className={actionStyle}><ExternalLink className="size-5" aria-hidden /></a>
+          : url
           ? <a href={url} download={attachment.name} aria-label={label} title={label} className={actionStyle}><Download className="size-5" aria-hidden /></a>
           : <button type="button" onClick={() => void save()} aria-label={label} title={label} className={actionStyle}>
               {failed ? <RotateCw className="size-5" aria-hidden /> : <Download className="size-5" aria-hidden />}
@@ -251,7 +255,7 @@ export function VoiceAttachment({ attachment, uploading, mine, senderId, convers
   );
   return (
     <div className="-mx-1 flex w-72 max-w-full items-center gap-2 py-1">
-      {mine && badge}
+      {mine && <span className="flex w-11 shrink-0 justify-center">{badge}</span>}
       <button type="button" disabled={uploading !== null || loading || attachment.mediaId.startsWith('local-')}
         onClick={() => void toggleVoice(conversationId, messageId, attachment)}
         aria-label={playing ? (locale === 'bn' ? 'বিরতি' : 'Pause') : (locale === 'bn' ? 'চালান' : 'Play')}
@@ -259,7 +263,7 @@ export function VoiceAttachment({ attachment, uploading, mine, senderId, convers
         {uploading !== null || loading ? <Loader2 className="size-5 animate-spin" /> : failed ? <RotateCw className="size-5" /> : playing ? <Pause className="size-5 fill-current" /> : <Play className="ml-0.5 size-5 fill-current" />}
       </button>
       <div className="min-w-0 flex-1">
-        <div className="relative flex h-7 items-center gap-[2px]">
+        <div className="relative mx-1 flex h-7 items-center gap-[2px]">
           {bars.map((bar, index) => (
             <span key={index} aria-hidden className={clsx('w-[3px] flex-1 rounded-full', index / bars.length < done ? (mine ? 'bg-[var(--bubble-out-text)]' : 'bg-brand') : mine ? 'bg-[var(--bubble-ink-40)]' : 'bg-subtle/50')}
               style={{ height: Math.min(100, Math.max(12, bar)) + '%' }} />
@@ -274,7 +278,7 @@ export function VoiceAttachment({ attachment, uploading, mine, senderId, convers
           {meta}
         </div>
       </div>
-      {!mine && badge}
+      {!mine && <span className="flex w-11 shrink-0 justify-center">{badge}</span>}
     </div>
   );
 }
@@ -294,8 +298,8 @@ export function fairVotes(votes: PollVotes, optionCount: number, multiple: boole
   return valid.map((v) => ({ option: v.option, userIds: v.userIds.filter((u) => !counted.has(u) && (counted.add(u), true)) }));
 }
 
-export function PollView({ poll, conversationId, messageId, votes: raw, mine, meta }: {
-  poll: PollBody; conversationId: string; messageId: string; votes: PollVotes; mine: boolean; meta?: React.ReactNode;
+export function PollView({ poll, conversationId, messageId, revision, votes: raw, mine, meta }: {
+  poll: PollBody; conversationId: string; messageId: string; revision: string | null; votes: PollVotes; mine: boolean; meta?: React.ReactNode;
 }) {
   const votes = fairVotes(raw, poll.options.length, poll.multiple);
   const { locale } = useI18n();
@@ -316,9 +320,11 @@ export function PollView({ poll, conversationId, messageId, votes: raw, mine, me
     submitting.current = true;
     setSaving(true);
     try {
-      await engine.vote(conversationId, messageId, next);
-    } catch {
-      toast(locale === 'bn' ? 'ভোট সেভ হয়নি। আবার চেষ্টা করুন।' : 'Couldn’t save your vote. Try again.', 'error');
+      await engine.vote(conversationId, messageId, next, revision);
+    } catch (error) {
+      const changed = error instanceof ApiError && error.details?.reason === 'poll_changed';
+      toast(changed ? (locale === 'bn' ? 'পোল বদলেছে। নতুন অপশন দেখে ভোট দিন।' : 'The poll changed. Review the updated options before voting.')
+        : (locale === 'bn' ? 'ভোট সেভ হয়নি। আবার চেষ্টা করুন।' : 'Couldn’t save your vote. Try again.'), 'error');
     } finally {
       submitting.current = false;
       setSaving(false);
