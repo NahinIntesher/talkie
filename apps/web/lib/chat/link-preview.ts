@@ -1,4 +1,4 @@
-import { previewUrl, readLinkPreview } from '@talkie/contracts';
+import { localSocialPreview, previewUrl, readLinkPreview } from '@talkie/contracts';
 import { api } from '../api';
 
 export async function createLinkPreview(text: string, signal?: AbortSignal) {
@@ -10,9 +10,9 @@ export async function createLinkPreview(text: string, signal?: AbortSignal) {
     const { preview } = await api<{ preview: unknown }>('/chat/link-preview', {
       method: 'POST', body: { url }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
-    return readLinkPreview(preview, text);
+    return readLinkPreview(preview, text) ?? localSocialPreview(url);
   } catch {
     // A slow/unsupported site must still be shareable as an ordinary link.
-    return undefined;
+    return signal?.aborted ? undefined : localSocialPreview(url);
   }
 }

@@ -2,7 +2,7 @@ import { Resolver } from 'node:dns/promises';
 import { request as http } from 'node:http';
 import { request as https } from 'node:https';
 import { ipToBuffer } from '@talkie/core';
-import type { LinkPreview } from '@talkie/contracts';
+import { localSocialPreview, socialVideoForPreview, socialVideoFromUrl, type LinkPreview } from '@talkie/contracts';
 import type { FastifyInstance } from 'fastify';
 import sharp from 'sharp';
 import { z } from 'zod';
@@ -48,8 +48,10 @@ async function addressOf(url: URL) {
   return addresses[0]!;
 }
 
-async function readPublic(url: URL, types: ReadonlySet<string>, limit: number, signal: AbortSignal, redirects = 0): Promise<{ url: URL; type: string; bytes: Buffer } | null> {
+async function readPublic(url: URL, types: ReadonlySet<string>, limit: number, signal: AbortSignal, redirects = 0,
+  onDestination?: (url: URL) => void): Promise<{ url: URL; type: string; bytes: Buffer } | null> {
   const { address, family } = await addressOf(url);
+  onDestination?.(url);
   const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
     const request = url.protocol === 'https:' ? https : http;
     const operation = request(url, {
@@ -65,7 +67,7 @@ async function readPublic(url: URL, types: ReadonlySet<string>, limit: number, s
     const status = response.statusCode ?? 0;
     if ([301, 302, 303, 307, 308].includes(status) && response.headers.location && redirects < 3) {
       response.destroy();
-      return await readPublic(new URL(response.headers.location, url), types, limit, signal, redirects + 1);
+      return await readPublic(new URL(response.headers.location, url), types, limit, signal, redirects + 1, onDestination);
     }
     const type = (response.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
     const page = html.has(type);
@@ -118,6 +120,7 @@ export function pageMetadata(document: string) {
     image: decodeEntities(fields.get('og:image:secure_url') ?? fields.get('og:image') ?? fields.get('og:image:url') ??
       fields.get('twitter:image') ?? fields.get('twitter:image:src') ?? '').trim(),
     video: /^video(?:[.:]|$)/i.test(fields.get('og:type') ?? '') || fields.get('twitter:card') === 'player',
+    ...(fields.has('og:url') ? { canonical: decodeEntities(fields.get('og:url')!).trim() } : {}),
   };
 }
 
@@ -155,6 +158,7 @@ async function buildPreview(raw: string): Promise<LinkPreview | null> {
   const id = videoId(url);
   let metadata: ReturnType<typeof pageMetadata> | undefined;
   let base = url;
+  let socialVideo = socialVideoFromUrl(raw);
   if (id) {
     const endpoint = new URL('https://www.youtube.com/oembed');
     endpoint.search = new URLSearchParams({ url: 'https://www.youtube.com/watch?v=' + id, format: 'json' }).toString();
@@ -171,15 +175,37 @@ async function buildPreview(raw: string): Promise<LinkPreview | null> {
       }
     }
   }
-  if (!metadata) {
-    const source = await readPublic(url, html, 384 * 1024, signal);
-    if (!source) return null;
-    base = source.url;
-    metadata = pageMetadata(source.bytes.toString('utf8'));
+  if (socialVideo?.kind === 'tiktok') {
+    const endpoint = new URL('https://www.tiktok.com/oembed');
+    endpoint.searchParams.set('url', url.href);
+    const source = await readPublic(endpoint, new Set(['application/json']), 48 * 1024, signal).catch(() => null);
+    if (source) {
+      try {
+        const data = JSON.parse(source.bytes.toString('utf8')) as Record<string, unknown> | null;
+        if (data && typeof data.title === 'string' && data.title.trim()) metadata = {
+          title: plain(data.title, 240),
+          description: typeof data.author_name === 'string' ? plain(data.author_name, 500) : '',
+          image: typeof data.thumbnail_url === 'string' ? data.thumbnail_url : '',
+          video: true,
+        };
+      } catch { /* Some links have only a regular page preview. */ }
+    }
   }
-  if (!metadata.title) return null;
+  if (!metadata) {
+    const source = await readPublic(url, html, 384 * 1024, signal, 0, (destination) => {
+      socialVideo ??= socialVideoForPreview(raw, socialVideoFromUrl(destination.href));
+    }).catch(() => null);
+    if (source) {
+      base = source.url;
+      metadata = pageMetadata(source.bytes.toString('utf8'));
+      if (metadata.canonical) socialVideo ??= socialVideoForPreview(raw, socialVideoFromUrl(metadata.canonical));
+    }
+  }
+  const title = metadata?.title || localSocialPreview(raw)?.title ||
+    (socialVideo && (socialVideo.kind === 'tiktok' ? 'TikTok video' : socialVideo.kind === 'facebook-reel' ? 'Facebook Reel' : 'Facebook video'));
+  if (!title) return null;
   let thumbnail: string | undefined;
-  if (metadata.image) {
+  if (metadata?.image) {
     try {
       const image = await readPublic(new URL(metadata.image, base), imageTypes, imageLimit, signal);
       if (image && (image.type === 'application/octet-stream' || rasterType(image.bytes) === image.type)) {
@@ -187,8 +213,8 @@ async function buildPreview(raw: string): Promise<LinkPreview | null> {
       }
     } catch { /* Keep the title and description if the remote image isn't usable. */ }
   }
-  return { url: raw, title: metadata.title, ...(metadata.description ? { description: metadata.description } : {}),
-    ...(thumbnail ? { thumbnail } : {}), ...(metadata.video ? { video: true } : {}) };
+  return { url: raw, title, ...(metadata?.description ? { description: metadata.description } : {}),
+    ...(thumbnail ? { thumbnail } : {}), ...(metadata?.video || socialVideo ? { video: true } : {}), ...(socialVideo ? { socialVideo } : {}) };
 }
 
 const input = z.object({ url: z.string().min(8).max(2048).regex(/^https?:\/\//i) });

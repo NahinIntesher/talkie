@@ -3,8 +3,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { AlertCircle, Ban, ChevronDown, Clock, Copy, ExternalLink, Info, Link2, Lock, MessageCircle, Pencil, Pin, PinOff, Play, Reply, ReplyAll, SmilePlus, SquareCheck, Star, StarOff, Trash2 } from 'lucide-react';
-import { DELETE_FOR_EVERYONE_WINDOW_MS, EDIT_WINDOW_MS, findMentions, readLinkPreview, readMentions, type AttachmentRef, type LinkPreview, type Mention, type PollBody } from '@talkie/contracts';
+import { AlertCircle, Ban, ChevronDown, Clock, Copy, Info, Lock, MessageCircle, Pencil, Pin, PinOff, Reply, ReplyAll, Share2, SmilePlus, SquareCheck, Star, StarOff, Trash2 } from 'lucide-react';
+import { DELETE_FOR_EVERYONE_WINDOW_MS, EDIT_WINDOW_MS, findMentions, readLinkPreview, readMentions, type AttachmentRef, type Mention, type PollBody } from '@talkie/contracts';
 import { DocumentAttachment, ImageAttachment, MediaGallery, PhotoAlbum, PollView, VideoAttachment, VoiceAttachment } from './attachments';
 import { attachmentAvailable, cachedAttachment, embeddedThumb, subscribeAttachmentCache } from '@/lib/chat/media';
 import { CallLine } from './call-line';
@@ -19,6 +19,7 @@ import { useRouter } from 'next/navigation';
 import { Avatar } from '@/components/ui/primitives';
 import { groupMentionAliases } from '@/lib/chat/mentions';
 import { MemberProfileDialog } from './member-profile';
+import { LinkPreviewCard } from './link-preview-card';
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -33,6 +34,7 @@ export interface BubbleActions {
   retry: (message: ChatMessage) => void;
   jumpTo: (messageId: string) => void;
   copy: (text: string) => void;
+  share: (message: ChatMessage) => void;
   forward: (message: ChatMessage) => void;
   select: (message: ChatMessage) => void;
 }
@@ -63,32 +65,6 @@ const linkify = (text: string, mentions: readonly Mention[], me: string | undefi
 };
 
 const onlyEmoji = (text: string) => /^(\p{Extended_Pictographic}|\p{Emoji_Component}|\s){1,12}$/u.test(text) && [...text.replace(/\s/g, '')].length <= 6;
-
-function LinkPreviewCard({ preview, mine }: { preview: LinkPreview; mine: boolean }) {
-  const domain = new URL(preview.url).hostname.replace(/^www\./, '');
-  const [broken, setBroken] = useState(false);
-  return (
-    <a href={preview.url} target="_blank" rel="noopener noreferrer nofollow"
-      className={clsx('group/link my-1 flex w-96 max-w-full items-stretch overflow-hidden rounded-xl transition hover:brightness-110 focus-visible:outline-2 focus-visible:-outline-offset-2',
-        mine ? 'bg-[color-mix(in_srgb,var(--bubble-out-text)_8%,transparent)]' : 'bg-surface-2')}>
-      {preview.thumbnail && !broken && <span className="relative block w-[5.25rem] shrink-0 self-stretch sm:w-24">
-        <img src={preview.thumbnail} onError={() => setBroken(true)} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
-        {preview.video && <span className="absolute inset-0 grid place-items-center">
-          <span className="grid size-8 place-items-center rounded-full bg-black/70 text-white"><Play className="ml-0.5 size-4 fill-current" aria-hidden /></span>
-        </span>}
-      </span>}
-      <span className="flex min-w-0 flex-1 flex-col gap-1 px-3 py-2.5">
-        <span className="line-clamp-2 break-words text-sm leading-tight font-semibold">{preview.title}</span>
-        {preview.description && <span className={clsx('line-clamp-1 break-words text-xs', mine ? 'text-[var(--bubble-out-meta)]' : 'text-muted')}>{preview.description}</span>}
-        <span className={clsx('flex min-w-0 items-center gap-1.5 text-xs', mine ? 'text-[var(--bubble-out-text)]' : 'text-text')}>
-          <Link2 className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate" dir="ltr">{domain}</span>
-          <ExternalLink className="ml-auto size-3 shrink-0 opacity-70" aria-hidden />
-        </span>
-      </span>
-    </a>
-  );
-}
 
 export const MessageBubble = memo(function MessageBubble({
   message,
@@ -179,6 +155,7 @@ export const MessageBubble = memo(function MessageBubble({
   const linkPreview = !deleted && message.kind === 'text' ? readLinkPreview(message.body?.linkPreview, text) : undefined;
   const poll = message.body?.poll as PollBody | undefined;
   const pollWithMeta = !deleted && !!poll && !text;
+  const compactCard = !!linkPreview || (!deleted && message.kind === 'document' && !!attachments?.length);
   const uploading = state.uploads[message.id] ?? null;
   const emojiOnly = !deleted && !!text && !attachments && onlyEmoji(text);
   // Photos and videos: with no caption the time sits on the picture, and with nothing else around them
@@ -206,6 +183,7 @@ export const MessageBubble = memo(function MessageBubble({
   const menuItems = [
     { label: s.reply, icon: <Reply />, run: () => actions.reply(message), show: !deleted && !local },
     { label: s.copy, icon: <Copy />, run: () => actions.copy(text), show: !!text && !deleted },
+    { label: locale === 'bn' ? 'অন্য অ্যাপে শেয়ার' : 'Share to another app', icon: <Share2 />, run: () => actions.share(message), show: (!!text || !!attachments?.length) && !local && !deleted && typeof navigator !== 'undefined' && typeof navigator.share === 'function' },
     { label: locale === 'bn' ? 'ফরওয়ার্ড' : 'Forward', icon: <ReplyAll className="-scale-x-100" />, run: () => actions.forward(message), show: canForward(message) },
     { label: s.edit, icon: <Pencil />, run: () => actions.edit(message), show: canEdit },
     { label: locale === 'bn' ? 'পোল সম্পাদনা করুন' : 'Edit poll', icon: <Pencil />, run: () => actions.edit(message), show: canEditPoll },
@@ -255,7 +233,7 @@ export const MessageBubble = memo(function MessageBubble({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           className={clsx(
             'relative min-w-[5rem] max-w-full text-[0.95rem] leading-relaxed chat-bubble-surface',
-            bare ? '!bg-transparent p-0 !shadow-none' : media || pollWithMeta ? 'p-1' : 'px-3 pt-1.5 pb-1',
+            bare ? '!bg-transparent p-0 !shadow-none' : compactCard ? 'p-[3px]' : media || pollWithMeta ? 'p-1' : 'px-3 pt-1.5 pb-1',
             emojiOnly && '!bg-transparent px-1 !shadow-none',
             gold ? 'chat-bubble-out' : 'chat-bubble-in',
             gold && !pollWithMeta ? 'text-[var(--bubble-out-text)]' : 'text-text',
@@ -320,7 +298,7 @@ export const MessageBubble = memo(function MessageBubble({
               </div>}
               {poll && <PollView poll={poll} conversationId={conversationId} messageId={message.id} revision={message.editedAt ?? null} votes={message.pollVotes ?? []} mine={mine} meta={pollWithMeta ? time : undefined} />}
               {linkPreview && <LinkPreviewCard key={linkPreview.url} preview={linkPreview} mine={mine} />}
-              {text && <p className={clsx('break-words font-normal [letter-spacing:normal] whitespace-pre-wrap', media && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text, mentions, me, setProfileId)}</p>}
+              {text && <p className={clsx('break-words font-normal [letter-spacing:normal] whitespace-pre-wrap', (media || compactCard) && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text, mentions, me, setProfileId)}</p>}
             </>
           ) : (
             <p className="flex items-center gap-1.5 text-[0.9rem] leading-snug">
@@ -328,7 +306,7 @@ export const MessageBubble = memo(function MessageBubble({
               {message.unreadable === 'not_for_this_device' ? s.notForDevice : s.decryptFailed}
             </p>
           )}
-          {!photo && !voiceWithMeta && !pollWithMeta && <span className={clsx(media && 'block px-1.5')}>{time}</span>}
+          {!photo && !voiceWithMeta && !pollWithMeta && <span className={clsx((media || compactCard) && 'block px-1.5')}>{time}</span>}
         </motion.div>
 
         {message.local === 'failed' && (

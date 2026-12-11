@@ -259,8 +259,8 @@ export function VoiceAttachment({ attachment, uploading, mine, senderId, convers
       <button type="button" disabled={uploading !== null || loading || attachment.mediaId.startsWith('local-')}
         onClick={() => void toggleVoice(conversationId, messageId, attachment)}
         aria-label={playing ? (locale === 'bn' ? 'বিরতি' : 'Pause') : (locale === 'bn' ? 'চালান' : 'Play')}
-        className={clsx('inline-flex size-10 shrink-0 items-center justify-center rounded-full', buttonStyle)}>
-        {uploading !== null || loading ? <Loader2 className="size-5 animate-spin" /> : failed ? <RotateCw className="size-5" /> : playing ? <Pause className="size-5 fill-current" /> : <Play className="ml-0.5 size-5 fill-current" />}
+        className={clsx('grid size-11 shrink-0 place-items-center rounded-full', buttonStyle)}>
+        {uploading !== null || loading ? <Loader2 className="size-[19px] animate-spin" /> : failed ? <RotateCw className="size-[19px]" /> : playing ? <Pause className="size-5 fill-current" aria-hidden /> : <Play className="size-[21px] translate-x-px fill-current" strokeWidth={1.5} aria-hidden />}
       </button>
       <div className="min-w-0 flex-1">
         <div className="relative mx-1 flex h-7 items-center gap-[2px]">

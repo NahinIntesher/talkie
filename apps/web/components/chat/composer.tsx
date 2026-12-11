@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { BarChart3, Camera, FileText, Image as ImageIcon, Paperclip, Pencil, Reply, SendHorizontal, Smile, Users, X } from 'lucide-react';
-import { findMentions, mentionLabel, type PollBody } from '@talkie/contracts';
+import { BarChart3, Camera, FileText, Image as ImageIcon, Link2, Loader2, Paperclip, Pencil, Reply, SendHorizontal, Smile, Users, X } from 'lucide-react';
+import { findMentions, mentionLabel, previewUrl, readLinkPreview, type LinkPreview, type PollBody } from '@talkie/contracts';
 import { Menu } from '@/components/ui/overlay';
 import { Avatar } from '@/components/ui/primitives';
 import { AttachDialog, CameraDialog, MicButton, PollDialog, validFiles, VoiceRecorder, type RecordingMode } from './compose-extras';
@@ -18,6 +18,7 @@ import { EmojiPicker } from './emoji-picker';
 import { drafts } from '@/lib/chat/drafts';
 import { stopVoice } from '@/lib/chat/voice-playback';
 import { groupMentionAliases } from '@/lib/chat/mentions';
+import { createLinkPreview } from '@/lib/chat/link-preview';
 
 const composerText = 'px-1 py-1.5 text-[0.97rem] font-normal leading-6 [letter-spacing:normal]';
 const mentionQuery = /(?:^|[\s(])@([^\s@]{0,40})$/u;
@@ -47,8 +48,8 @@ export function Composer({
   disabledReason: string | null;
   onCancelReply: () => void;
   onCancelEdit: () => void;
-  onSend: (text: string) => void;
-  onSaveEdit: (text: string) => void;
+  onSend: (text: string, preview?: LinkPreview | null) => void;
+  onSaveEdit: (text: string, preview?: LinkPreview | null) => void;
   onSendFiles: (files: File[], caption: string, hd: boolean) => void;
   onSendVoice: (result: { blob: Blob; durationMs: number; waveform: number[] }) => void;
   onSendPoll: (poll: PollBody) => Promise<void>;
@@ -60,6 +61,23 @@ export function Composer({
   const toast = useToast();
   const state = useChat();
   const [text, setText] = useState('');
+  const [link, setLink] = useState<{ url: string; preview?: LinkPreview; loading: boolean }>();
+  const [dismissedLink, setDismissedLink] = useState<string>();
+  const url = !disabledReason && text.length <= 24_000 ? previewUrl(text) : undefined;
+  const existingPreview = url && editing ? readLinkPreview(editing.body?.linkPreview, url) : undefined;
+  const composedPreview = url && dismissedLink === url ? null : existingPreview ?? (link?.url === url ? link?.preview : undefined);
+  useEffect(() => { setDismissedLink(undefined); }, [url, conversationId]);
+  useEffect(() => {
+    if (!url || dismissedLink === url || existingPreview) return;
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      setLink({ url, loading: true });
+      void createLinkPreview(url, abort.signal).then((preview) => {
+        if (!abort.signal.aborted) setLink({ url, preview, loading: false });
+      });
+    }, 360);
+    return () => { clearTimeout(timer); abort.abort(); };
+  }, [url, dismissedLink, conversationId, editing?.id, Boolean(existingPreview)]);
   const [emoji, setEmoji] = useState(false);
   const [recording, setRecording] = useState<RecordingMode | null>(null);
   const press = useRef<{ id: number; x: number; y: number; timer: ReturnType<typeof setTimeout>; held: boolean } | null>(null);
@@ -185,8 +203,8 @@ export function Composer({
     const value = text.trim();
     if (!value) return;
     if (value.length > 65_000) return toast(locale === 'bn' ? 'মেসেজটি অনেক বড়।' : 'This message is too long.', 'error');
-    if (editing) onSaveEdit(value);
-    else onSend(value);
+    if (editing) onSaveEdit(value, composedPreview);
+    else onSend(value, composedPreview);
     setText('');
     drafts.delete(conversationId);
     setTyping(conversationId, false);
@@ -224,6 +242,20 @@ export function Composer({
           </motion.div>
         )}
       </AnimatePresence>
+      {url && composedPreview !== null && !recording && (composedPreview || (link?.url === url && link.loading)) && (
+        <div className="mb-2 flex min-h-14 items-center gap-3 overflow-hidden rounded-xl bg-surface-2 pr-1.5" aria-label={locale === 'bn' ? 'লিংক প্রিভিউ' : 'Link preview'}>
+          <div className="grid size-14 shrink-0 place-items-center overflow-hidden bg-surface-3 text-muted" aria-hidden>
+            {composedPreview?.thumbnail ? <img src={composedPreview.thumbnail} alt="" className="size-full object-cover" />
+              : composedPreview ? <Link2 className="size-5" /> : <Loader2 className="size-5 animate-spin motion-reduce:animate-none" />}
+          </div>
+          <div className="min-w-0 flex-1 py-2">
+            <p className="truncate text-sm font-semibold">{composedPreview?.title ?? (locale === 'bn' ? 'প্রিভিউ লোড হচ্ছে' : 'Loading preview')}</p>
+            <p className="mt-0.5 truncate text-xs text-muted" dir="ltr">{new URL(url).hostname.replace(/^www\./, '')}</p>
+          </div>
+          <button type="button" onClick={() => setDismissedLink(url)} className="grid size-10 shrink-0 place-items-center rounded-full text-muted hover:bg-surface-3"
+            aria-label={locale === 'bn' ? 'লিংক প্রিভিউ সরান' : 'Remove link preview'}><X className="size-4" /></button>
+        </div>
+      )}
 
       <AnimatePresence>
         {!!mentions.length && (

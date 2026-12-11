@@ -11,22 +11,23 @@ import 'empty_state.dart';
 
 /// Pick one or more chats to send something to, as WhatsApp's "Send to…" / "Forward to…":
 /// search, recent chats first, tap to select, the chosen ones on a strip, one send button.
-Future<List<Conversation>?> pickChats(BuildContext context, {required String title, String? preview, int limit = 5}) {
+Future<List<Conversation>?> pickChats(BuildContext context, {required String title, String? preview, int limit = 5, bool sendableOnly = false}) {
   return showModalBottomSheet<List<Conversation>>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: context.palette.bg,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-    builder: (_) => _ChatPicker(title: title, preview: preview, limit: limit),
+    builder: (_) => _ChatPicker(title: title, preview: preview, limit: limit, sendableOnly: sendableOnly),
   );
 }
 
 class _ChatPicker extends StatefulWidget {
-  const _ChatPicker({required this.title, this.preview, required this.limit});
+  const _ChatPicker({required this.title, this.preview, required this.limit, required this.sendableOnly});
   final String title;
   final String? preview;
   final int limit;
+  final bool sendableOnly;
   @override
   State<_ChatPicker> createState() => _ChatPickerState();
 }
@@ -61,7 +62,7 @@ class _ChatPickerState extends State<_ChatPicker> {
     final p = context.palette;
     final you = t('আপনি', 'You');
     final needle = query.text.trim().toLowerCase();
-    final all = chat.ordered().where((c) => c.active).toList();
+    final all = chat.ordered().where((c) => c.active && (!widget.sendableOnly || chat.canSendTo(c))).toList();
     final list = needle.isEmpty ? all : all.where((c) => chat.titleOf(c, you: you).toLowerCase().contains(needle)).toList();
     return FractionallySizedBox(
       heightFactor: 0.88,

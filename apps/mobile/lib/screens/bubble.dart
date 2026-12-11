@@ -21,6 +21,7 @@ import '../ui/widgets.dart';
 import 'attachments.dart';
 import 'chats.dart';
 import 'member_profile.dart';
+import 'social_video_screen.dart';
 
 class MessageBubble extends StatefulWidget {
   const MessageBubble({super.key, required this.message, required this.conversation, required this.firstOfRun, required this.lastOfRun, required this.onReply, required this.onLongPress, this.onForward});
@@ -102,6 +103,7 @@ class _MessageBubbleState extends State<MessageBubble> {
     final fill = pollWithMeta ? PollView.surface(context, mine) : mine ? colors.bubble : colors.incoming;
     final link = m.kind == 'text' && !m.deleted && m.unreadable == null
         ? LinkPreview.fromBody(m.body?['linkPreview'], text) : null;
+    final compactCard = link != null || (!m.deleted && m.kind == 'document' && m.attachments.isNotEmpty);
     final reactionTotal = m.reactions.fold<int>(0, (total, reaction) => total + reaction.userIds.length);
     // With no caption the time sits on the picture itself; with a caption it follows the text, as in WhatsApp.
     final overlayTime = media && !m.deleted && m.unreadable == null && m.attachments.isNotEmpty && (m.text ?? '').isEmpty;
@@ -161,9 +163,9 @@ class _MessageBubbleState extends State<MessageBubble> {
         if (m.poll != null) PollView(message: m, mine: mine, meta: pollWithMeta ? time : null),
         if (link != null)
           _LinkPreviewCard(preview: link, foreground: fg, secondary: meta,
-            background: Color.alphaBlend(fg.withValues(alpha: .075), fill)),
+            background: Color.alphaBlend(fg.withValues(alpha: .05), fill)),
         if (text.isNotEmpty && (link == null || text.trim() != previewUrl(text))) Padding(
-          padding: EdgeInsets.fromLTRB(media ? 6 : 0, overlayTime ? 5 : 0, media ? 6 : 0, 0),
+          padding: EdgeInsets.fromLTRB(media || compactCard ? 6 : 0, overlayTime || compactCard ? 5 : 0, media || compactCard ? 6 : 0, 0),
           child: _LinkText(text: text, color: fg, background: fill, groupId: widget.conversation.isGroup ? m.conversationId : null,
             savedMentions: m.body?['mentions']),
         ),
@@ -193,7 +195,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       ]),
     ) : Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
-      padding: pollWithMeta || (media && text.isEmpty) ? const EdgeInsets.all(4) : EdgeInsets.fromLTRB(media ? 4 : 13, media ? 4 : 8, media ? 4 : 13, 7),
+      padding: compactCard ? const EdgeInsets.all(3) : (pollWithMeta || (media && text.isEmpty) ? const EdgeInsets.all(4) : EdgeInsets.fromLTRB(media ? 4 : 13, media ? 4 : 8, media ? 4 : 13, 7)),
       decoration: ShapeDecoration(
         color: fill,
         shape: shape,
@@ -202,7 +204,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
         Align(widthFactor: 1, alignment: Alignment.centerLeft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (named)
-          Padding(padding: EdgeInsets.fromLTRB(media ? 6 : 0, media ? 4 : 0, 0, 3), child: senderName()),
+          Padding(padding: EdgeInsets.fromLTRB(media || compactCard ? 6 : 0, media || compactCard ? 4 : 0, 0, 3), child: senderName()),
         if (m.forwardedCount > 0)
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
@@ -212,7 +214,7 @@ class _MessageBubbleState extends State<MessageBubble> {
         content,
         if (progress != null && m.kind != 'document') Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: gold ? colors.ink : p.brand, backgroundColor: (gold ? colors.ink : p.text).withValues(alpha: 0.16))),
         ])),
-        if (!overlayTime && !voiceWithMeta && !pollWithMeta) Padding(padding: media ? const EdgeInsets.fromLTRB(6, 4, 6, 3) : const EdgeInsets.only(top: 2), child: time),
+        if (!overlayTime && !voiceWithMeta && !pollWithMeta) Padding(padding: media || compactCard ? const EdgeInsets.fromLTRB(6, 4, 6, 3) : const EdgeInsets.only(top: 2), child: time),
       ]),
     );
 
@@ -320,7 +322,7 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
 
   void _updateImage() {
     final bytes = widget.preview.imageBytes;
-    thumbnail = bytes == null ? null : ResizeImage(MemoryImage(bytes), width: 240);
+    thumbnail = bytes == null ? null : MemoryImage(bytes);
   }
 
   @override
@@ -340,47 +342,52 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
     final link = widget.preview;
     final image = thumbnail;
     final domain = link.url.host.replaceFirst(RegExp(r'^www\.'), '');
-    final thumbFallback = Center(child: Icon(link.video ? LucideIcons.video : LucideIcons.link2, color: widget.secondary, size: 25));
-    return Padding(
-      padding: const EdgeInsets.only(top: 2, bottom: 3),
-      child: Material(
+    return SizedBox(width: 310, child: Material(
         color: widget.background,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => _openChatLink(context, link.url.toString()),
-          child: Row(children: [
-            if (image != null)
-              SizedBox.square(dimension: 82, child: Stack(fit: StackFit.expand, children: [
-                Image(image: image, fit: BoxFit.cover, excludeFromSemantics: true, errorBuilder: (_, _, _) => thumbFallback),
+          onTap: () {
+            if (link.socialVideo == null) {
+              unawaited(_openChatLink(context, link.url.toString()));
+            } else {
+              Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SocialVideoScreen(preview: link)));
+            }
+          },
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            if (image != null || link.socialVideo != null)
+              AspectRatio(aspectRatio: 1.91, child: Stack(fit: StackFit.expand, children: [
+                const ColoredBox(color: Color(0xff171b21)),
+                if (image != null) Image(image: image, fit: BoxFit.cover, excludeFromSemantics: true,
+                  errorBuilder: (_, _, _) => const Center(child: Icon(LucideIcons.link2, color: Colors.white60))),
                 if (link.video) Center(child: DecoratedBox(
-                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xbb121212)),
-                  child: Padding(padding: const EdgeInsets.all(8), child: Icon(LucideIcons.play, color: Colors.white, size: 17)),
+                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xb8000000)),
+                  child: Padding(padding: const EdgeInsets.all(8), child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 26,
+                    semanticLabel: context.read<Prefs>().t('ভিডিও চালান', 'Play video'))),
                 )),
               ])),
-            Expanded(child: Padding(
+            Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(link.title, maxLines: 2, overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: widget.foreground, fontSize: 14, fontWeight: FontWeight.w600, height: 1.25, letterSpacing: 0)),
                 if (link.description.isNotEmpty) Padding(
                   padding: const EdgeInsets.only(top: 3),
-                  child: Text(link.description, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  child: Text(link.description, maxLines: 2, overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: widget.secondary, fontSize: 12, height: 1.25, letterSpacing: 0)),
                 ),
                 const SizedBox(height: 4),
                 Row(children: [
                   Icon(LucideIcons.link2, size: 13, color: widget.foreground),
                   const SizedBox(width: 4),
-                  Expanded(child: Text(domain, textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  Expanded(child: Text(link.socialVideo?.provider ?? domain, textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: widget.foreground, fontSize: 11.5, height: 1.2))),
                 ]),
               ]),
-            )),
+            ),
           ]),
         ),
-      ),
-    );
+    ));
   }
 }
 

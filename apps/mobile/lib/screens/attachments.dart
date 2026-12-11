@@ -20,6 +20,7 @@ import '../ui/chat_theme.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'chat_picker.dart';
+import 'external_share.dart';
 
 class AttachmentView extends StatelessWidget {
   const AttachmentView({super.key, required this.message, required this.attachment, required this.mine, this.radius, this.voiceMeta});
@@ -372,6 +373,7 @@ class _ChatMediaGalleryState extends State<_ChatMediaGallery> {
       previousLabel: previous,
       nextLabel: next,
       onForward: !forwarding && Chat.canForward(message) ? () => _forward(chat, message, item) : null,
+      onShare: () => shareOutsideTalkie(context, message, attachment: item),
       footer: canReply ? _MediaReplyBox(message: message, attachment: item) : null,
     );
   }
@@ -519,14 +521,14 @@ class _SaveAttachmentButtonState extends State<_SaveAttachmentButton> {
 /// Full-screen photo or video.
 class MediaViewer extends StatefulWidget {
   const MediaViewer({super.key, required this.attachment, required this.video, this.title, this.subtitle, this.footer,
-    this.previous, this.next, this.previousAttachment, this.nextAttachment, this.onForward,
+    this.previous, this.next, this.previousAttachment, this.nextAttachment, this.onForward, this.onShare,
     this.previousLabel = 'Previous media', this.nextLabel = 'Next media'});
   final Json attachment;
   final bool video;
   final String? title;
   final String? subtitle;
   final Widget? footer;
-  final VoidCallback? previous, next, onForward;
+  final VoidCallback? previous, next, onForward, onShare;
   final Json? previousAttachment, nextAttachment;
   final String previousLabel, nextLabel;
   @override
@@ -793,6 +795,9 @@ class _MediaViewerState extends State<MediaViewer> {
                         if (widget.onForward != null)
                           IconButton(tooltip: t('ফরওয়ার্ড', 'Forward'), color: Colors.white,
                             onPressed: widget.onForward, icon: const ForwardMessageIcon()),
+                        if (widget.onShare != null)
+                          IconButton(tooltip: t('অন্য অ্যাপে শেয়ার', 'Share to another app'), color: Colors.white,
+                            onPressed: widget.onShare, icon: const Icon(LucideIcons.share2, size: 19)),
                         IconButton(tooltip: t('মিডিয়ার তথ্য', 'Media details'), color: Colors.white,
                           onPressed: () => _showDetails(t), icon: const Icon(LucideIcons.info, size: 20)),
                       ]),
@@ -894,10 +899,13 @@ class _VoiceState extends State<_Voice> {
               tooltip: playing ? t('বিরতি', 'Pause voice message') : t('ভয়েস চালান', 'Play voice message'),
               onPressed: !canPlay || loading ? null : () => _toggle(voice),
               color: foreground,
+              style: IconButton.styleFrom(backgroundColor: foreground.withValues(alpha: .10),
+                minimumSize: const Size.square(44), padding: EdgeInsets.zero),
               icon: loading ? SizedBox.square(dimension: 19,
                 child: CircularProgressIndicator(strokeWidth: 2, color: accent))
-                : Icon(playing ? LucideIcons.pause : failed ? LucideIcons.rotateCw : LucideIcons.play, size: 23),
+                : Icon(playing ? Icons.pause_rounded : failed ? LucideIcons.rotateCw : Icons.play_arrow_rounded, size: failed ? 19 : 26),
             ),
+            const SizedBox(width: 4),
             Expanded(child: StreamBuilder<Duration>(
               stream: active ? voice.player.positionStream : null,
               builder: (_, _) {

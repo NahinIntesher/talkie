@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -771,11 +772,14 @@ class Chat extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> sendText(String conversationId, String text, {String? replyToId, String? replyMediaId, ChatMessage? retry, String? requestId}) {
+  Future<void> sendText(String conversationId, String text, {String? replyToId, String? replyMediaId, ChatMessage? retry, String? requestId,
+    Json? linkPreview, bool omitLinkPreview = false}) {
     final url = previewUrl(text);
-    return _send(conversationId, 'text', {'v': 1, 'text': text, if (replyToId != null && replyMediaId != null) 'replyMediaId': replyMediaId},
+    final ready = !omitLinkPreview && linkPreview != null && utf8.encode(text).length <= 24000 && LinkPreview.fromBody(linkPreview, text) != null ? linkPreview : null;
+    return _send(conversationId, 'text', {'v': 1, 'text': text, if (replyToId != null && replyMediaId != null) 'replyMediaId': replyMediaId,
+      'linkPreview': ?ready},
       replyToId: replyToId, retry: retry, requestId: requestId,
-      prepare: url == null ? null : (_) async {
+      prepare: url == null || ready != null || omitLinkPreview ? null : (_) async {
         final preview = await fetchLinkPreview(text, url);
         return (body: preview == null ? null : {'linkPreview': preview}, mediaIds: <String>[]);
       });
@@ -866,12 +870,15 @@ class Chat extends ChangeNotifier {
     }
   }
 
-  Future<void> editText(String conversationId, String messageId, String text) async {
+  Future<void> editText(String conversationId, String messageId, String text, {Json? linkPreview, bool omitLinkPreview = false}) async {
     final previous = findMessage(conversationId, messageId)?.body;
     final replyMediaId = previous?['replyMediaId'];
     final url = previewUrl(text);
     final oldPreview = previous?['linkPreview'];
-    final preview = LinkPreview.fromBody(oldPreview, text) != null ? oldPreview : url == null ? null : await fetchLinkPreview(text, url);
+    final preview = omitLinkPreview || utf8.encode(text).length > 24000 ? null
+        : LinkPreview.fromBody(linkPreview, text) != null ? linkPreview
+        : LinkPreview.fromBody(oldPreview, text) != null ? oldPreview
+        : url == null ? null : await fetchLinkPreview(text, url);
     final body = {'v': 1, 'text': text, if (replyMediaId is String) 'replyMediaId': replyMediaId, 'linkPreview': ?preview,
       if (text.contains('@')) 'mentions': findMentions(text, groupMentionAliases(conversationId)).take(256).map((mention) => mention.toJson()).toList()};
     final result = await sealAndPost(conversationId, body, (sealed) => api.patch('/chat/messages/$messageId', sealed.toJson()));

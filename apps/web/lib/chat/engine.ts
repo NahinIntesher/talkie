@@ -7,7 +7,7 @@ import { connectRealtime, disconnectRealtime, onConnectionState, realtime, renew
 import { deviceKeys, ensureDeviceKeys, forgetDeviceKeys, isKeyOwner, rememberKeys, senderKeys } from './keys';
 import { pinExpired, resetChat, useChat, type ChatMessage, type ChatPin, type Profile, type Thread } from './store';
 import { attachmentMime, clearAttachmentCache, kindOf, prepareImage, prepareVideo, primeAttachment, uploadEncrypted } from './media';
-import type { AttachmentRef, MessageKind, PinDuration, PollBody } from '@talkie/contracts';
+import type { AttachmentRef, LinkPreview, MessageKind, PinDuration, PollBody } from '@talkie/contracts';
 import { allowMessageAlert, findMentions, previewUrl, readLinkPreview, type MentionAlert } from '@talkie/contracts';
 import { createLinkPreview } from './link-preview';
 import { groupMentionAliases } from './mentions';
@@ -543,11 +543,12 @@ function setProgress(localId: string, value: number | null) {
   });
 }
 
-export async function sendText(conversationId: string, text: string, replyToId?: string, local?: ChatMessage) {
+export async function sendText(conversationId: string, text: string, replyToId?: string, local?: ChatMessage, composedPreview?: LinkPreview | null) {
   if (local && local.kind !== 'text') throw new Error('Choose the file again to resend it.');
-  await sendMessage(conversationId, 'text', { v: 1, text }, {
+  const ready = new TextEncoder().encode(text).length <= 24_000 ? readLinkPreview(composedPreview, text) : undefined;
+  await sendMessage(conversationId, 'text', { v: 1, text, ...(ready ? { linkPreview: ready } : {}) }, {
     replyToId, local,
-    prepare: previewUrl(text) ? async (_id, signal) => {
+    prepare: !ready && composedPreview !== null && previewUrl(text) ? async (_id, signal) => {
       const linkPreview = await createLinkPreview(text, signal);
       return linkPreview ? { body: { linkPreview } } : {};
     } : undefined,
@@ -713,10 +714,11 @@ export async function editPoll(target: ChatMessage, poll: PollBody) {
   upsertMessage(target.conversationId, { ...message, body });
 }
 
-export async function editText(conversationId: string, messageId: string, text: string) {
+export async function editText(conversationId: string, messageId: string, text: string, composedPreview?: LinkPreview | null) {
   const previous = get().threads[conversationId]?.items.find((item) => item.id === messageId)?.body;
   const replyMediaId = previous?.replyMediaId;
-  const linkPreview = readLinkPreview(previous?.linkPreview, text) ?? await createLinkPreview(text);
+  const linkPreview = composedPreview === null || new TextEncoder().encode(text).length > 24_000 ? undefined :
+    (readLinkPreview(composedPreview, text) ?? readLinkPreview(previous?.linkPreview, text) ?? await createLinkPreview(text));
   const mentions = text.includes('@') ? findMentions(text, groupMentionAliases(get(), conversationId)).slice(0, 256) : undefined;
   const body: e2ee.MessageBody = { v: 1, text, ...(replyMediaId ? { replyMediaId } : {}), ...(linkPreview ? { linkPreview } : {}), ...(mentions ? { mentions } : {}) };
   const { message } = await sealAndPost(conversationId, body, (sealed) => api<{ message: WireMessage }>(`/chat/messages/${messageId}`, { method: 'PATCH', body: sealed }));

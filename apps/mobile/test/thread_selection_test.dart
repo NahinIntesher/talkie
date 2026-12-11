@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:provider/provider.dart';
 import 'package:talkie/call/calls.dart';
 import 'package:talkie/chat/chat.dart';
+import 'package:talkie/chat/link_preview.dart';
 import 'package:talkie/chat/media.dart';
 import 'package:talkie/chat/models.dart';
 import 'package:talkie/chat/voice_playback.dart';
@@ -93,7 +94,8 @@ class _TestChat extends Chat {
   }
 
   @override
-  Future<void> sendText(String conversationId, String text, {String? replyToId, String? replyMediaId, ChatMessage? retry, String? requestId}) async {
+  Future<void> sendText(String conversationId, String text, {String? replyToId, String? replyMediaId, ChatMessage? retry, String? requestId,
+    Json? linkPreview, bool omitLinkPreview = false}) async {
     sentReplies.add((text, replyToId, replyMediaId));
   }
 
@@ -160,6 +162,18 @@ class _TestStatuses extends Statuses {
 
 void main() {
   setUpAll(() => initializeDateFormatting('en'));
+
+  test('social preview only trusts the matching HTTPS provider and video identifiers', () {
+    const reel = 'https://www.facebook.com/reel/2202394560311119/';
+    const short = 'https://vm.tiktok.com/example/';
+    const direct = 'https://www.tiktok.com/@creator/video/6718335390845095173';
+    final metadata = {'kind': 'tiktok', 'id': '6718335390845095173'};
+    expect(LinkPreview.fromBody({'url': reel, 'title': 'Reel'}, reel)?.socialVideo?.kind, 'facebook-reel');
+    expect(LinkPreview.fromBody({'url': short, 'title': 'TikTok', 'socialVideo': metadata}, short)?.socialVideo?.id, metadata['id']);
+    expect(SocialVideo.forLink(Uri.parse(direct), {...metadata, 'id': '99999'})?.id, metadata['id']);
+    expect(SocialVideo.forLink(Uri.parse('https://example.org/@creator/video/6718335390845095173'), metadata), isNull);
+    expect(SocialVideo.forLink(Uri.parse(short), {'kind': 'facebook-reel', 'id': '2202394560311119'}), isNull);
+  });
 
   testWidgets('live recording bars move between samples without rebuilding the painter', (tester) async {
     final samples = <double>[];

@@ -6,7 +6,7 @@ import { NewChatDialog } from './new-chat-dialog';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
 import { Archive, ArrowLeft, BellOff, BellRing, ChevronDown, ChevronUp, Copy, Images, List, Search, UserPlus, UsersRound, Eraser, ReplyAll, MailOpen, MoreVertical, Palette, Phone, Pin, PinOff, Reply, Trash2, Users, Video, X } from 'lucide-react';
-import { DELETE_FOR_EVERYONE_WINDOW_MS, MAX_PINS, type PinDuration, type PollBody } from '@talkie/contracts';
+import { DELETE_FOR_EVERYONE_WINDOW_MS, MAX_PINS, type AttachmentRef, type PinDuration, type PollBody } from '@talkie/contracts';
 import { Avatar, Button, IconButton } from '@/components/ui/primitives';
 import { Dialog, Menu } from '@/components/ui/overlay';
 import { ChatPicker } from './chat-picker';
@@ -20,6 +20,7 @@ import * as engine from '@/lib/chat/engine';
 import { startCall } from '@/lib/call/engine';
 import { Composer } from './composer';
 import { PollDialog } from './compose-extras';
+import { ShareMessageDialog } from './share-message-dialog';
 import { ChatThemePicker, chatThemeStyle, useChatTheme } from './chat-theme';
 import Link from 'next/link';
 import { MessageBubble, QUICK_REACTIONS, type BubbleActions } from './message-bubble';
@@ -63,6 +64,7 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [editingPoll, setEditingPoll] = useState<ChatMessage | null>(null);
+  const [sharing, setSharing] = useState<{ attachments: AttachmentRef[]; text?: string } | null>(null);
   const [forwarding, setForwarding] = useState<ChatMessage[] | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [reactionsBelow, setReactionsBelow] = useState(false);
@@ -299,6 +301,12 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
       retry: (message) => void engine.retrySend(message).catch(fail),
       jumpTo: (id) => void jumpTo(id),
       copy: (text) => void navigator.clipboard.writeText(text).then(() => toast(s.copied, 'success')),
+      share: (message) => {
+        const text = message.body?.text;
+        const attachments = message.body?.attachments as AttachmentRef[] | undefined;
+        if (attachments?.length) setSharing({ attachments, text });
+        else if (text) void navigator.share({ text }).catch((error) => { if (!(error instanceof DOMException && error.name === 'AbortError')) fail(error); });
+      },
       forward: (message) => setForwarding([message]),
       select: toggleSelection,
     }),
@@ -722,11 +730,11 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
         disabledReason={disabledReason}
         onCancelReply={() => setReplyTo(null)}
         onCancelEdit={() => setEditing(null)}
-        onSend={(text) => {
+        onSend={(text, preview) => {
           const reply = replyTo?.id;
           setReplyTo(null);
           atBottom.current = true;
-          void engine.sendText(conversationId, text, reply).catch(fail);
+          void engine.sendText(conversationId, text, reply, undefined, preview).catch(fail);
         }}
         dropped={dropped}
         onSendFiles={(files, caption, hd) => {
@@ -743,14 +751,15 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
           atBottom.current = true;
           return engine.sendPoll(conversationId, poll);
         }}
-        onSaveEdit={(text) => {
+        onSaveEdit={(text, preview) => {
           const target = editing!;
           setEditing(null);
-          if (text !== target.body?.text) void engine.editText(conversationId, target.id, text).catch(fail);
+          if (text !== target.body?.text || preview === null) void engine.editText(conversationId, target.id, text, preview).catch(fail);
         }}
       />
       {editingPoll && <PollDialog key={editingPoll.id} open initial={editingPoll.body?.poll as PollBody}
         onClose={() => setEditingPoll(null)} onSave={(poll) => engine.editPoll(editingPoll, poll)} />}
+      {sharing && <ShareMessageDialog attachments={sharing.attachments} text={sharing.text} onClose={() => setSharing(null)} />}
       </div>
 
       {/* Delete */}

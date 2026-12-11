@@ -10,6 +10,7 @@ import '../call/call_overlay.dart';
 import '../call/call_permissions.dart';
 import '../call/calls_screen.dart';
 import '../chat/chat.dart';
+import '../chat/link_preview.dart';
 import '../core/prefs.dart';
 import '../core/chat_bubbles.dart';
 import '../meet/meet_screen.dart';
@@ -19,6 +20,7 @@ import '../ui/format.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'backup_pin.dart';
+import 'chat_picker.dart';
 import 'chats.dart';
 import 'thread.dart';
 import '../core/push.dart';
@@ -32,6 +34,8 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const _meetLink = MethodChannel('talkie/meet-link');
+  static const _sharedText = MethodChannel('talkie/shared-text');
+  bool takingShare = false;
   int tab = 0;
   final chatsKey = GlobalKey<ChatsScreenState>();
   final replies = ReplyListener();
@@ -49,6 +53,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // Push notifications: register this device, and open the chat whose notification was tapped.
     push.openConversation.addListener(_openFromPush);
     if (bubblePlatform) {
+      _sharedText.setMethodCallHandler((event) async {
+        if (event.method == 'available') await _openIncomingShare();
+      });
       _meetLink.setMethodCallHandler((event) async {
         if (event.method == 'available') await _openMeetLink();
       });
@@ -65,6 +72,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final calls = context.read<Calls>();
         await push.register(device: chat.session.deviceId, openChat: () => chat.activeId, incoming: calls.checkIncoming);
         if (!mounted) return;
+        await _openIncomingShare();
+        if (!mounted) return;
         await offerFullScreenCalls(context);
         if (mounted) await offerChatBackup(context);
       }());
@@ -73,6 +82,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final error = await context.read<Calls>().start(conversation.id, video);
       if (error != null && context.mounted) showMessage(context, error, error: true);
     };
+  }
+
+  Future<bool> _openIncomingShare() async {
+    if (!bubblePlatform || !mounted || takingShare) return false;
+    takingShare = true;
+    var handled = false;
+    try {
+      final text = await _sharedText.invokeMethod<String>('take').catchError((Object _) => null);
+      if (text == null || !mounted) return false;
+      handled = true;
+      final t = context.read<Prefs>().t;
+      final chat = context.read<Chat>();
+      final recipients = await pickChats(context, title: t('টকিতে শেয়ার করুন', 'Share to Talkie'), preview: text, sendableOnly: true);
+      if (recipients == null || !mounted) return true;
+      final url = previewUrl(text);
+      final preview = url == null ? null : await fetchLinkPreview(text, url);
+      if (!mounted) return true;
+      final results = await Future.wait(recipients.map((conversation) async {
+        try {
+          await chat.sendText(conversation.id, text, linkPreview: preview, omitLinkPreview: url != null && preview == null);
+          return true;
+        } catch (_) { return false; }
+      }));
+      if (mounted) {
+        final sent = results.where((ok) => ok).length;
+        showMessage(context, sent == recipients.length ? t('শেয়ার করা হয়েছে', 'Shared to Talkie')
+            : t('$sent/${recipients.length}টি চ্যাটে পাঠানো হয়েছে', 'Shared to $sent of ${recipients.length} chats'), error: sent == 0);
+      }
+      return true;
+    } finally {
+      takingShare = false;
+      if (handled && mounted) unawaited(_openIncomingShare());
+    }
   }
 
   Future<void> _openMeetLink() async {
@@ -115,6 +157,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (bubblePlatform) _sharedText.setMethodCallHandler(null);
     if (bubblePlatform) _meetLink.setMethodCallHandler(null);
     if (bubblePlatform) bubbleChannel.setMethodCallHandler(null);
     replies.close();

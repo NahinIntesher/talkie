@@ -15,6 +15,7 @@ import 'package:record/record.dart';
 import 'package:video_player/video_player.dart';
 
 import '../chat/chat.dart';
+import '../chat/link_preview.dart';
 import '../chat/mentions.dart';
 import '../chat/media.dart';
 import '../chat/models.dart';
@@ -54,6 +55,14 @@ class _ComposerState extends State<Composer> {
   final elapsedSeconds = ValueNotifier(0);
   StreamSubscription<Amplitude>? ampSub;
   Timer? recordTick;
+  Timer? previewDelay;
+  int previewRequest = 0;
+  String? previewingUrl;
+  Json? previewData;
+  LinkPreview? draftLink;
+  ImageProvider? draftImage;
+  bool previewLoading = false;
+  bool previewDismissed = false;
 
   Chat get chat => context.read<Chat>();
   late final Chat _chat;
@@ -64,6 +73,8 @@ class _ComposerState extends State<Composer> {
     super.initState();
     _chat = chat;
     text.text = _chat.drafts[widget.conversationId] ?? '';
+    text.addListener(_trackPreview);
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _trackPreview(); });
     // The keyboard and the emoji panel take turns.
     focus.addListener(() {
       if (focus.hasFocus && emoji) setState(() => emoji = false);
@@ -154,6 +165,7 @@ class _ComposerState extends State<Composer> {
     }
     ampSub?.cancel();
     recordTick?.cancel();
+    previewDelay?.cancel();
     sampleCount.dispose();
     elapsedSeconds.dispose();
     recorder.dispose();
@@ -169,6 +181,66 @@ class _ComposerState extends State<Composer> {
       typing = active;
     }
     setState(() {});
+  }
+
+  void _trackPreview() {
+    final value = text.text;
+    final url = value.length <= 24000 ? previewUrl(value) : null;
+    if (url == previewingUrl) return;
+    final request = ++previewRequest;
+    previewDelay?.cancel();
+    final saved = widget.editing?.body?['linkPreview'];
+    final savedPreview = saved is Json ? LinkPreview.fromBody(saved, value) : null;
+    final savedImage = savedPreview?.imageBytes;
+    setState(() {
+      previewingUrl = url;
+      previewData = savedPreview != null ? saved as Json : null;
+      draftLink = savedPreview;
+      draftImage = savedImage == null ? null : MemoryImage(savedImage);
+      previewLoading = false;
+      previewDismissed = false;
+    });
+    if (url == null || savedPreview != null) return;
+    previewDelay = Timer(const Duration(milliseconds: 360), () async {
+      if (!mounted || request != previewRequest) return;
+      setState(() => previewLoading = true);
+      final data = await fetchLinkPreview(url, url);
+      if (!mounted || request != previewRequest) return;
+      final link = LinkPreview.fromBody(data, url);
+      final image = link?.imageBytes;
+      setState(() {
+        previewData = data;
+        draftLink = link;
+        draftImage = image == null ? null : MemoryImage(image);
+        previewLoading = false;
+      });
+    });
+  }
+
+  Widget _draftLinkPreview(Palette p) {
+    final linkIcon = Icon(LucideIcons.link2, color: p.muted, size: 19);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(10, 7, 10, 0),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(13)),
+      child: Row(children: [
+        SizedBox.square(dimension: 54, child: ColoredBox(color: p.surface3, child: draftImage != null
+            ? Image(image: draftImage!, fit: BoxFit.cover, excludeFromSemantics: true, errorBuilder: (_, _, _) => linkIcon)
+            : Center(child: previewLoading ? const SizedBox.square(dimension: 17, child: CircularProgressIndicator(strokeWidth: 2)) : linkIcon))),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(draftLink?.title ?? t('প্রিভিউ লোড হচ্ছে', 'Loading preview'), maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: p.text, fontSize: 13, fontWeight: FontWeight.w600)),
+          Text(Uri.parse(previewingUrl!).host.replaceFirst(RegExp(r'^www\.'), ''), textDirection: TextDirection.ltr,
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11)),
+        ])),
+        IconButton(tooltip: t('লিংক প্রিভিউ সরান', 'Remove link preview'), icon: const Icon(LucideIcons.x, size: 18), onPressed: () {
+          previewDelay?.cancel();
+          previewRequest++;
+          setState(() => previewDismissed = true);
+        }),
+      ]),
+    );
   }
 
   void _fail(Object err) {
@@ -188,6 +260,8 @@ class _ComposerState extends State<Composer> {
     HapticFeedback.selectionClick();
     final editing = widget.editing;
     final replyTo = widget.replyTo;
+    final link = previewData;
+    final omitLink = previewingUrl != null && previewDismissed;
     text.clear();
     chat.drafts.remove(widget.conversationId);
     typing = false;
@@ -196,9 +270,9 @@ class _ComposerState extends State<Composer> {
     setState(() {});
     try {
       if (editing != null) {
-        await chat.editText(widget.conversationId, editing.id, value);
+        await chat.editText(widget.conversationId, editing.id, value, linkPreview: link, omitLinkPreview: omitLink);
       } else {
-        await chat.sendText(widget.conversationId, value, replyToId: replyTo?.id);
+        await chat.sendText(widget.conversationId, value, replyToId: replyTo?.id, linkPreview: link, omitLinkPreview: omitLink);
       }
     } catch (err) {
       _fail(err);
@@ -664,6 +738,7 @@ class _ComposerState extends State<Composer> {
                 ),
               ]),
             ),
+          if (!recording && !previewDismissed && (draftLink != null || previewLoading)) _draftLinkPreview(p),
           if (recording)
             Container(
               margin: const EdgeInsets.fromLTRB(10, 6, 10, 0),

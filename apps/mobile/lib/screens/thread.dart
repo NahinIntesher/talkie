@@ -20,6 +20,7 @@ import 'bubble_settings.dart';
 import '../core/api.dart';
 import 'chat_media.dart';
 import 'composer.dart';
+import 'external_share.dart';
 import 'info.dart';
 import 'new_chat.dart';
 import 'poll_editor.dart';
@@ -946,6 +947,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
             _item(sheet, LucideIcons.copy, t('কপি', 'Copy'), () => _copy([m])),
           if (Chat.canForward(m))
             _item(sheet, LucideIcons.replyAll, t('ফরওয়ার্ড', 'Forward'), () => _forward([m]), forward: true),
+          if (!m.deleted && m.unreadable == null && ((m.text ?? '').trim().isNotEmpty || m.attachments.isNotEmpty))
+            _item(sheet, LucideIcons.share2, t('অন্য অ্যাপে শেয়ার', 'Share to another app'), () => shareOutsideTalkie(context, m)),
           if (editable) _item(sheet, LucideIcons.pencil, t('সম্পাদনা', 'Edit'), () => setState(() {
                 selectedIds.clear();
                 editing = m;

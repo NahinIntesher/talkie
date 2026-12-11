@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
-import { previewUrl, readLinkPreview } from '../packages/contracts/src/link-preview.ts';
+import { localSocialPreview, previewUrl, readLinkPreview, readSocialVideo, socialPlayerUrl, socialVideoFromUrl } from '../packages/contracts/src/link-preview.ts';
 import { pageMetadata, previewThumbnail, publicAddress, rasterType } from '../services/chat/src/link-preview.ts';
 
 describe('shared link previews', () => {
@@ -18,6 +18,22 @@ describe('shared link previews', () => {
     expect(readLinkPreview(metadata, 'https://example.org/other')).toBeUndefined();
     expect(readLinkPreview({ ...metadata, thumbnail: 'data:image/svg+xml;base64,AAAA' }, url)?.thumbnail).toBeUndefined();
     expect(readLinkPreview({ ...metadata, thumbnail: 'data:image/png;base64,AAAA' }, url)?.thumbnail).toBe('data:image/png;base64,AAAA');
+  });
+
+  it('plays exact public-provider video URLs and validates descriptors for redirects', () => {
+    const reel = 'https://www.facebook.com/reel/2202394560311119/?mibextid=xyz';
+    const tiktok = 'https://www.tiktok.com/@creator/video/6718335390845095173';
+    const short = 'https://vm.tiktok.com/abcdef/';
+    const embed = { kind: 'tiktok', id: '6718335390845095173' } as const;
+    expect(localSocialPreview(tiktok)?.socialVideo).toEqual(embed);
+    expect(socialPlayerUrl(embed)).toBe('https://www.tiktok.com/player/v1/6718335390845095173?autoplay=0&rel=0');
+    expect(new URL(socialPlayerUrl(socialVideoFromUrl(reel)!)).searchParams.get('href')).toBe('https://www.facebook.com/reel/2202394560311119/');
+    expect(readLinkPreview({ url: short, title: 'TikTok', socialVideo: embed }, short)?.socialVideo).toEqual(embed);
+    expect(readLinkPreview({ url: short, title: 'Wrong provider', socialVideo: socialVideoFromUrl(reel) }, short)?.socialVideo).toBeUndefined();
+    expect(readLinkPreview({ url: tiktok, title: 'Stale metadata', socialVideo: { ...embed, id: '99999' } }, tiktok)?.socialVideo).toEqual(embed);
+    expect(socialVideoFromUrl('https://www.tiktok.com.evil.org/@x/video/6718335390845095173')).toBeUndefined();
+    expect(socialVideoFromUrl('https://www.facebook.com/reel/abc/')).toBeUndefined();
+    expect(readSocialVideo({ ...embed, id: '12345?next=out' })).toBeUndefined();
   });
 
   it('reads Open Graph fields, ignores script literals and handles quoted brackets and entities', () => {

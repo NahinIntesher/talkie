@@ -1,24 +1,24 @@
 {
-  "version": 4064,
-  "versionName": "0.1.14",
-  "minimumSupportedBuild": 4064,
-  "sizeBytes": 66824534,
-  "sha256": "15ae1126a3f4bc4bec44893ba7096853a78a282b515a0d3f7809d4e93e236cc8",
+  "version": 4065,
+  "versionName": "0.1.15",
+  "minimumSupportedBuild": 4065,
+  "sizeBytes": 67220767,
+  "sha256": "130a156702823ee4972d2403f0c0986dd689fce48842a538d44e7c7a71253bd6",
   "abis": [
     "armeabi-v7a",
     "arm64-v8a",
     "x86_64"
   ],
   "notes": {
-    "en": [
-      "Send multiple PDFs, and open received PDFs after downloading",
-      "Edit your own polls while they have no votes",
-      "See more link thumbnails, with a softer blue Seen tick and correctly aligned voice playback"
-    ],
     "bn": [
-      "একসঙ্গে একাধিক PDF পাঠান এবং ডাউনলোডের পর চ্যাট থেকে PDF খুলুন",
-      "ভোট না থাকা অবস্থায় নিজের পোল সম্পাদনা করুন",
-      "লিংকের থাম্বনেইল, নরম নীল Seen টিক ও ভয়েস প্লেব্যাক মার্কারের উন্নতি"
+      "চ্যাটের ভেতরে সমর্থিত Facebook Reel ও TikTok ভিডিও চালান",
+      "পাঠানোর আগে লিংকের প্রিভিউ দেখুন এবং অন্য অ্যাপে মেসেজ ও ফাইল শেয়ার করুন",
+      "ভয়েস প্লে বাটন, পাতলা PDF ও লিংক কার্ড এবং Talkie-এর নতুন শেয়ার থাম্বনেইল"
+    ],
+    "en": [
+      "Play supported Facebook Reels and TikTok videos inside the chat",
+      "See link previews before sending and share chats or files with other apps",
+      "Improved voice playback controls, slimmer PDF and link cards, and a new Talkie share thumbnail"
     ]
   }
 }

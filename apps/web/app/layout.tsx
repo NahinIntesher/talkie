@@ -26,7 +26,12 @@ export const metadata: Metadata = {
     icon: [{ url: '/icon.svg', type: 'image/svg+xml' }, { url: '/icon-192.png', sizes: '192x192', type: 'image/png' }],
     apple: '/apple-touch-icon.png',
   },
-  openGraph: { title: 'Talkie', description: 'Talk freely. Meet beautifully.', type: 'website' },
+  openGraph: {
+    title: 'Talkie', description: 'Private messaging, voice and video calls, and meetings.',
+    type: 'website', siteName: 'Talkie',
+    images: [{ url: '/talkie-og.png', width: 1200, height: 630, alt: 'Talkie · Private messaging, calls and meetings' }],
+  },
+  twitter: { card: 'summary_large_image', title: 'Talkie', description: 'Private messaging, calls and meetings.', images: ['/talkie-og.png'] },
 };
 
 export const viewport: Viewport = {
