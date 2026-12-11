@@ -29,7 +29,7 @@ Future<void> showIncomingShare(BuildContext context, Map<Object?, Object?> share
   if (files.isEmpty && (caption == null || skipped > 0)) return;
   final fileLabel = files.isEmpty ? null : files.length == 1 ? files.single.name
       : t('${files.length}টি ফাইল · ${files.first.name}', '${files.length} files · ${files.first.name}');
-  final preview = [if (fileLabel != null) fileLabel, if (caption != null) caption].join('\n');
+  final preview = [?fileLabel, ?caption].join('\n');
   final recipients = await pickChats(context, title: t('টকিতে শেয়ার করুন', 'Share to Talkie'),
     preview: preview, sendableOnly: true, filePreview: files.isNotEmpty);
   if (recipients == null || recipients.isEmpty || !context.mounted) {
