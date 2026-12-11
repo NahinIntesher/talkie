@@ -342,7 +342,7 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
     final link = widget.preview;
     final image = thumbnail;
     final domain = link.url.host.replaceFirst(RegExp(r'^www\.'), '');
-    return SizedBox(width: 310, child: Material(
+    return SizedBox(width: 340, child: Material(
         color: widget.background,
         borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
@@ -356,8 +356,9 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
           },
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
             if (image != null || link.socialVideo != null)
-              AspectRatio(aspectRatio: 1.91, child: Stack(fit: StackFit.expand, children: [
-                const ColoredBox(color: Color(0xff171b21)),
+              AspectRatio(aspectRatio: image == null ? 2.7 : 1.91, child: Stack(fit: StackFit.expand, children: [
+                const DecoratedBox(decoration: BoxDecoration(gradient: RadialGradient(
+                  colors: [Color(0xff413327), Color(0xff191c24)], radius: 0.82))),
                 if (image != null) Image(image: image, fit: BoxFit.cover, excludeFromSemantics: true,
                   errorBuilder: (_, _, _) => const Center(child: Icon(LucideIcons.link2, color: Colors.white60))),
                 if (link.video) Center(child: DecoratedBox(
@@ -378,7 +379,7 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
                 ),
                 const SizedBox(height: 4),
                 Row(children: [
-                  Icon(LucideIcons.link2, size: 13, color: widget.foreground),
+                  Icon(link.socialVideo == null ? LucideIcons.link2 : LucideIcons.play, size: 13, color: widget.foreground),
                   const SizedBox(width: 4),
                   Expanded(child: Text(link.socialVideo?.provider ?? domain, textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: widget.foreground, fontSize: 11.5, height: 1.2))),
@@ -634,14 +635,11 @@ class _LinkTextState extends State<_LinkText> {
       for (final match in _link.allMatches(part)) {
         if (match.start > at) spans.add(TextSpan(text: part.substring(at, match.start)));
         final url = match[0]!;
-        spans.add(WidgetSpan(
-          alignment: PlaceholderAlignment.baseline,
-          baseline: TextBaseline.alphabetic,
-          child: GestureDetector(
-            onTap: () => _openChatLink(context, url),
-            child: Text(url, style: style.copyWith(decoration: TextDecoration.underline, decorationColor: color)),
-          ),
-        ));
+        final recognizer = recognizers.putIfAbsent('url:$url', () => TapGestureRecognizer()
+          ..onTap = () => _openChatLink(this.context, url));
+        final visible = url.replaceAllMapped(RegExp(r'[/=?&#_-]|[^/=?&#_-]{18}'), (part) => '${part[0]}\u200b');
+        spans.add(TextSpan(text: visible, semanticsLabel: url,
+          style: const TextStyle(decoration: TextDecoration.underline), recognizer: recognizer));
         at = match.end;
       }
       if (at < part.length) spans.add(TextSpan(text: part.substring(at)));

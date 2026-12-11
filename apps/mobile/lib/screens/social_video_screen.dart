@@ -9,6 +9,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../chat/link_preview.dart';
 import '../core/config.dart';
 import '../core/prefs.dart';
+import '../ui/theme.dart';
 import '../ui/widgets.dart';
 
 class SocialVideoScreen extends StatefulWidget {
@@ -74,11 +75,20 @@ class _SocialVideoScreenState extends State<SocialVideoScreen> {
   Widget build(BuildContext context) {
     final t = context.watch<Prefs>().t;
     final provider = widget.preview.socialVideo!.provider;
+    final p = context.palette;
     return Scaffold(
       backgroundColor: const Color(0xff080a0e),
-      appBar: AppBar(title: Text(provider), actions: [
-        IconButton(tooltip: t('$provider-এ খুলুন', 'Open on $provider'), icon: const Icon(LucideIcons.externalLink), onPressed: _openSource),
-      ]),
+      appBar: AppBar(titleSpacing: 0, title: Text(widget.preview.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      bottomNavigationBar: ColoredBox(color: p.surface, child: SafeArea(top: false, child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 5, 12, 5),
+        child: Row(children: [
+          Icon(LucideIcons.play, size: 17, color: p.muted),
+          const SizedBox(width: 8),
+          Expanded(child: Text(provider, style: TextStyle(color: p.text, fontWeight: FontWeight.w500))),
+          TextButton.icon(onPressed: _openSource, icon: const Icon(LucideIcons.externalLink, size: 17),
+            label: Text(t('$provider-এ খুলুন', 'Open on $provider'))),
+        ]),
+      ))),
       body: SafeArea(top: false, child: Stack(fit: StackFit.expand, children: [
         if (!failed) WebViewWidget(controller: controller),
         if (loading) const IgnorePointer(child: Center(child: CircularProgressIndicator(color: Colors.white70))),

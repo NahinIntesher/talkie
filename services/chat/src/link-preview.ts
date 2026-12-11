@@ -2,7 +2,7 @@ import { Resolver } from 'node:dns/promises';
 import { request as http } from 'node:http';
 import { request as https } from 'node:https';
 import { ipToBuffer } from '@talkie/core';
-import { localSocialPreview, socialVideoForPreview, socialVideoFromUrl, type LinkPreview } from '@talkie/contracts';
+import { socialVideoForPreview, socialVideoFromUrl, socialVideoInfo, type LinkPreview } from '@talkie/contracts';
 import type { FastifyInstance } from 'fastify';
 import sharp from 'sharp';
 import { z } from 'zod';
@@ -124,14 +124,6 @@ export function pageMetadata(document: string) {
   };
 }
 
-function videoId(url: URL) {
-  const host = url.hostname.toLowerCase();
-  const value = host === 'youtu.be' ? url.pathname.split('/')[1]
-    : /^(?:(?:www|m|music)\.)?youtube\.com$/.test(host)
-      ? url.searchParams.get('v') ?? /^\/(?:shorts|live|embed)\/([^/]+)/.exec(url.pathname)?.[1] : undefined;
-  return value && /^[\w-]{11}$/.test(value) ? value : undefined;
-}
-
 export function rasterType(bytes: Buffer): string | undefined {
   if (bytes.length >= 12 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
   if (bytes.length >= 24 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
@@ -155,10 +147,10 @@ async function buildPreview(raw: string): Promise<LinkPreview | null> {
   const url = new URL(raw);
   url.hash = '';
   const signal = AbortSignal.timeout(4_500);
-  const id = videoId(url);
   let metadata: ReturnType<typeof pageMetadata> | undefined;
   let base = url;
   let socialVideo = socialVideoFromUrl(raw);
+  const id = socialVideo?.kind === 'youtube' || socialVideo?.kind === 'youtube-shorts' ? socialVideo.id : undefined;
   if (id) {
     const endpoint = new URL('https://www.youtube.com/oembed');
     endpoint.search = new URLSearchParams({ url: 'https://www.youtube.com/watch?v=' + id, format: 'json' }).toString();
@@ -201,8 +193,13 @@ async function buildPreview(raw: string): Promise<LinkPreview | null> {
       if (metadata.canonical) socialVideo ??= socialVideoForPreview(raw, socialVideoFromUrl(metadata.canonical));
     }
   }
-  const title = metadata?.title || localSocialPreview(raw)?.title ||
-    (socialVideo && (socialVideo.kind === 'tiktok' ? 'TikTok video' : socialVideo.kind === 'facebook-reel' ? 'Facebook Reel' : 'Facebook video'));
+  const matchedVideo = socialVideo;
+  const sameProviderPage = !matchedVideo || [base.href, metadata?.canonical ?? ''].some((value) => {
+    const candidate = socialVideoFromUrl(value);
+    return candidate?.id === matchedVideo.id && socialVideoInfo(candidate).provider === socialVideoInfo(matchedVideo).provider;
+  });
+  if (!sameProviderPage) metadata = undefined;
+  const title = metadata?.title || (socialVideo && socialVideoInfo(socialVideo).title);
   if (!title) return null;
   let thumbnail: string | undefined;
   if (metadata?.image) {

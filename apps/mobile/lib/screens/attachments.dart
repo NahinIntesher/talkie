@@ -21,6 +21,7 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'chat_picker.dart';
 import 'external_share.dart';
+import 'pdf_reader.dart';
 
 class AttachmentView extends StatelessWidget {
   const AttachmentView({super.key, required this.message, required this.attachment, required this.mine, this.radius, this.voiceMeta});
@@ -998,6 +999,11 @@ class _DocumentState extends State<_Document> {
   }
 
   Future<void> open() async {
+    if (isPdf) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PdfReader(attachment: widget.attachment)));
+      if (mounted) await _restoreDownload();
+      return;
+    }
     setState(() => loading = true);
     try {
       final file = await Media.openNamed(widget.attachment);

@@ -1,9 +1,9 @@
 {
-  "version": 4065,
-  "versionName": "0.1.15",
-  "minimumSupportedBuild": 4065,
-  "sizeBytes": 67220767,
-  "sha256": "130a156702823ee4972d2403f0c0986dd689fce48842a538d44e7c7a71253bd6",
+  "version": 4066,
+  "versionName": "0.1.16",
+  "minimumSupportedBuild": 4066,
+  "sizeBytes": 67398451,
+  "sha256": "da60cb2a8d146559d2057c5eed48c9c179bddc6612adcec621dcef3df8606e04",
   "abis": [
     "armeabi-v7a",
     "arm64-v8a",
@@ -11,14 +11,14 @@
   ],
   "notes": {
     "bn": [
-      "চ্যাটের ভেতরে সমর্থিত Facebook Reel ও TikTok ভিডিও চালান",
-      "পাঠানোর আগে লিংকের প্রিভিউ দেখুন এবং অন্য অ্যাপে মেসেজ ও ফাইল শেয়ার করুন",
-      "ভয়েস প্লে বাটন, পাতলা PDF ও লিংক কার্ড এবং Talkie-এর নতুন শেয়ার থাম্বনেইল"
+      "Talkie-এর ভেতরেই YouTube, Instagram Reel ও Vimeo ভিডিও চালান এবং চাইলে মূল লিংক খুলুন",
+      "চ্যাটেই PDF পড়ুন, পৃষ্ঠা বদলান, জুম ও ডাউনলোড করুন",
+      "Android থেকে ছবি, ভিডিও ও PDF Talkie-তে শেয়ার করুন এবং মোবাইল ও ওয়েবে নতুন লিংক কার্ড দেখুন"
     ],
     "en": [
-      "Play supported Facebook Reels and TikTok videos inside the chat",
-      "See link previews before sending and share chats or files with other apps",
-      "Improved voice playback controls, slimmer PDF and link cards, and a new Talkie share thumbnail"
+      "Play YouTube, Instagram Reels and Vimeo within Talkie and open originals from the player",
+      "Read PDFs in chat with page navigation, zoom and download",
+      "Share photos, videos and PDFs to Talkie from Android, with responsive link cards on mobile and web"
     ]
   }
 }

@@ -7,7 +7,21 @@ export interface LinkPreview {
   socialVideo?: SocialVideo;
 }
 
-export type SocialVideo = { kind: 'tiktok' | 'facebook-reel' | 'facebook-video'; id: string };
+const socialKinds = {
+  tiktok: { provider: 'TikTok', title: 'TikTok video', vertical: true, id: /^\d{5,25}$/ },
+  'facebook-reel': { provider: 'Facebook', title: 'Facebook Reel', vertical: true, id: /^\d{5,25}$/ },
+  'facebook-video': { provider: 'Facebook', title: 'Facebook video', vertical: false, id: /^\d{5,25}$/ },
+  youtube: { provider: 'YouTube', title: 'YouTube video', vertical: false, id: /^[\w-]{11}$/ },
+  'youtube-shorts': { provider: 'YouTube', title: 'YouTube Short', vertical: true, id: /^[\w-]{11}$/ },
+  'instagram-reel': { provider: 'Instagram', title: 'Instagram Reel', vertical: true, id: /^[\w-]{5,24}$/ },
+  vimeo: { provider: 'Vimeo', title: 'Vimeo video', vertical: false, id: /^\d{5,15}$/ },
+} as const;
+
+export type SocialVideo = { kind: keyof typeof socialKinds; id: string };
+
+export function socialVideoInfo(video: SocialVideo) {
+  return socialKinds[video.kind];
+}
 
 const videoId = /^\d{5,25}$/;
 
@@ -17,6 +31,9 @@ function socialSource(raw: string) {
     if (url.protocol !== 'https:' || url.username || url.password || url.port) return;
     if (['tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'].includes(url.hostname)) return { url, provider: 'tiktok' as const };
     if (['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com', 'fb.watch'].includes(url.hostname)) return { url, provider: 'facebook' as const };
+    if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'].includes(url.hostname)) return { url, provider: 'youtube' as const };
+    if (['instagram.com', 'www.instagram.com', 'm.instagram.com'].includes(url.hostname)) return { url, provider: 'instagram' as const };
+    if (['vimeo.com', 'www.vimeo.com', 'player.vimeo.com'].includes(url.hostname)) return { url, provider: 'vimeo' as const };
   } catch { /* A malformed URL is never a playable source. */ }
 }
 
@@ -24,6 +41,18 @@ export function socialVideoFromUrl(raw: string): SocialVideo | undefined {
   const source = socialSource(raw);
   if (!source) return;
   const { url, provider } = source;
+  if (provider === 'youtube') {
+    const shorts = /^\/shorts\/([\w-]+)\/?$/.exec(url.pathname)?.[1];
+    const id = url.hostname === 'youtu.be' ? /^\/([\w-]+)\/?$/.exec(url.pathname)?.[1]
+      : /^\/watch\/?$/.test(url.pathname) ? url.searchParams.get('v') : shorts ?? /^\/(?:live|embed)\/([\w-]+)\/?$/.exec(url.pathname)?.[1];
+    return readSocialVideo({ kind: shorts && url.hostname !== 'youtu.be' ? 'youtube-shorts' : 'youtube', id });
+  }
+  if (provider === 'instagram') return readSocialVideo({
+    kind: 'instagram-reel', id: /^\/(?:reel|reels|tv)\/([\w-]+)\/?$/.exec(url.pathname)?.[1],
+  });
+  if (provider === 'vimeo') return readSocialVideo({
+    kind: 'vimeo', id: (url.hostname === 'player.vimeo.com' ? /^\/video\/(\d+)\/?$/ : /^\/(\d+)\/?$/).exec(url.pathname)?.[1],
+  });
   if (provider === 'tiktok') {
     const id = /^\/@[^/]+\/video\/(\d+)\/?$/.exec(url.pathname)?.[1];
     return id && videoId.test(id) ? { kind: 'tiktok', id } : undefined;
@@ -37,8 +66,9 @@ export function socialVideoFromUrl(raw: string): SocialVideo | undefined {
 
 export function readSocialVideo(value: unknown): SocialVideo | undefined {
   if (!value || typeof value !== 'object' || !('kind' in value) || !('id' in value) ||
-      typeof value.id !== 'string' || !videoId.test(value.id)) return;
-  if (value.kind === 'tiktok' || value.kind === 'facebook-reel' || value.kind === 'facebook-video') return { kind: value.kind, id: value.id };
+      typeof value.kind !== 'string' || typeof value.id !== 'string' || !Object.hasOwn(socialKinds, value.kind)) return;
+  const kind = value.kind as SocialVideo['kind'];
+  if (socialKinds[kind].id.test(value.id)) return { kind, id: value.id };
 }
 
 export function socialVideoForPreview(raw: string, value: unknown) {
@@ -50,19 +80,23 @@ export function socialVideoForPreview(raw: string, value: unknown) {
   const { url, provider } = source;
   if (provider === 'tiktok' && video.kind === 'tiktok' &&
       (['vm.tiktok.com', 'vt.tiktok.com'].includes(url.hostname) || /^\/t\//.test(url.pathname))) return video;
-  if (provider === 'facebook' && video.kind !== 'tiktok' &&
+  if (provider === 'facebook' && (video.kind === 'facebook-reel' || video.kind === 'facebook-video') &&
       (url.hostname === 'fb.watch' || /^\/share\/[prv]\//.test(url.pathname))) return video;
+  if (provider === 'instagram' && video.kind === 'instagram-reel' && /^\/share\/(?:reel\/)?[\w-]+\/?$/.test(url.pathname)) return video;
 }
 
 export function socialPlayerUrl(video: SocialVideo) {
   if (video.kind === 'tiktok') return `https://www.tiktok.com/player/v1/${video.id}?autoplay=0&rel=0`;
+  if (video.kind === 'youtube' || video.kind === 'youtube-shorts') return `https://www.youtube-nocookie.com/embed/${video.id}?playsinline=1&rel=0`;
+  if (video.kind === 'instagram-reel') return `https://www.instagram.com/reel/${video.id}/embed/`;
+  if (video.kind === 'vimeo') return `https://player.vimeo.com/video/${video.id}?dnt=1`;
   const href = video.kind === 'facebook-reel' ? `https://www.facebook.com/reel/${video.id}/` : `https://www.facebook.com/watch/?v=${video.id}`;
   return `https://www.facebook.com/plugins/video.php?${new URLSearchParams({ href, show_text: 'false', autoplay: 'false' })}`;
 }
 
 export function localSocialPreview(url: string): LinkPreview | undefined {
   const socialVideo = socialVideoFromUrl(url);
-  if (socialVideo) return { url, title: socialVideo.kind === 'tiktok' ? 'TikTok video' : socialVideo.kind === 'facebook-reel' ? 'Facebook Reel' : 'Facebook video', video: true, socialVideo };
+  if (socialVideo) return { url, title: socialVideoInfo(socialVideo).title, video: true, socialVideo };
 }
 
 export function previewUrl(text: string): string | undefined {

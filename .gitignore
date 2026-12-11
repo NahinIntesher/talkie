@@ -18,6 +18,7 @@ apps/mobile/android/key.properties
 *.keystore
 data/
 apps/web/public/livekit-e2ee-worker.mjs
+apps/web/public/pdf-engine/
 tools/
 apps/mobile/android/hs_err_pid*.log
 apps/mobile/android/replay_pid*.log

@@ -4,6 +4,7 @@ import type { NextConfig } from 'next';
 const services: Record<string, number> = { auth: 4101, users: 4102, chat: 4103, media: 4105, meet: 4106, notify: 4107, admin: 4108 };
 
 const dev = process.env.NODE_ENV !== 'production';
+const videoOrigins = ['https://www.facebook.com', 'https://www.tiktok.com', 'https://www.youtube-nocookie.com', 'https://www.instagram.com', 'https://player.vimeo.com'];
 
 /**
  * What a page may load. Scripts only from Talkie itself (plus the background-blur model's loader on jsDelivr),
@@ -19,7 +20,7 @@ const contentSecurityPolicy = [
   `connect-src 'self' https: wss: data: blob:${dev ? ' ws:' : ''}`,
   "worker-src 'self' blob:",
   "manifest-src 'self'",
-  "frame-src https://www.facebook.com https://www.tiktok.com",
+  `frame-src ${videoOrigins.join(' ')}`,
   "frame-ancestors 'none'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -52,7 +53,7 @@ const config: NextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Content-Security-Policy', value: contentSecurityPolicy },
           { key: 'X-Frame-Options', value: 'DENY' },
-          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), display-capture=(self), geolocation=(self), fullscreen=(self "https://www.facebook.com" "https://www.tiktok.com"), autoplay=(self), payment=(), usb=()' },
+          { key: 'Permissions-Policy', value: `camera=(self), microphone=(self), display-capture=(self), geolocation=(self), fullscreen=(self ${videoOrigins.map((origin) => `"${origin}"`).join(' ')}), autoplay=(self), payment=(), usb=()` },
           ...(dev ? [] : [{ key: 'Strict-Transport-Security', value: 'max-age=31536000' }]),
         ],
       },

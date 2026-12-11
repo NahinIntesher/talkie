@@ -19,18 +19,14 @@ class MainActivity : FlutterActivity() {
     private var openAction = "open"
     private var meetCode: String? = null
     private var meetChannel: MethodChannel? = null
-    private var shareChannel: MethodChannel? = null
-    private val sharedText = ArrayDeque<String>()
+    private val incomingShare by lazy { IncomingShare(this) }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         readCallIntent(intent, false)
         readMeetIntent(intent)
-        takeShareIntent(intent)
-        shareChannel = MethodChannel(engine.dartExecutor.binaryMessenger, "talkie/shared-text")
-        shareChannel?.setMethodCallHandler { call, result ->
-            if (call.method == "take") result.success(sharedText.removeFirstOrNull()) else result.notImplemented()
-        }
+        incomingShare.bind(engine.dartExecutor.binaryMessenger)
+        incomingShare.accept(intent)
         meetChannel = MethodChannel(engine.dartExecutor.binaryMessenger, "talkie/meet-link")
         meetChannel?.setMethodCallHandler { call, result ->
             if (call.method == "take") {
@@ -163,20 +159,7 @@ class MainActivity : FlutterActivity() {
         setIntent(intent)
         readCallIntent(intent, true)
         readMeetIntent(intent)
-        takeShareIntent(intent)
-    }
-
-    private fun takeShareIntent(intent: Intent) {
-        if (intent.action != Intent.ACTION_SEND || intent.type !in setOf("text/plain", "text/uri-list")) return
-        val text = runCatching {
-            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
-                ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim()
-        }.getOrNull()?.takeIf { it.isNotEmpty() && it.length <= 16000 } ?: return
-        if (sharedText.size == 5) sharedText.removeFirst()
-        sharedText.addLast(text)
-        intent.removeExtra(Intent.EXTRA_TEXT)
-        intent.clipData = null
-        shareChannel?.invokeMethod("available", null)
+        incomingShare.accept(intent)
     }
 
     private fun readMeetIntent(intent: Intent) {
@@ -191,8 +174,7 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(engine: FlutterEngine) {
         meetChannel?.setMethodCallHandler(null)
         meetChannel = null
-        shareChannel?.setMethodCallHandler(null)
-        shareChannel = null
+        incomingShare.unbind()
         channel?.setMethodCallHandler(null)
         channel = null
         // A call in progress ends with the app, but an incoming call keeps ringing until it is answered or declined.

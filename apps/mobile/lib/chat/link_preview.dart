@@ -25,8 +25,14 @@ String? previewUrl(String text) {
 class SocialVideo {
   const SocialVideo(this.kind, this.id);
   final String kind, id;
-  String get provider => kind == 'tiktok' ? 'TikTok' : 'Facebook';
-  String get title => switch (kind) { 'tiktok' => 'TikTok video', 'facebook-reel' => 'Facebook Reel', _ => 'Facebook video' };
+  String get provider => switch (kind) {
+    'tiktok' => 'TikTok', 'youtube' || 'youtube-shorts' => 'YouTube',
+    'instagram-reel' => 'Instagram', 'vimeo' => 'Vimeo', _ => 'Facebook',
+  };
+  String get title => switch (kind) {
+    'facebook-reel' => 'Facebook Reel', 'instagram-reel' => 'Instagram Reel',
+    'youtube-shorts' => 'YouTube Short', _ => '$provider video',
+  };
 
   static final _numericId = RegExp(r'^\d{5,25}$');
 
@@ -34,6 +40,29 @@ class SocialVideo {
     if (url.scheme != 'https' || url.userInfo.isNotEmpty || (url.hasPort && url.port != 443)) return null;
     final tiktok = const {'tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'}.contains(url.host);
     final facebook = const {'facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com', 'fb.watch'}.contains(url.host);
+    final instagram = const {'instagram.com', 'www.instagram.com', 'm.instagram.com'}.contains(url.host);
+    if (const {'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'}.contains(url.host)) {
+      final shorts = RegExp(r'^/shorts/([\w-]+)/?$').firstMatch(url.path)?.group(1);
+      final id = url.host == 'youtu.be' ? RegExp(r'^/([\w-]+)/?$').firstMatch(url.path)?.group(1)
+        : RegExp(r'^/watch/?$').hasMatch(url.path) ? url.queryParameters['v']
+        : shorts ?? RegExp(r'^/(?:live|embed)/([\w-]+)/?$').firstMatch(url.path)?.group(1);
+      return id != null && RegExp(r'^[\w-]{11}$').hasMatch(id)
+        ? SocialVideo(shorts != null && url.host != 'youtu.be' ? 'youtube-shorts' : 'youtube', id) : null;
+    }
+    if (instagram) {
+      final id = RegExp(r'^/(?:reels?|tv)/([\w-]{5,24})/?$').firstMatch(url.path)?.group(1);
+      if (id != null) return SocialVideo('instagram-reel', id);
+      if (RegExp(r'^/share/(?:reel/)?[\w-]+/?$').hasMatch(url.path) && data is Map &&
+          data['kind'] == 'instagram-reel' && data['id'] is String && RegExp(r'^[\w-]{5,24}$').hasMatch(data['id'] as String)) {
+        return SocialVideo('instagram-reel', data['id'] as String);
+      }
+      return null;
+    }
+    if (const {'vimeo.com', 'www.vimeo.com', 'player.vimeo.com'}.contains(url.host)) {
+      final id = (url.host == 'player.vimeo.com' ? RegExp(r'^/video/(\d{5,15})/?$') : RegExp(r'^/(\d{5,15})/?$'))
+        .firstMatch(url.path)?.group(1);
+      return id == null ? null : SocialVideo('vimeo', id);
+    }
     if (!tiktok && !facebook) return null;
     if (tiktok) {
       final id = RegExp(r'^/@[^/]+/video/(\d+)/?$').firstMatch(url.path)?.group(1);

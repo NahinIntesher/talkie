@@ -11,23 +11,25 @@ import 'empty_state.dart';
 
 /// Pick one or more chats to send something to, as WhatsApp's "Send to…" / "Forward to…":
 /// search, recent chats first, tap to select, the chosen ones on a strip, one send button.
-Future<List<Conversation>?> pickChats(BuildContext context, {required String title, String? preview, int limit = 5, bool sendableOnly = false}) {
+Future<List<Conversation>?> pickChats(BuildContext context, {required String title, String? preview, int limit = 5,
+    bool sendableOnly = false, bool filePreview = false}) {
   return showModalBottomSheet<List<Conversation>>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: context.palette.bg,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-    builder: (_) => _ChatPicker(title: title, preview: preview, limit: limit, sendableOnly: sendableOnly),
+    builder: (_) => _ChatPicker(title: title, preview: preview, limit: limit, sendableOnly: sendableOnly, filePreview: filePreview),
   );
 }
 
 class _ChatPicker extends StatefulWidget {
-  const _ChatPicker({required this.title, this.preview, required this.limit, required this.sendableOnly});
+  const _ChatPicker({required this.title, this.preview, required this.limit, required this.sendableOnly, required this.filePreview});
   final String title;
   final String? preview;
   final int limit;
   final bool sendableOnly;
+  final bool filePreview;
   @override
   State<_ChatPicker> createState() => _ChatPickerState();
 }
@@ -86,7 +88,7 @@ class _ChatPickerState extends State<_ChatPicker> {
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(color: p.brandSoft, borderRadius: BorderRadius.circular(12)),
-                child: Icon(LucideIcons.video, size: 18, color: p.brand),
+                child: Icon(widget.filePreview ? LucideIcons.paperclip : LucideIcons.link2, size: 18, color: p.brand),
               ),
               const SizedBox(width: 12),
               Expanded(child: Text(widget.preview!, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontWeight: FontWeight.w600, height: 1.3))),

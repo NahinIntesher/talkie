@@ -227,12 +227,13 @@ export const MessageBubble = memo(function MessageBubble({
       {isGroup && !mine && <span className="mr-3 w-[26px] shrink-0 pt-0.5">
         {firstOfRun && <Avatar name={nameOf(state, message.senderId, s.you)} src={state.profiles[message.senderId]?.avatarUrl} size={26} />}
       </span>}
-      <div className={clsx('relative flex min-w-0 max-w-[min(84%,38rem)] flex-col', mine ? 'items-end' : 'items-start')}>
+      <div className={clsx('relative flex min-w-0 max-w-[min(84%,38rem)] flex-col', linkPreview && 'w-[min(84%,23rem)]', mine ? 'items-end' : 'items-start')}>
         <motion.div
           initial={local ? { opacity: 0, y: 8, scale: 0.98 } : false}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           className={clsx(
-            'relative min-w-[5rem] max-w-full text-[0.95rem] leading-relaxed chat-bubble-surface',
+            'relative max-w-full text-[0.95rem] leading-relaxed chat-bubble-surface',
+            linkPreview ? 'w-full min-w-0' : 'min-w-[5rem]',
             bare ? '!bg-transparent p-0 !shadow-none' : compactCard ? 'p-[3px]' : media || pollWithMeta ? 'p-1' : 'px-3 pt-1.5 pb-1',
             emojiOnly && '!bg-transparent px-1 !shadow-none',
             gold ? 'chat-bubble-out' : 'chat-bubble-in',
@@ -298,7 +299,7 @@ export const MessageBubble = memo(function MessageBubble({
               </div>}
               {poll && <PollView poll={poll} conversationId={conversationId} messageId={message.id} revision={message.editedAt ?? null} votes={message.pollVotes ?? []} mine={mine} meta={pollWithMeta ? time : undefined} />}
               {linkPreview && <LinkPreviewCard key={linkPreview.url} preview={linkPreview} mine={mine} />}
-              {text && <p className={clsx('break-words font-normal [letter-spacing:normal] whitespace-pre-wrap', (media || compactCard) && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text, mentions, me, setProfileId)}</p>}
+              {text && text.trim() !== linkPreview?.url && <p className={clsx('min-w-0 font-normal wrap-anywhere [letter-spacing:normal] whitespace-pre-wrap', (media || compactCard) && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text, mentions, me, setProfileId)}</p>}
             </>
           ) : (
             <p className="flex items-center gap-1.5 text-[0.9rem] leading-snug">

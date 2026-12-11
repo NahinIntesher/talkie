@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -12,8 +11,8 @@ import 'package:mime/mime.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:record/record.dart';
-import 'package:video_player/video_player.dart';
 
+import '../chat/attachment_upload.dart';
 import '../chat/chat.dart';
 import '../chat/link_preview.dart';
 import '../chat/mentions.dart';
@@ -338,7 +337,7 @@ class _ComposerState extends State<Composer> {
       final photo = photos[i];
       final video = isVideo(photo);
       final bytes = video ? null : await photo.readAsBytes();
-      final info = await _visualMetadata(photo, bytes, video);
+      final info = await visualAttachmentMetadata(photo, bytes, video);
       final mime = _fileMime(photo);
       previews.add({'mediaId': 'local-$batch-$i', 'key': '', 'header': '',
         'mime': mime == 'application/octet-stream' ? (video ? 'video/mp4' : 'image/jpeg') : mime, 'name': photo.name,
@@ -346,22 +345,7 @@ class _ComposerState extends State<Composer> {
     }
     if (!mounted) return;
     widget.onCancel();
-    await _uploadBatch(client, conversationId, photos, previews, photos.every(isVideo) ? 'video' : 'image', replyId);
-  }
-
-  Future<void> _uploadBatch(Chat client, String conversationId, List<XFile> files, List<Json> previews, String kind, String? replyId) async {
-    final attachments = <Json>[];
-    final ids = <String>[];
-    await client.sendWithUpload(conversationId, kind, {'v': 1, 'attachments': previews}, (localId) async {
-      client.setProgress(localId, attachments.length / files.length);
-      for (var i = attachments.length; i < files.length; i++) {
-        final uploaded = await Media.uploadEncrypted(await files[i].readAsBytes(), 'message',
-          onProgress: (progress) => client.setProgress(localId, (i + progress) / files.length));
-        attachments.add({...previews[i], 'mediaId': uploaded.mediaId, 'key': uploaded.key, 'header': uploaded.header});
-        ids.add(uploaded.mediaId);
-      }
-      return (body: {'attachments': attachments}, mediaIds: ids);
-    }, replyToId: replyId);
+    await uploadAttachmentBatch(client, conversationId, photos, previews, photos.every(isVideo) ? 'video' : 'image', replyToId: replyId);
   }
 
   Future<void> _sendPicked(XFile picked, bool video) async {
@@ -369,34 +353,9 @@ class _ComposerState extends State<Composer> {
     final name = picked.name;
     final detectedMime = _fileMime(picked);
     final mime = detectedMime == 'application/octet-stream' ? (video ? 'video/mp4' : 'image/jpeg') : detectedMime;
-    final extra = await _visualMetadata(picked, bytes, video);
+    final extra = await visualAttachmentMetadata(picked, bytes, video);
     if (!mounted) return;
     await sendFile(bytes, kind: video ? 'video' : 'image', name: name, mime: mime, extra: extra);
-  }
-
-  Future<Json> _visualMetadata(XFile picked, Uint8List? bytes, bool video) async {
-    if (video) {
-      final extra = <String, dynamic>{};
-      final c = VideoPlayerController.file(File(picked.path));
-      try {
-        await c.initialize().timeout(const Duration(seconds: 5));
-        extra.addAll({'width': c.value.size.width.round(), 'height': c.value.size.height.round(), 'durationMs': c.value.duration.inMilliseconds});
-      } catch (_) {
-      } finally {
-        c.dispose();
-      }
-      // A small still of the first frame goes with the message, so the other side sees the video before it loads.
-      final still = await Media.videoFrame(picked.path, size: 120, quality: 60);
-      if (still != null) {
-        extra['thumb'] = 'data:image/jpeg;base64,${base64Encode(still.bytes)}';
-        extra['width'] = still.width;
-        extra['height'] = still.height;
-      }
-      return extra;
-    } else {
-      final info = await Media.describeImage(bytes ?? await picked.readAsBytes());
-      return {'width': info.width, 'height': info.height, 'thumb': info.thumb};
-    }
   }
 
   Future<void> pickDocument() async {
@@ -461,7 +420,7 @@ class _ComposerState extends State<Composer> {
             'name': file.name, 'mime': file.mime, 'size': await file.data.length(),
           },
         ];
-        await _uploadBatch(client, conversationId, batch.map((file) => file.data).toList(), previews, kind, start == 0 ? replyId : null);
+        await uploadAttachmentBatch(client, conversationId, batch.map((file) => file.data).toList(), previews, kind, replyToId: start == 0 ? replyId : null);
       } catch (error) {
         _fail(error);
       }

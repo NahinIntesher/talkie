@@ -173,6 +173,36 @@ void main() {
     expect(SocialVideo.forLink(Uri.parse(direct), {...metadata, 'id': '99999'})?.id, metadata['id']);
     expect(SocialVideo.forLink(Uri.parse('https://example.org/@creator/video/6718335390845095173'), metadata), isNull);
     expect(SocialVideo.forLink(Uri.parse(short), {'kind': 'facebook-reel', 'id': '2202394560311119'}), isNull);
+    expect(SocialVideo.forLink(Uri.parse('https://youtu.be/M7lc1UVf-VE'), null)?.provider, 'YouTube');
+    expect(SocialVideo.forLink(Uri.parse('https://www.instagram.com/reel/CaSe_Code-1/'), null)?.provider, 'Instagram');
+    expect(SocialVideo.forLink(Uri.parse('https://vimeo.com/76979871'), null)?.provider, 'Vimeo');
+    expect(SocialVideo.forLink(Uri.parse('https://www.instagram.com.example.org/reel/CaSe_Code-1/'), null), isNull);
+  });
+
+  testWidgets('link cards and URLs with captions stay inside a narrow group chat', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 680));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final url = 'https://www.youtube.com/watch?v=M7lc1UVf-VE&tracking=${'A' * 180}';
+    final chat = _TestChat();
+    final conversation = Conversation({'id': '10', 'kind': 'group', 'active': true});
+    chat.conversations['10'] = conversation;
+    final message = ChatMessage(
+      id: '11', conversationId: '10', senderId: '2', senderDeviceId: '3', kind: 'text',
+      createdAt: '2026-12-09T10:00:00Z',
+      body: {'text': 'Watch this $url', 'linkPreview': {'url': url, 'title': 'Video preview'}},
+    );
+    await tester.pumpWidget(MultiProvider(
+      providers: [ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en')],
+      child: MaterialApp(home: Scaffold(body: MessageBubble(message: message, conversation: conversation,
+        firstOfRun: true, lastOfRun: true, onReply: () {}, onLongPress: () {}))),
+    ));
+    final title = find.text('Video preview');
+    final caption = find.byWidgetPredicate((widget) => widget is Text && widget.textSpan?.toPlainText().startsWith('Watch this ') == true);
+    expect(tester.getRect(title).right, lessThanOrEqualTo(320));
+    expect(tester.getRect(caption).right, lessThanOrEqualTo(320));
+    expect(tester.getSize(caption).height, greaterThan(40));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('live recording bars move between samples without rebuilding the painter', (tester) async {
@@ -347,8 +377,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Me at the zoo'), findsOneWidget);
     expect(find.text('A short video'), findsOneWidget);
-    expect(find.text('youtube.com'), findsOneWidget);
-    expect(find.text(url), findsOneWidget);
+    expect(find.text('YouTube'), findsOneWidget);
+    expect(find.text('See this $url', findRichText: true), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import clsx from 'clsx';
-import { Check, CircleDot, ChevronLeft, ChevronRight, Download, ExternalLink, FileArchive, FileAudio, FileSpreadsheet, FileText, FileVideo, File as FileIcon, ListChecks, Loader2, Mic, Pause, Play, RotateCw, X } from 'lucide-react';
+import { Check, CircleDot, ChevronLeft, ChevronRight, Download, FileArchive, FileAudio, FileSpreadsheet, FileText, FileVideo, File as FileIcon, ListChecks, Loader2, Mic, Pause, Play, RotateCw, X } from 'lucide-react';
 import type { AttachmentRef, PollBody } from '@talkie/contracts';
 import { Avatar } from '@/components/ui/primitives';
 import { useI18n } from '@/lib/i18n';
@@ -15,6 +15,7 @@ import { chatStrings, fill } from '@/lib/chat/strings';
 import * as engine from '@/lib/chat/engine';
 import { Dialog } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
+import { PdfReader } from './pdf-reader';
 import { cycleVoiceSpeed, seekVoice, toggleVoice, useVoicePlayback } from '@/lib/chat/voice-playback';
 
 /** Loads (downloads + decrypts) an attachment; `auto` starts at once, otherwise on demand. */
@@ -173,6 +174,9 @@ export function DocumentAttachment({ attachment, uploading, mine, delivery }: { 
   const extension = attachment.name.includes('.') ? attachment.name.split('.').pop()!.toUpperCase().slice(0, 5) : '';
   const pdf = extension === 'PDF' || attachment.mime === 'application/pdf';
   const downloadedPdf = pdf && !mine && url;
+  const [reading, setReading] = useState(false);
+  const closeReader = useCallback(() => setReading(false), []);
+  const openReader = () => { setReading(true); if (!url) load(); };
   const busy = delivery === 'sending' || uploading !== null || progress !== null;
   const available = delivery !== 'failed' && !attachment.mediaId.startsWith('local-');
   const actionStyle = clsx('grid size-11 shrink-0 place-items-center rounded-xl transition-colors after:absolute after:inset-0 after:rounded-xl after:content-[\'\'] focus-visible:outline-2 focus-visible:outline-current',
@@ -188,25 +192,28 @@ export function DocumentAttachment({ attachment, uploading, mine, delivery }: { 
     link.remove();
   };
   const label = `${s.download} ${attachment.name}`;
+  const details = <><span className="line-clamp-2 text-sm font-medium wrap-anywhere" title={attachment.name}>{attachment.name}</span>
+    <span className="block text-xs">
+      {delivery === 'failed' ? s.failed : uploading !== null ? `${s.uploading} ${Math.round(uploading * 100)}%` : delivery === 'sending' ? s.uploading : progress !== null ? `${Math.round(progress * 100)}%` : failed ? s.downloadFailed : [formatBytes(attachment.size, locale), pdf ? 'PDF' : extension].filter(Boolean).join(' · ')}
+    </span></>;
+  const openLabel = locale === 'bn' ? 'PDF দেখুন' : 'View PDF';
   return (
+    <>
     <div className={clsx('relative mb-1 flex w-72 max-w-full items-center gap-2.5 rounded-xl p-2.5 text-left',
       mine ? 'bg-[color-mix(in_srgb,var(--bubble-out-inset)_6%,transparent)]' : 'bg-surface-3/55')}>
       <span className={clsx('inline-flex size-10 shrink-0 items-center justify-center rounded-lg', pdf ? 'bg-[#993e53] text-white' : 'bg-current/10')}>
         {pdf ? <span className="text-[0.65rem] font-extrabold">PDF</span> : <Icon className="size-5" aria-hidden />}
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="line-clamp-2 text-sm font-medium wrap-anywhere" title={attachment.name}>{attachment.name}</span>
-        <span className="block text-xs">
-          {delivery === 'failed' ? s.failed : uploading !== null ? `${s.uploading} ${Math.round(uploading * 100)}%` : delivery === 'sending' ? s.uploading : progress !== null ? `${Math.round(progress * 100)}%` : failed ? s.downloadFailed : [formatBytes(attachment.size, locale), pdf ? 'PDF' : extension].filter(Boolean).join(' · ')}
-        </span>
-      </span>
+      {pdf && available && delivery !== 'sending' ?
+        <button type="button" onClick={openReader} className="min-w-0 flex-1 rounded-md text-left hover:underline" aria-label={`${openLabel} · ${attachment.name}`}>{details}</button>
+        : <span className="min-w-0 flex-1">{details}</span>}
       {busy ? (
         <span className="grid size-11 shrink-0 place-items-center" role="status" aria-label={delivery === 'sending' || uploading !== null ? s.uploading : s.download}>
           <Loader2 className="size-5 animate-spin" aria-hidden />
         </span>
       ) : available ? (
         downloadedPdf
-          ? attachment.mime === 'application/pdf' && <a href={downloadedPdf} target="_blank" rel="noopener noreferrer" aria-label={locale === 'bn' ? 'PDF খুলুন' : 'Open PDF'} className={actionStyle}><ExternalLink className="size-5" aria-hidden /></a>
+          ? <button type="button" onClick={openReader} aria-label={openLabel} className={actionStyle}><FileText className="size-5" aria-hidden /></button>
           : url
           ? <a href={url} download={attachment.name} aria-label={label} title={label} className={actionStyle}><Download className="size-5" aria-hidden /></a>
           : <button type="button" onClick={() => void save()} aria-label={label} title={label} className={actionStyle}>
@@ -214,6 +221,8 @@ export function DocumentAttachment({ attachment, uploading, mine, delivery }: { 
             </button>
       ) : null}
     </div>
+    {reading && <PdfReader name={attachment.name} locale={locale} url={url} failed={failed} retry={load} close={closeReader} />}
+    </>
   );
 }
 

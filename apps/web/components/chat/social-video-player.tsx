@@ -2,14 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, RotateCw } from 'lucide-react';
-import { socialPlayerUrl, type SocialVideo } from '@talkie/contracts';
+import { socialPlayerUrl, socialVideoInfo, type SocialVideo } from '@talkie/contracts';
 
 export function SocialVideoPlayer({ video, title, locale }: { video: SocialVideo; title: string; locale: 'bn' | 'en' }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [attempt, setAttempt] = useState(0);
   const source = socialPlayerUrl(video);
-  const provider = video.kind === 'tiktok' ? 'TikTok' : 'Facebook';
+  const { provider } = socialVideoInfo(video);
   useEffect(() => {
     const timer = setTimeout(() => setStatus((status) => status === 'loading' ? 'failed' : status), 15_000);
     const onMessage = (event: MessageEvent) => {

@@ -49,6 +49,26 @@ describe('shared link previews', () => {
     expect(rasterType(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'))).toBeUndefined();
   });
 
+  it('uses official players for public YouTube, Instagram and Vimeo URLs without accepting arbitrary embed URLs', () => {
+    const examples = [
+      ['https://youtu.be/M7lc1UVf-VE?t=25', 'youtube', 'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE'],
+      ['https://www.youtube.com/shorts/M7lc1UVf-VE', 'youtube-shorts', 'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE'],
+      ['https://www.instagram.com/reel/CaSe_Code-1/', 'instagram-reel', 'https://www.instagram.com/reel/CaSe_Code-1/embed/'],
+      ['https://vimeo.com/76979871', 'vimeo', 'https://player.vimeo.com/video/76979871'],
+    ] as const;
+    for (const [url, kind, player] of examples) {
+      const preview = readLinkPreview({ url, title: 'Existing preview' }, url);
+      expect(preview?.socialVideo?.kind).toBe(kind);
+      expect(socialPlayerUrl(preview!.socialVideo!).split('?')[0]).toBe(player);
+    }
+    const share = 'https://www.instagram.com/share/reel/abcdefgh/';
+    const instagram = socialVideoFromUrl(examples[2][0]);
+    expect(readLinkPreview({ url: share, title: 'Resolved Reel', socialVideo: instagram }, share)?.socialVideo).toEqual(instagram);
+    expect(readLinkPreview({ url: share, title: 'Mismatched Reel', socialVideo: socialVideoFromUrl(examples[0][0]) }, share)?.socialVideo).toBeUndefined();
+    expect(socialVideoFromUrl('https://www.instagram.com.example.org/reel/CaSe_Code-1/')).toBeUndefined();
+    expect(socialVideoFromUrl('https://vimeo.com/76979871/privatehash')).toBeUndefined();
+  });
+
   it('permits only public destination address ranges', () => {
     for (const address of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '100.64.0.1',
       '192.168.0.1', '172.16.1.1', '::1', '::ffff:127.0.0.1', '::ffff:7f00:1', 'fc00::1', 'fe80::1', '2001:db8::1', '2002::1']) {

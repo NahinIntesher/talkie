@@ -57,8 +57,8 @@ export function Dialog({
               className,
             )}
           >
-            <div className="flex items-center justify-between px-5 pt-4 pb-2">
-              <h2 className="text-lg font-bold">{title}</h2>
+            <div className="flex min-w-0 items-center justify-between gap-2 px-5 pt-4 pb-2">
+              <h2 className="min-w-0 flex-1 truncate text-lg font-bold" title={title}>{title}</h2>
               <IconButton label="Close" onClick={onClose} data-close>
                 <X className="size-5" />
               </IconButton>
