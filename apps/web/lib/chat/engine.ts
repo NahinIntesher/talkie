@@ -5,7 +5,7 @@ import * as e2ee from '@talkie/e2ee';
 import { api, ApiError, refreshSession, retryTemporary } from '../api';
 import { connectRealtime, disconnectRealtime, onConnectionState, realtime, renewRealtimeToken } from '../realtime';
 import { deviceKeys, ensureDeviceKeys, forgetDeviceKeys, isKeyOwner, rememberKeys, senderKeys } from './keys';
-import { pinExpired, resetChat, useChat, type ChatMessage, type ChatPin, type Profile, type Thread } from './store';
+import { hasExpired, pinExpired, resetChat, useChat, type ChatMessage, type ChatPin, type Profile, type Thread } from './store';
 import { attachmentMime, clearAttachmentCache, kindOf, prepareImage, prepareVideo, primeAttachment, uploadEncrypted } from './media';
 import type { AttachmentRef, LinkPreview, MessageKind, PinDuration, PollBody } from '@talkie/contracts';
 import { allowMessageAlert, findMentions, previewUrl, readLinkPreview, type MentionAlert } from '@talkie/contracts';
@@ -36,6 +36,7 @@ const messageOrder = (a: ChatMessage, b: ChatMessage) =>
   a.local ? (b.local ? 0 : 1) : b.local ? -1 : a.id === b.id ? 0 : newer(a.id, b.id) ? 1 : -1;
 
 function visibleMessage(message: ChatMessage): ChatMessage | null {
+  if (hasExpired(message.expiresAt, Date.now())) return null;
   const deletedAt = messageChanges.get(message.id);
   if (deletedAt === undefined) return message;
   if (deletedAt === null) return null;
@@ -951,10 +952,7 @@ function bindRealtime() {
       return;
     }
     if (change === 'expired') {
-      set((state) => {
-        const thread = state.threads[conversationId];
-        return thread ? { threads: { ...state.threads, [conversationId]: { ...thread, items: thread.items.filter((m) => m.id !== messageId) } } } : {};
-      });
+      applyMessageChange(conversationId, messageId, null);
       return;
     }
     if (get().threads[conversationId]?.items.some((m) => m.id === messageId)) void refreshMessage(conversationId, messageId);
@@ -1018,7 +1016,7 @@ function bindRealtime() {
   }, 10 * 60_000);
   cleanup.push(() => clearInterval(timer));
 
-  // Expire stale typing indicators and timed pins in the open conversation.
+  // Remove expired items locally even if a realtime event was missed.
   const typingSweep = setInterval(() => {
     const now = Date.now();
     const typing = get().typing;
@@ -1029,10 +1027,16 @@ function bindRealtime() {
       if (Object.keys(next[conversationId]!).length !== Object.keys(people).length) changed = true;
     }
     if (changed) set({ typing: next });
-    const { activeId, pins } = get();
+    const { activeId, conversations, threads, pins } = get();
+    if (activeId) {
+      const expired = new Set(threads[activeId]?.items.filter((message) => hasExpired(message.expiresAt, now)).map((message) => message.id));
+      const last = conversations[activeId]?.lastMessage;
+      if (last && hasExpired(last.expiresAt, now)) expired.add(last.id);
+      for (const id of expired) applyMessageChange(activeId, id, null);
+    }
     const active = activeId ? pins[activeId] : undefined;
     if (activeId && active?.some((pin) => pinExpired(pin, now))) {
-      set({ pins: { ...pins, [activeId]: active.filter((pin) => !pinExpired(pin, now)) } });
+      set((state) => ({ pins: { ...state.pins, [activeId]: (state.pins[activeId] ?? []).filter((pin) => !pinExpired(pin, now)) } }));
     }
   }, 1000);
   cleanup.push(() => clearInterval(typingSweep));

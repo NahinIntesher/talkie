@@ -40,9 +40,12 @@ export interface ChatPin {
   expiresAt: string | null;
 }
 
+export function hasExpired(expiresAt: string | null | undefined, now: number) {
+  return !!expiresAt && Date.parse(expiresAt) <= now;
+}
+
 export function pinExpired(pin: ChatPin, now: number) {
-  return (!!pin.expiresAt && Date.parse(pin.expiresAt) <= now)
-    || (!!pin.message?.expiresAt && Date.parse(pin.message.expiresAt) <= now);
+  return hasExpired(pin.expiresAt, now) || hasExpired(pin.message?.expiresAt, now);
 }
 
 export interface ChatState {

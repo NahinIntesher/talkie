@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../call/calls.dart';
 import '../chat/chat.dart';
+import '../chat/emoji.dart';
 import '../chat/link_preview.dart';
 import '../chat/mentions.dart';
 import '../chat/media.dart';
@@ -24,7 +25,7 @@ import 'member_profile.dart';
 import 'social_video_screen.dart';
 
 class MessageBubble extends StatefulWidget {
-  const MessageBubble({super.key, required this.message, required this.conversation, required this.firstOfRun, required this.lastOfRun, required this.onReply, required this.onLongPress, this.onForward});
+  const MessageBubble({super.key, required this.message, required this.conversation, required this.firstOfRun, required this.lastOfRun, required this.onReply, required this.onLongPress, this.onForward, this.onOpenReply});
   final ChatMessage message;
   final Conversation conversation;
   final bool firstOfRun;
@@ -32,6 +33,7 @@ class MessageBubble extends StatefulWidget {
   final VoidCallback onReply;
   final VoidCallback onLongPress;
   final VoidCallback? onForward;
+  final ValueChanged<String>? onOpenReply;
   @override
   State<MessageBubble> createState() => _MessageBubbleState();
 }
@@ -99,8 +101,9 @@ class _MessageBubbleState extends State<MessageBubble> {
     final gold = mine;
     final fg = gold ? colors.ink : p.text;
     final text = m.text ?? '';
+    final emojiCount = m.kind == 'text' && !m.deleted && m.unreadable == null && m.attachments.isEmpty ? emojiOnlyCount(text) : 0;
     final pollWithMeta = !m.deleted && m.unreadable == null && m.poll != null && text.isEmpty;
-    final fill = pollWithMeta ? PollView.surface(context, mine) : mine ? colors.bubble : colors.incoming;
+    final fill = emojiCount > 0 ? Colors.transparent : pollWithMeta ? PollView.surface(context, mine) : mine ? colors.bubble : colors.incoming;
     final link = m.kind == 'text' && !m.deleted && m.unreadable == null
         ? LinkPreview.fromBody(m.body?['linkPreview'], text) : null;
     final compactCard = link != null || (!m.deleted && m.kind == 'document' && m.attachments.isNotEmpty);
@@ -116,7 +119,7 @@ class _MessageBubbleState extends State<MessageBubble> {
         m.forwardedCount == 0 &&
         m.poll == null;
     final mediaTail = bare && widget.firstOfRun && !named;
-    final meta = overlayTime ? Colors.white : (pollWithMeta ? p.muted : gold ? colors.meta : p.muted);
+    final meta = overlayTime ? Colors.white : (pollWithMeta || emojiCount > 0 ? p.muted : gold ? colors.meta : p.muted);
     const radius = BorderRadius.all(Radius.circular(18));
 
     final time = Wrap(spacing: 3, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.end, children: [
@@ -166,7 +169,8 @@ class _MessageBubbleState extends State<MessageBubble> {
             background: Color.alphaBlend(fg.withValues(alpha: .05), fill)),
         if (text.isNotEmpty && (link == null || text.trim() != previewUrl(text))) Padding(
           padding: EdgeInsets.fromLTRB(media || compactCard ? 6 : 0, overlayTime || compactCard ? 5 : 0, media || compactCard ? 6 : 0, 0),
-          child: _LinkText(text: text, color: fg, background: fill, groupId: widget.conversation.isGroup ? m.conversationId : null,
+          child: _LinkText(text: text, color: fg, background: fill, emojiCount: emojiCount,
+            groupId: widget.conversation.isGroup ? m.conversationId : null,
             savedMentions: m.body?['mentions']),
         ),
       ]);
@@ -174,10 +178,11 @@ class _MessageBubbleState extends State<MessageBubble> {
 
     final replyMediaId = m.body?['replyMediaId'];
     final reply = m.replyToId != null && !m.deleted ? _ReplyQuote(conversationId: m.conversationId,
-      messageId: m.replyToId!, mediaId: replyMediaId is String ? replyMediaId : null, mine: gold && !pollWithMeta) : null;
+      messageId: m.replyToId!, mediaId: replyMediaId is String ? replyMediaId : null, mine: gold && !pollWithMeta,
+      onTap: widget.onOpenReply == null ? null : () => widget.onOpenReply!(m.replyToId!)) : null;
     final progress = chat.uploads[m.id];
 
-    final shape = widget.firstOfRun
+    final shape = widget.firstOfRun && emojiCount == 0
         ? _LeadingMessageBorder(mine: mine, borderRadius: radius)
         : const RoundedRectangleBorder(borderRadius: radius);
     Widget senderName() => InkWell(
@@ -195,11 +200,12 @@ class _MessageBubbleState extends State<MessageBubble> {
       ]),
     ) : Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
-      padding: compactCard ? const EdgeInsets.all(3) : (pollWithMeta || (media && text.isEmpty) ? const EdgeInsets.all(4) : EdgeInsets.fromLTRB(media ? 4 : 13, media ? 4 : 8, media ? 4 : 13, 7)),
+      padding: emojiCount > 0 ? const EdgeInsets.symmetric(horizontal: 7, vertical: 4)
+          : compactCard ? const EdgeInsets.all(3) : (pollWithMeta || (media && text.isEmpty) ? const EdgeInsets.all(4) : EdgeInsets.fromLTRB(media ? 4 : 13, media ? 4 : 8, media ? 4 : 13, 7)),
       decoration: ShapeDecoration(
         color: fill,
         shape: shape,
-        shadows: [BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.13 : 0.06), blurRadius: 1.5, offset: const Offset(0, 1))],
+        shadows: [if (emojiCount == 0) BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.13 : 0.06), blurRadius: 1.5, offset: const Offset(0, 1))],
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
         Align(widthFactor: 1, alignment: Alignment.centerLeft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -545,11 +551,12 @@ class _CallHistoryCard extends StatelessWidget {
 }
 
 class _ReplyQuote extends StatelessWidget {
-  const _ReplyQuote({required this.conversationId, required this.messageId, this.mediaId, required this.mine});
+  const _ReplyQuote({required this.conversationId, required this.messageId, this.mediaId, required this.mine, this.onTap});
   final String conversationId;
   final String messageId;
   final String? mediaId;
   final bool mine;
+  final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
     final chat = context.watch<Chat>();
@@ -561,35 +568,42 @@ class _ReplyQuote extends StatelessWidget {
     final attachment = mediaId == null || quoted == null || quoted.deleted ? null
         : quoted.attachments.where((item) => item['mediaId'] == mediaId).firstOrNull;
     final thumb = Media.thumbBytes(attachment?['thumb'] as String?);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-      decoration: BoxDecoration(
-        color: mine ? colors.inset : p.brandSoft,
-        borderRadius: BorderRadius.circular(12),
-        border: Border(left: BorderSide(color: mine ? colors.ink : p.brand, width: 3)),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(quoted == null ? '…' : chat.nameOf(quoted.senderId, you: prefs.t('আপনি', 'You')), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: mine ? colors.ink : p.brand)),
-          Text((attachment?['name'] as String?) ?? preview(quoted, chat, prefs), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: mine ? colors.ink : p.muted)),
-        ])),
-        if (thumb != null) ...[
-          const SizedBox(width: 8),
-          ClipRRect(borderRadius: BorderRadius.circular(6), child: Image.memory(thumb, width: 36, height: 36, fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => const SizedBox.shrink())),
-        ],
-      ]),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(type: MaterialType.transparency, child: Ink(
+        decoration: BoxDecoration(
+          color: mine ? colors.inset : p.brandSoft,
+          borderRadius: BorderRadius.circular(12),
+          border: Border(left: BorderSide(color: mine ? colors.ink : p.brand, width: 3)),
+        ),
+        child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(12), child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(quoted == null ? '…' : chat.nameOf(quoted.senderId, you: prefs.t('আপনি', 'You')),
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: mine ? colors.ink : p.brand)),
+              Text((attachment?['name'] as String?) ?? preview(quoted, chat, prefs), maxLines: 2,
+                overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: mine ? colors.ink : p.muted)),
+            ])),
+            if (thumb != null) ...[
+              const SizedBox(width: 8),
+              ClipRRect(borderRadius: BorderRadius.circular(6), child: Image.memory(thumb, width: 36, height: 36, fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const SizedBox.shrink())),
+            ],
+          ]),
+        )),
+      )),
     );
   }
 }
 
 /// Message text with tappable links.
 class _LinkText extends StatefulWidget {
-  const _LinkText({required this.text, required this.color, required this.background, this.groupId, this.savedMentions});
+  const _LinkText({required this.text, required this.color, required this.background, required this.emojiCount, this.groupId, this.savedMentions});
   final String text;
   final Color color;
   final Color background;
+  final int emojiCount;
   final String? groupId;
   final Object? savedMentions;
 
@@ -615,9 +629,9 @@ class _LinkTextState extends State<_LinkText> {
     final color = widget.color;
     final background = widget.background;
     final group = widget.groupId;
-    final emojiOnly = text.runes.length <= 3 && !RegExp(r'[A-Za-z0-9ঀ-৿]').hasMatch(text);
     // Material's default letter spacing can separate Bengali headline strokes.
-    final style = TextStyle(color: color, fontSize: emojiOnly ? 38 : 15.5, height: 1.4,
+    final style = TextStyle(color: color, fontSize: widget.emojiCount == 0 ? 15.5 : widget.emojiCount <= 3 ? 38 : 28,
+      height: widget.emojiCount == 0 ? 1.4 : 1.2,
       fontWeight: FontWeight.w400, letterSpacing: 0);
     if (!text.contains('@') && !_link.hasMatch(text)) return Text(text, style: style);
     final luminance = background.computeLuminance();

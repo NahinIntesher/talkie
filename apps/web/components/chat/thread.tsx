@@ -135,14 +135,18 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
     return () => window.removeEventListener('keydown', onKey);
   }, [selecting, bulkDelete, forwarding, processingSelection, pinDraft, pinListOpen, clearSelection]);
   const lastId = items.at(-1)?.id;
+  const previousTail = useRef(lastId);
 
   // Stick to the bottom when new messages arrive while already at the bottom (or when I send).
   useLayoutEffect(() => {
     const el = scroller.current;
+    const before = previousTail.current;
+    previousTail.current = lastId;
     if (!el) return;
     const last = items.at(-1);
-    if (atBottom.current || last?.senderId === me) el.scrollTop = el.scrollHeight;
-    else setShowJump(true);
+    const removedTail = before && lastId && /^\d+$/.test(before) && !last?.local && BigInt(lastId) < BigInt(before);
+    if (atBottom.current || (last?.senderId === me && !removedTail)) el.scrollTop = el.scrollHeight;
+    else if (!removedTail) setShowJump(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastId]);
 
@@ -182,17 +186,40 @@ export function Thread({ conversationId, onBack, onInfo }: { conversationId: str
 
   const jumpTo = useCallback(
     async (messageId: string) => {
-      let target = document.getElementById(`m-${messageId}`);
-      for (let page = 0; !target && page < 10 && useChat.getState().threads[conversationId]?.hasMore; page++) {
+      const list = scroller.current;
+      if (!list || !/^\d+$/.test(messageId)) return;
+      const intent = ++scrollIntent.current;
+      const current = () => scroller.current === list && scrollIntent.current === intent && useChat.getState().activeId === conversationId;
+      const findTarget = () => list.querySelector<HTMLElement>(`#m-${CSS.escape(messageId)}`);
+      const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      let target = findTarget();
+      let previousOldest: string | undefined;
+      while (!target && current()) {
+        const loaded = useChat.getState().threads[conversationId];
+        const oldest = loaded?.items.find((message) => !message.local)?.id;
+        if (loaded?.items.some((message) => message.id === messageId)) {
+          await frame();
+          target = findTarget();
+          break;
+        }
+        if (!loaded?.hasMore || !oldest || oldest === previousOldest || BigInt(messageId) >= BigInt(oldest)) break;
+        previousOldest = oldest;
         if (!await engine.loadOlder(conversationId)) break;
-        await new Promise((r) => requestAnimationFrame(r));
-        target = document.getElementById(`m-${messageId}`);
+        await frame();
+        target = findTarget();
       }
-      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (!current()) return;
+      if (!target) {
+        toast(locale === 'bn' ? 'মূল বার্তাটি পাওয়া যায়নি।' : 'The original message is unavailable.');
+        return;
+      }
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
       setHighlight(messageId);
-      setTimeout(() => setHighlight(null), 1600);
+      setTimeout(() => {
+        if (current()) setHighlight((value) => value === messageId ? null : value);
+      }, 1600);
     },
-    [conversationId],
+    [conversationId, locale, toast],
   );
 
   // A message picked elsewhere (such as from starred messages) arrives as ?m=; scroll to it once the chat has loaded.

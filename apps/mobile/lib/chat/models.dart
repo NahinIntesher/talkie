@@ -108,6 +108,13 @@ class ChatMessage {
   String? local;
 
   bool get deleted => deletedAt != null;
+  bool isExpired(DateTime now) => hasExpired(expiresAt, now);
+
+  static bool hasExpired(Object? value, DateTime now) {
+    final deadline = value is String ? DateTime.tryParse(value) : null;
+    return deadline != null && !deadline.isAfter(now);
+  }
+
   String? get text => body?['text'] as String?;
   List<Json> get attachments => ((body?['attachments'] as List?) ?? []).cast<Json>();
   Json? get poll => body?['poll'] as Json?;

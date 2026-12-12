@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:provider/provider.dart';
 import 'package:talkie/call/calls.dart';
 import 'package:talkie/chat/chat.dart';
+import 'package:talkie/chat/emoji.dart';
 import 'package:talkie/chat/link_preview.dart';
 import 'package:talkie/chat/media.dart';
 import 'package:talkie/chat/models.dart';
@@ -297,6 +298,79 @@ void main() {
     await tester.pumpAndSettle();
     expect(styled().children!.last.style, isNull);
     expect(styled().children!.last.toPlainText(), ' কাল দেখা হবে');
+
+    const mention = '@আরিফ রহমান ';
+    const tail = 'কাল দেখা হবে';
+    const draft = '$mention$tail';
+    tester.testTextInput.updateEditingValue(TextEditingValue(
+      text: draft, selection: TextSelection.collapsed(offset: draft.length),
+      composing: TextRange(start: mention.length, end: draft.length),
+    ));
+    await tester.pump();
+    final parts = controller.buildTextSpan(context: tester.element(editable), withComposing: true).children!.cast<TextSpan>();
+    expect(parts.singleWhere((span) => span.style?.fontWeight == FontWeight.w700).text, '@আরিফ রহমান');
+    expect(parts.last.style?.decoration, TextDecoration.underline);
+    expect(parts.last.text, tail);
+  });
+
+  test('only complete emoji sequences qualify for a larger message', () {
+    for (final text in ['.', '!', '#', '*', '9', '©', 'বাংলা 🙂', 'OK 👍', '🏽', '🇧', '  ']) {
+      expect(emojiOnlyCount(text), 0, reason: text);
+    }
+    expect(emojiOnlyCount('👍🏽 ❤️ 👩‍💻'), 3);
+    expect(emojiOnlyCount('🇧🇩 #️⃣'), 2);
+    expect(emojiOnlyCount('🙂🙂🙂🙂'), 4);
+  });
+
+  testWidgets('only emoji-only bubbles are large and transparent', (tester) async {
+    final chat = _TestChat();
+    final conversation = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2'});
+    await tester.pumpWidget(MultiProvider(
+      providers: [ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en')],
+      child: MaterialApp(home: Scaffold(body: Column(children: [
+        for (final (index, text) in ['.', 'Hello 🙂', '👍🏽 ❤️'].indexed)
+          MessageBubble(message: ChatMessage(id: '${11 + index}', conversationId: '10', senderId: '2', senderDeviceId: '3',
+            kind: 'text', createdAt: '2026-12-09T10:00:00Z', body: {'text': text}),
+            conversation: conversation, firstOfRun: true, lastOfRun: true, onReply: () {}, onLongPress: () {}),
+      ]))),
+    ));
+    final bubbles = find.byType(MessageBubble);
+    for (final (index, text) in ['.', 'Hello 🙂', '👍🏽 ❤️'].indexed) {
+      final style = tester.widget<Text>(find.text(text)).style!;
+      final box = find.descendant(of: bubbles.at(index),
+        matching: find.byWidgetPredicate((widget) => widget is Container && widget.decoration is ShapeDecoration));
+      final fill = (tester.widget<Container>(box).decoration! as ShapeDecoration).color;
+      expect(style.fontSize, index == 2 ? 38 : 15.5);
+      expect(fill == Colors.transparent, index == 2);
+    }
+  });
+
+  testWidgets('tapping a quote scrolls to the original message farther up the thread', (tester) async {
+    final chat = _TestChat();
+    chat.conversations['10'] = Conversation({'id': '10', 'kind': 'direct', 'peerId': '2', 'active': true});
+    chat.profiles['2'] = Profile({'id': '2', 'displayName': 'Sara'});
+    ChatMessage message(int id, String text, {String? replyToId}) => ChatMessage(
+      id: '$id', conversationId: '10', senderId: '2', senderDeviceId: '3', kind: 'text', replyToId: replyToId,
+      createdAt: '2026-12-09T10:00:00Z', body: {'text': text},
+    );
+    chat.threads['10'] = Thread()..loaded = true..hasMore = false..items = [
+      message(11, 'Original message'),
+      for (var id = 12; id < 60; id++) message(id, 'History row $id'),
+      message(60, 'Reply body', replyToId: '11'),
+    ];
+    await tester.pumpWidget(MultiProvider(
+      providers: [ChangeNotifierProvider<Chat>.value(value: chat),
+        ChangeNotifierProvider<Prefs>.value(value: Prefs()..locale = 'en')],
+      child: const MaterialApp(home: ThreadScreen(conversationId: '10')),
+    ));
+    Finder originalBubble() => find.byKey(const ValueKey('11'));
+    expect(originalBubble(), findsNothing);
+    await tester.tap(find.text('Original message'));
+    await tester.pumpAndSettle();
+    expect(originalBubble(), findsOneWidget);
+    expect(tester.getCenter(originalBubble()).dy, inInclusiveRange(70, 525));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a group sender name and a mention open the intended profiles', (tester) async {

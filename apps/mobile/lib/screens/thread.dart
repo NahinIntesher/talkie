@@ -58,6 +58,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   int hitIndex = 0;
   String? flashId;
   int _lastBuilt = 0;
+  int _focusRequest = 0;
   final _rowKeys = <String, GlobalKey>{};
 
   @override
@@ -91,14 +92,30 @@ class _ThreadScreenState extends State<ThreadScreen> {
   }
 
   Future<void> _focus(String id) async {
-    for (var i = 0; i < 20 && mounted; i++) {
-      final thread = chat.threads[widget.conversationId];
-      if (thread == null || thread.items.any((m) => m.id == id)) break;
-      if (!thread.hasMore) return;
-      await chat.loadOlder(widget.conversationId).catchError((_) {});
+    final request = ++_focusRequest;
+    final conversationId = widget.conversationId;
+    final target = BigInt.tryParse(id);
+    String? previousOldest;
+    while (mounted && request == _focusRequest) {
+      final thread = chat.threads[conversationId];
+      if (thread?.items.any((m) => m.id == id) == true) {
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted || request != _focusRequest) return;
+        if (await _reveal(id, request: request)) return;
+        break;
+      }
+      final oldest = thread?.items.where((m) => m.local == null).firstOrNull?.id;
+      final oldestNumber = BigInt.tryParse(oldest ?? '');
+      if (thread?.hasMore != true || oldest == null || oldest == previousOldest ||
+          (target != null && oldestNumber != null && target >= oldestNumber)) {
+        break;
+      }
+      previousOldest = oldest;
+      await chat.loadOlder(conversationId).catchError((_) {});
     }
-    await WidgetsBinding.instance.endOfFrame;
-    if (mounted) await _reveal(id);
+    if (mounted && request == _focusRequest) {
+      showMessage(context, context.read<Prefs>().t('মূল বার্তাটি পাওয়া যায়নি।', 'The original message is unavailable.'));
+    }
   }
 
   @override
@@ -316,6 +333,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                                     replyTo = m;
                                     editing = null;
                                   }),
+                                  onOpenReply: _focus,
                                   onLongPress: () => _selectable(m) ? _toggleSelection(m) : _actions(m),
                                   onForward: processingSelection || !Chat.canForward(m) ? null : () => _forward([m]),
                                 ),
@@ -680,28 +698,32 @@ class _ThreadScreenState extends State<ThreadScreen> {
   }
 
   /// Scrolls until the message is built, then centres it and makes it glow for a moment.
-  Future<void> _reveal(String id) async {
-    final items = chat.threads[widget.conversationId]?.items ?? const <ChatMessage>[];
-    final target = items.indexWhere((m) => m.id == id);
-    if (target < 0 || !scroll.hasClients) return;
-    for (var i = 0; i < 60 && mounted; i++) {
+  Future<bool> _reveal(String id, {int? request}) async {
+    final visited = <double>{};
+    var found = false;
+    while (mounted && (request == null || request == _focusRequest) && scroll.hasClients) {
+      final items = chat.threads[widget.conversationId]?.items ?? const <ChatMessage>[];
+      final target = items.indexWhere((m) => m.id == id);
+      if (target < 0) break;
       final row = _rowKeys[id]?.currentContext;
       if (row != null && row.mounted) {
         await Scrollable.ensureVisible(row, alignment: 0.45, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+        found = true;
         break;
       }
       final step = scroll.position.viewportDimension * 0.85;
       final older = target < _lastBuilt;
       final next = (scroll.position.pixels + (older ? step : -step)).clamp(scroll.position.minScrollExtent, scroll.position.maxScrollExtent);
-      if (next == scroll.position.pixels) break;
+      if (next == scroll.position.pixels || !visited.add(next)) break;
       scroll.jumpTo(next);
       await WidgetsBinding.instance.endOfFrame;
     }
-    if (!mounted) return;
+    if (!found || !mounted || (request != null && request != _focusRequest)) return false;
     setState(() => flashId = id);
     Future<void>.delayed(const Duration(milliseconds: 1400), () {
       if (mounted && flashId == id) setState(() => flashId = null);
     });
+    return true;
   }
 
   void _openInfo() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationInfoScreen(conversationId: widget.conversationId)));

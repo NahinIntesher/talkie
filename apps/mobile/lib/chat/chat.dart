@@ -157,10 +157,11 @@ class Chat extends ChangeNotifier {
   Future<bool> _showCachedThread(String conversationId) async {
     final wire = _cachedPages[conversationId];
     if (wire == null || wire.isEmpty) return false;
-    final decrypted = await _decrypt(wire.map((m) => Json.from(m)).toList());
+    final decrypted = await _decrypt(wire.map((m) => _visibleWire(Json.from(m))).nonNulls.toList());
     final thread = threads.putIfAbsent(conversationId, Thread.new);
     if (_disposed || thread.loaded) return thread.loaded;
-    thread.items = [...decrypted, ...thread.items.where((m) => m.local != null)];
+    final now = DateTime.now();
+    thread.items = [...decrypted.where((m) => !m.isExpired(now)), ...thread.items.where((m) => m.local != null)];
     thread.hasMore = true;
     thread.loaded = true;
     thread.fromCache = true;
@@ -888,6 +889,7 @@ class Chat extends ChangeNotifier {
   final _messageChanges = <String, String?>{};
 
   Json? _visibleWire(Json message) {
+    if (ChatMessage.hasExpired(message['expiresAt'], DateTime.now())) return null;
     final id = message['id'];
     if (!_messageChanges.containsKey(id)) return message;
     final at = _messageChanges[id];
@@ -1004,10 +1006,14 @@ class Chat extends ChangeNotifier {
 
   /// A single message (for reply previews outside the loaded page).
   Future<ChatMessage?> fetchMessage(String messageId) async {
-    if (_fetched.containsKey(messageId)) return _fetched[messageId];
+    if (_fetched.containsKey(messageId)) {
+      final cached = _fetched[messageId];
+      return cached?.isExpired(DateTime.now()) == true ? null : cached;
+    }
     try {
       final result = await api.get('/chat/messages/$messageId');
       final message = (await _decrypt([result['message'] as Json])).first;
+      if (message.isExpired(DateTime.now())) return null;
       if (_messageChanges.containsKey(messageId)) {
         final at = _messageChanges[messageId];
         return at == null ? null : message.deletedNotice(at);
@@ -1028,7 +1034,10 @@ class Chat extends ChangeNotifier {
     });
   }
 
-  ChatMessage? findMessage(String conversationId, String messageId) => threads[conversationId]?.items.where((m) => m.id == messageId).firstOrNull ?? _fetched[messageId];
+  ChatMessage? findMessage(String conversationId, String messageId) {
+    final message = threads[conversationId]?.items.where((m) => m.id == messageId).firstOrNull ?? _fetched[messageId];
+    return message?.isExpired(DateTime.now()) == true ? null : message;
+  }
 
   // ───────── Create and manage ─────────
 
@@ -1277,8 +1286,7 @@ class Chat extends ChangeNotifier {
         return;
       }
       if (data['change'] == 'expired') {
-        threads[conversationId]?.items.removeWhere((m) => m.id == messageId);
-        _changed();
+        _applyMessageChange(conversationId, messageId, null);
         return;
       }
       if (threads[conversationId]?.items.any((m) => m.id == messageId) == true) {
@@ -1365,9 +1373,19 @@ class Chat extends ChangeNotifier {
       }
     }));
 
-    // Expire typing indicators and timed pins while a thread is open.
+    // Remove expired items locally even if a realtime event was missed.
     _timers.add(Timer.periodic(const Duration(seconds: 1), (_) {
       final now = DateTime.now().millisecondsSinceEpoch;
+      final time = DateTime.fromMillisecondsSinceEpoch(now);
+      final conversationId = activeId;
+      if (conversationId != null) {
+        final expired = threads[conversationId]?.items.where((message) => message.isExpired(time)).map((message) => message.id).toSet() ?? <String>{};
+        final last = conversations[conversationId]?.last;
+        if (last != null && last.isExpired(time)) expired.add(last.id);
+        for (final id in expired) {
+          _applyMessageChange(conversationId, id, null);
+        }
+      }
       var changed = false;
       for (final people in typing.values) {
         final before = people.length;
@@ -1377,7 +1395,6 @@ class Chat extends ChangeNotifier {
       final active = pins[activeId];
       if (active != null) {
         final before = active.length;
-        final time = DateTime.fromMillisecondsSinceEpoch(now);
         active.removeWhere((pin) => pin.expired(time));
         if (before != active.length) changed = true;
       }

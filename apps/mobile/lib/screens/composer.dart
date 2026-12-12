@@ -806,21 +806,32 @@ class _MentionController extends TextEditingController {
 
   @override
   TextSpan buildTextSpan({required BuildContext context, TextStyle? style, required bool withComposing}) {
-    if (withComposing && value.isComposingRangeValid && !value.composing.isCollapsed) {
-      return super.buildTextSpan(context: context, style: style, withComposing: true);
-    }
     final mentions = findMentions(text, aliases);
     if (mentions.isEmpty) return super.buildTextSpan(context: context, style: style, withComposing: withComposing);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final accent = TextStyle(color: dark ? const Color(0xffffe08a) : const Color(0xff714200), fontWeight: FontWeight.w700);
     final spans = <TextSpan>[];
+    final composing = withComposing && value.isComposingRangeValid && !value.composing.isCollapsed
+        ? value.composing : null;
+    void append(int start, int end, [TextStyle? spanStyle]) {
+      if (start >= end) return;
+      if (composing == null || composing.start >= end || composing.end <= start) {
+        spans.add(TextSpan(text: text.substring(start, end), style: spanStyle));
+        return;
+      }
+      final from = composing.start.clamp(start, end);
+      final to = composing.end.clamp(start, end);
+      if (start < from) spans.add(TextSpan(text: text.substring(start, from), style: spanStyle));
+      spans.add(TextSpan(text: text.substring(from, to), style: (spanStyle ?? const TextStyle()).copyWith(decoration: TextDecoration.underline)));
+      if (to < end) spans.add(TextSpan(text: text.substring(to, end), style: spanStyle));
+    }
     var at = 0;
     for (final mention in mentions) {
-      spans.add(TextSpan(text: text.substring(at, mention.start)));
-      spans.add(TextSpan(text: text.substring(mention.start, mention.end), style: accent));
+      append(at, mention.start);
+      append(mention.start, mention.end, accent);
       at = mention.end;
     }
-    spans.add(TextSpan(text: text.substring(at)));
+    append(at, text.length);
     return TextSpan(style: style, children: spans);
   }
 }

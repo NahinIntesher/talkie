@@ -163,7 +163,7 @@ export function Composer({
   const members = state.members[conversationId];
   const isGroup = state.conversations[conversationId]?.kind === 'group';
   const aliases = useMemo(() => groupMentionAliases(state, conversationId), [conversationId, isGroup, members, state.profiles]);
-  const highlights = composing ? [] : findMentions(text, aliases);
+  const highlights = useMemo(() => findMentions(text, aliases), [text, aliases]);
   const mentions = useMemo(() => {
     if (!isGroup || emoji || composing) return [];
     const match = mentionQuery.exec(text.slice(0, caret));

@@ -18,6 +18,7 @@ import { canForward, canRetrySend, startDirect } from '@/lib/chat/engine';
 import { useRouter } from 'next/navigation';
 import { Avatar } from '@/components/ui/primitives';
 import { groupMentionAliases } from '@/lib/chat/mentions';
+import { emojiOnlyCount } from '@/lib/chat/emoji';
 import { MemberProfileDialog } from './member-profile';
 import { LinkPreviewCard } from './link-preview-card';
 
@@ -63,8 +64,6 @@ const linkify = (text: string, mentions: readonly Mention[], me: string | undefi
   plain(text.slice(at), at);
   return spans;
 };
-
-const onlyEmoji = (text: string) => /^(\p{Extended_Pictographic}|\p{Emoji_Component}|\s){1,12}$/u.test(text) && [...text.replace(/\s/g, '')].length <= 6;
 
 export const MessageBubble = memo(function MessageBubble({
   message,
@@ -157,7 +156,8 @@ export const MessageBubble = memo(function MessageBubble({
   const pollWithMeta = !deleted && !!poll && !text;
   const compactCard = !!linkPreview || (!deleted && message.kind === 'document' && !!attachments?.length);
   const uploading = state.uploads[message.id] ?? null;
-  const emojiOnly = !deleted && !!text && !attachments && onlyEmoji(text);
+  const emojiCount = !deleted && message.kind === 'text' && !attachments?.length ? emojiOnlyCount(text) : 0;
+  const emojiOnly = emojiCount > 0;
   // Photos and videos: with no caption the time sits on the picture, and with nothing else around them
   // (no reply, no forward) they stand in the chat without a bubble, as in WhatsApp; in groups the sender's name sits above.
   const media = !deleted && (message.kind === 'image' || message.kind === 'video') && !!attachments?.length;
@@ -203,7 +203,7 @@ export const MessageBubble = memo(function MessageBubble({
   const time = (
     <span className={clsx('flex flex-wrap items-center justify-end gap-1 text-[0.68rem] select-none', photo
       ? clsx('pointer-events-none absolute bottom-1.5 z-10 max-w-[calc(100%_-_26px)] font-semibold text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.6)]', mediaTail && mine ? 'right-4' : 'right-2.5')
-      : 'ml-auto mt-1 w-fit', !photo && (gold && !pollWithMeta ? 'text-[var(--bubble-out-meta)]' : 'text-muted'), emojiOnly && 'rounded-full bg-surface/90 px-2 py-0.5 text-subtle')}>
+      : 'ml-auto mt-1 w-fit', !photo && (gold && !pollWithMeta && !emojiOnly ? 'text-[var(--bubble-out-meta)]' : 'text-muted'))}>
       {message.starred && <Star className="size-3 fill-current" aria-label={s.star} />}
       {message.expiresAt && <Clock className="size-3" aria-hidden />}
       {message.editedAt && !deleted && <span>{s.edited}</span>}
@@ -254,7 +254,9 @@ export const MessageBubble = memo(function MessageBubble({
           )}
           {message.replyToId && !deleted && (
             <button
+              type="button"
               onClick={() => actions.jumpTo(message.replyToId!)}
+              title={locale === 'bn' ? 'মূল বার্তায় যান' : 'Go to original message'}
               className={clsx('mb-1 flex w-full items-center gap-2 rounded-lg border-l-4 px-2.5 py-1.5 text-left text-[0.82rem]', gold && !pollWithMeta ? 'border-[var(--bubble-ink-70)] bg-[color-mix(in_srgb,var(--bubble-out-inset)_6%,transparent)]' : 'border-brand bg-surface-2')}
             >
               <span className="min-w-0 flex-1">
@@ -299,7 +301,8 @@ export const MessageBubble = memo(function MessageBubble({
               </div>}
               {poll && <PollView poll={poll} conversationId={conversationId} messageId={message.id} revision={message.editedAt ?? null} votes={message.pollVotes ?? []} mine={mine} meta={pollWithMeta ? time : undefined} />}
               {linkPreview && <LinkPreviewCard key={linkPreview.url} preview={linkPreview} mine={mine} />}
-              {text && text.trim() !== linkPreview?.url && <p className={clsx('min-w-0 font-normal wrap-anywhere [letter-spacing:normal] whitespace-pre-wrap', (media || compactCard) && 'px-1.5 pt-1', emojiOnly && 'text-5xl leading-tight')}>{linkify(text, mentions, me, setProfileId)}</p>}
+              {text && text.trim() !== linkPreview?.url && <p className={clsx('min-w-0 font-normal wrap-anywhere [letter-spacing:normal] whitespace-pre-wrap', (media || compactCard) && 'px-1.5 pt-1',
+                emojiOnly && (emojiCount <= 3 ? 'text-[2.375rem] leading-tight' : 'text-[1.75rem] leading-tight'))}>{linkify(text, mentions, me, setProfileId)}</p>}
             </>
           ) : (
             <p className="flex items-center gap-1.5 text-[0.9rem] leading-snug">
