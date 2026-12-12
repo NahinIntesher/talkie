@@ -1,0 +1,24 @@
+{
+  "version": 4067,
+  "versionName": "0.1.17",
+  "minimumSupportedBuild": 4067,
+  "sizeBytes": 67407027,
+  "sha256": "0d219f075f435414dae85207ca1dbc16c812e09972fcf112dcaafe139345b800",
+  "abis": [
+    "armeabi-v7a",
+    "arm64-v8a",
+    "x86_64"
+  ],
+  "notes": {
+    "bn": [
+      "শুধু ইমোজি পাঠালে বাবল থাকবে না এবং বিরামচিহ্ন স্বাভাবিক আকারে থাকবে",
+      "লেখার সময় মেনশনের স্টাইল থাকবে এবং রিপ্লাই থেকে মূল বার্তায় যাওয়া যাবে",
+      "মেয়াদ শেষ হলে খোলা চ্যাট থেকে বার্তা সরে যাবে"
+    ],
+    "en": [
+      "Show emoji-only messages without a bubble and keep punctuation at normal size",
+      "Keep mention formatting while typing and jump to the original message from a reply",
+      "Refresh open chats when disappearing messages expire"
+    ]
+  }
+}
