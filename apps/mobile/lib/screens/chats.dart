@@ -383,12 +383,6 @@ class ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
             : [
                 BarButton(icon: LucideIcons.camera, tooltip: t('ক্যামেরা', 'Camera'), onPressed: () => openCameraShare(context)),
                 _HomeMenu(onAction: (action) => _homeAction(chat, action)),
-                if (MediaQuery.sizeOf(context).width >= 355)
-                  IconButton(
-                    tooltip: t('সেটিংস', 'Settings'),
-                    onPressed: () => _homeAction(chat, 'settings'),
-                    icon: Avatar(name: chat.session.user?['displayName'] as String? ?? '', url: chat.session.user?['avatarUrl'] as String?, size: 33),
-                  ),
                 const SizedBox(width: 12),
               ],
       ),

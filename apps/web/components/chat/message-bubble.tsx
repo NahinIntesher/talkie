@@ -257,10 +257,10 @@ export const MessageBubble = memo(function MessageBubble({
               type="button"
               onClick={() => actions.jumpTo(message.replyToId!)}
               title={locale === 'bn' ? 'মূল বার্তায় যান' : 'Go to original message'}
-              className={clsx('mb-1 flex w-full items-center gap-2 rounded-lg border-l-4 px-2.5 py-1.5 text-left text-[0.82rem]', gold && !pollWithMeta ? 'border-[var(--bubble-ink-70)] bg-[color-mix(in_srgb,var(--bubble-out-inset)_6%,transparent)]' : 'border-brand bg-surface-2')}
+              className={clsx('mb-1 flex items-center gap-2 rounded-xl border-l-4 px-2.5 py-1.5 text-left text-[0.82rem] wrap-anywhere', media || compactCard || pollWithMeta || emojiOnly ? 'w-full' : '-mx-2 w-[calc(100%+1rem)]', gold && !pollWithMeta ? 'border-[var(--bubble-ink-70)] bg-[color-mix(in_srgb,var(--bubble-out-inset)_6%,transparent)]' : 'border-brand bg-surface-2')}
             >
               <span className="min-w-0 flex-1">
-                <span className={clsx('block text-xs font-medium', gold && !pollWithMeta ? 'text-[var(--bubble-out-text)]' : 'text-brand')}>{reply ? nameOf(state, reply.senderId, s.you) : '…'}</span>
+                <span className={clsx('block truncate text-xs font-medium', gold && !pollWithMeta ? 'text-[var(--bubble-out-text)]' : 'text-brand')}>{reply ? nameOf(state, reply.senderId, s.you) : '…'}</span>
                 <span className="line-clamp-2">{replyMedia?.name ?? (reply ? previewText(state, reply, reply.body, s) : '…')}</span>
               </span>
               {replyThumb && <img src={replyThumb} alt="" className="size-9 shrink-0 rounded-md object-cover" />}

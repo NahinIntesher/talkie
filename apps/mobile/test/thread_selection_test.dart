@@ -19,6 +19,7 @@ import 'package:talkie/core/session.dart';
 import 'package:talkie/meet/meet_screen.dart';
 import 'package:talkie/screens/attachments.dart';
 import 'package:talkie/screens/bubble.dart';
+import 'package:talkie/screens/chat_picker.dart';
 import 'package:talkie/screens/chats.dart';
 import 'package:talkie/screens/composer.dart';
 import 'package:talkie/screens/home.dart';
@@ -164,6 +165,29 @@ class _TestStatuses extends Statuses {
 
 void main() {
   setUpAll(() => initializeDateFormatting('en'));
+
+  testWidgets('Share to Talkie uses the sheet handle without a second grip', (tester) async {
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>(create: (_) => _TestChat()),
+        ChangeNotifierProvider<Prefs>(create: (_) => Prefs()..locale = 'en'),
+      ],
+      child: MaterialApp(
+        theme: buildTheme(Brightness.light, bangla: false),
+        home: Scaffold(body: Builder(builder: (context) => TextButton(
+          onPressed: () => pickChats(context, title: 'Share to Talkie', preview: 'https://example.org'),
+          child: const Text('Share'),
+        ))),
+      ),
+    ));
+    await tester.tap(find.text('Share'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final sheet = find.byType(BottomSheet);
+    final header = tester.getCenter(find.text('Share to Talkie')).dy;
+    expect(header - tester.getTopLeft(sheet).dy, inInclusiveRange(60, 80));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('call wallpaper follows the chat doodle and falls back to the default', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
@@ -383,7 +407,7 @@ void main() {
     chat.threads['10'] = Thread()..loaded = true..hasMore = false..items = [
       message(11, 'Original message'),
       for (var id = 12; id < 60; id++) message(id, 'History row $id'),
-      message(60, 'Reply body', replyToId: '11'),
+      message(60, 'A longer reply should fill the bubble with its quoted preview', replyToId: '11'),
     ];
     await tester.pumpWidget(MultiProvider(
       providers: [ChangeNotifierProvider<Chat>.value(value: chat),
@@ -392,6 +416,10 @@ void main() {
     ));
     Finder originalBubble() => find.byKey(const ValueKey('11'));
     expect(originalBubble(), findsNothing);
+    final quote = find.ancestor(of: find.text('Original message'), matching: find.byType(InkWell)).first;
+    final body = find.text('A longer reply should fill the bubble with its quoted preview');
+    expect(tester.getRect(quote).left, lessThan(tester.getRect(body).left));
+    expect(tester.getRect(quote).right, greaterThan(tester.getRect(body).right));
     await tester.tap(find.text('Original message'));
     await tester.pumpAndSettle();
     expect(originalBubble(), findsOneWidget);
@@ -499,7 +527,8 @@ void main() {
     ));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Attach'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     final sheet = find.byType(BottomSheet);
     Finder item(String label) => find.descendant(of: sheet, matching: find.text(label));
     final labels = find.descendant(of: sheet, matching: find.byType(Text));

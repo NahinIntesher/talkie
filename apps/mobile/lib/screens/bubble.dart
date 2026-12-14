@@ -181,6 +181,12 @@ class _MessageBubbleState extends State<MessageBubble> {
       messageId: m.replyToId!, mediaId: replyMediaId is String ? replyMediaId : null, mine: gold && !pollWithMeta,
       onTap: widget.onOpenReply == null ? null : () => widget.onOpenReply!(m.replyToId!)) : null;
     final progress = chat.uploads[m.id];
+    final textReply = reply != null && m.kind == 'text' && link == null &&
+        m.attachments.isEmpty && m.poll == null && emojiCount == 0;
+    final inset = textReply ? 9.0 : 0.0;
+
+    // Only text replies need shrink-wrapping. Rich cards manage their own constraints.
+    Widget sizeReply(Widget child) => textReply ? IntrinsicWidth(child: child) : child;
 
     final shape = widget.firstOfRun && emojiCount == 0
         ? _LeadingMessageBorder(mine: mine, borderRadius: radius)
@@ -201,27 +207,28 @@ class _MessageBubbleState extends State<MessageBubble> {
     ) : Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
       padding: emojiCount > 0 ? const EdgeInsets.symmetric(horizontal: 7, vertical: 4)
+          : textReply ? EdgeInsets.fromLTRB(4, named ? 8 : 4, 4, 7)
           : compactCard ? const EdgeInsets.all(3) : (pollWithMeta || (media && text.isEmpty) ? const EdgeInsets.all(4) : EdgeInsets.fromLTRB(media ? 4 : 13, media ? 4 : 8, media ? 4 : 13, 7)),
       decoration: ShapeDecoration(
         color: fill,
         shape: shape,
         shadows: [if (emojiCount == 0) BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.13 : 0.06), blurRadius: 1.5, offset: const Offset(0, 1))],
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+      child: sizeReply(Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
         Align(widthFactor: 1, alignment: Alignment.centerLeft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (named)
-          Padding(padding: EdgeInsets.fromLTRB(media || compactCard ? 6 : 0, media || compactCard ? 4 : 0, 0, 3), child: senderName()),
+          Padding(padding: EdgeInsets.fromLTRB(media || compactCard ? 6 : inset, media || compactCard ? 4 : 0, inset, 3), child: senderName()),
         if (m.forwardedCount > 0)
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
             child: Row(mainAxisSize: MainAxisSize.min, children: [ForwardMessageIcon(size: 13, color: meta), const SizedBox(width: 4), Text(t('ফরওয়ার্ড করা', 'Forwarded'), style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: meta))]),
           ),
         ?reply,
-        content,
+        if (textReply) Padding(padding: EdgeInsets.symmetric(horizontal: inset), child: content) else content,
         if (progress != null && m.kind != 'document') Padding(padding: const EdgeInsets.only(top: 6), child: LinearProgressIndicator(value: progress, minHeight: 3, borderRadius: BorderRadius.circular(9), color: gold ? colors.ink : p.brand, backgroundColor: (gold ? colors.ink : p.text).withValues(alpha: 0.16))),
         ])),
-        if (!overlayTime && !voiceWithMeta && !pollWithMeta) Padding(padding: media || compactCard ? const EdgeInsets.fromLTRB(6, 4, 6, 3) : const EdgeInsets.only(top: 2), child: time),
-      ]),
+        if (!overlayTime && !voiceWithMeta && !pollWithMeta) Padding(padding: media || compactCard ? const EdgeInsets.fromLTRB(6, 4, 6, 3) : EdgeInsets.only(top: 2, right: inset), child: time),
+      ])),
     );
 
     final forward = forwardReady && widget.onForward != null ? Padding(
@@ -578,9 +585,10 @@ class _ReplyQuote extends StatelessWidget {
         ),
         child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(12), child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child: Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(quoted == null ? '…' : chat.nameOf(quoted.senderId, you: prefs.t('আপনি', 'You')),
+                maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: mine ? colors.ink : p.brand)),
               Text((attachment?['name'] as String?) ?? preview(quoted, chat, prefs), maxLines: 2,
                 overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: mine ? colors.ink : p.muted)),

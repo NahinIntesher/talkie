@@ -69,10 +69,8 @@ class _ChatPickerState extends State<_ChatPicker> {
     return FractionallySizedBox(
       heightFactor: 0.88,
       child: Column(children: [
-        const SizedBox(height: 10),
-        Container(width: 38, height: 4, decoration: BoxDecoration(color: p.border, borderRadius: BorderRadius.circular(9))),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 12, 6),
+          padding: const EdgeInsets.fromLTRB(20, 0, 12, 6),
           child: Row(children: [
             Expanded(child: Text(widget.title, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: p.text))),
             IconButton(tooltip: t('বন্ধ করুন', 'Close'), icon: Icon(LucideIcons.x, color: p.muted), onPressed: () => Navigator.pop(context)),

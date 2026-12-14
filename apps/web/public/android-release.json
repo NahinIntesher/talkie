@@ -1,24 +1,24 @@
 {
-  "version": 4068,
-  "versionName": "0.1.18",
-  "minimumSupportedBuild": 4068,
-  "sizeBytes": 67423851,
-  "sha256": "1178eb18f321032556653f1ccdede411f7561b0249fb62260596da87a2eea53d",
+  "version": 4069,
+  "versionName": "0.1.19",
+  "minimumSupportedBuild": 4069,
+  "sizeBytes": 67425291,
+  "sha256": "1b1b6d39001fb954de2b384fbbede83b2500a5dfab6008a09e7a077f0e759d2e",
   "abis": [
     "armeabi-v7a",
     "arm64-v8a",
     "x86_64"
   ],
   "notes": {
-    "en": [
-      "Preview chat themes and see matching doodles on calls",
-      "Browse recent status updates in a grid and filter missed calls",
-      "Find live meetings on the redesigned timeline"
-    ],
     "bn": [
-      "চ্যাট থিমের প্রিভিউ ও কলের পর্দায় একই ডুডল",
-      "গ্রিডে নতুন স্ট্যাটাস এবং মিসড কলের আলাদা ফিল্টার",
-      "নতুন টাইমলাইনে চলমান মিটিং সহজে খুঁজে নিন"
+      "রিপ্লাই বাবলের পুরো প্রস্থে মূল মেসেজ দেখা যাবে",
+      "চ্যাটের ওপরের বার থেকে বাড়তি প্রোফাইল ছবি সরানো হয়েছে",
+      "শেয়ার করার সময় এখন একটিই ড্র্যাগ হ্যান্ডেল দেখা যাবে"
+    ],
+    "en": [
+      "Quoted messages fill the reply bubble",
+      "Removed the extra profile shortcut from the Chats header",
+      "Share to Talkie now has a single drag handle"
     ]
   }
 }
