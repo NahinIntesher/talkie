@@ -1,24 +1,22 @@
 {
-  "version": 4069,
-  "versionName": "0.1.19",
-  "minimumSupportedBuild": 4069,
-  "sizeBytes": 67425291,
-  "sha256": "1b1b6d39001fb954de2b384fbbede83b2500a5dfab6008a09e7a077f0e759d2e",
+  "version": 4070,
+  "versionName": "0.1.20",
+  "minimumSupportedBuild": 4070,
+  "sizeBytes": 67431319,
+  "sha256": "0e25a7c7b3e17d1fdedc649cbda3a0fd7c29259694fe860ca131096444e74eff",
   "abis": [
     "armeabi-v7a",
     "arm64-v8a",
     "x86_64"
   ],
   "notes": {
-    "bn": [
-      "রিপ্লাই বাবলের পুরো প্রস্থে মূল মেসেজ দেখা যাবে",
-      "চ্যাটের ওপরের বার থেকে বাড়তি প্রোফাইল ছবি সরানো হয়েছে",
-      "শেয়ার করার সময় এখন একটিই ড্র্যাগ হ্যান্ডেল দেখা যাবে"
-    ],
     "en": [
-      "Quoted messages fill the reply bubble",
-      "Removed the extra profile shortcut from the Chats header",
-      "Share to Talkie now has a single drag handle"
+      "Open Facebook videos and Reels directly in the in-app player",
+      "See read receipts more clearly with a deeper blue in light mode"
+    ],
+    "bn": [
+      "অ্যাপের প্লেয়ারে সরাসরি Facebook ভিডিও ও রিল দেখুন",
+      "লাইট মোডে মেসেজ দেখার ডাবল টিক এখন একটু গাঢ় নীল"
     ]
   }
 }

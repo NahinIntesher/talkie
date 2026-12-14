@@ -30,7 +30,7 @@ class _SocialVideoScreenState extends State<SocialVideoScreen> {
   void initState() {
     super.initState();
     final video = widget.preview.socialVideo!;
-    player = Uri.parse(Config.asset('/video-player')).replace(queryParameters: {
+    player = video.facebookPlayer ?? Uri.parse(Config.asset('/video-player')).replace(queryParameters: {
       'kind': video.kind, 'id': video.id, 'lang': context.read<Prefs>().locale,
     });
     controller = WebViewController();

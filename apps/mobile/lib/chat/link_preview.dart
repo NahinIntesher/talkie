@@ -36,6 +36,18 @@ class SocialVideo {
 
   static final _numericId = RegExp(r'^\d{5,25}$');
 
+  // Android loads the embed as the main document so WebView can report
+  // navigation failures instead of leaving an error inside a nested frame.
+  Uri? get facebookPlayer {
+    if ((kind != 'facebook-reel' && kind != 'facebook-video') || !_numericId.hasMatch(id)) return null;
+    final target = kind == 'facebook-reel'
+        ? Uri.https('www.facebook.com', '/reel/$id/')
+        : Uri.https('www.facebook.com', '/watch/', {'v': id});
+    return Uri.https('www.facebook.com', '/plugins/video.php', {
+      'href': target.toString(), 'show_text': 'false', 'autoplay': 'false',
+    });
+  }
+
   static SocialVideo? forLink(Uri url, Object? data) {
     if (url.scheme != 'https' || url.userInfo.isNotEmpty || (url.hasPort && url.port != 443)) return null;
     final tiktok = const {'tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'}.contains(url.host);

@@ -214,6 +214,19 @@ void main() {
     expectWallpaper(ChatThemePreset.river);
   });
 
+  test('Facebook player uses only validated video identifiers, without tracking parameters', () {
+    for (final path in ['reel/123456789/', 'watch/?v=123456789']) {
+      final url = Uri.parse('https://m.facebook.com/$path');
+      final video = SocialVideo.forLink(url.replace(queryParameters: {...url.queryParameters, 'ref': 'chat'}), null)!;
+      final player = video.facebookPlayer!;
+      expect(player.origin, 'https://www.facebook.com');
+      expect(player.path, '/plugins/video.php');
+      expect(player.queryParameters['href'], 'https://www.facebook.com/$path');
+    }
+    expect(const SocialVideo('facebook-video', '12345&other').facebookPlayer, isNull);
+    expect(const SocialVideo('tiktok', '123456789').facebookPlayer, isNull);
+  });
+
   test('social preview only trusts the matching HTTPS provider and video identifiers', () {
     const reel = 'https://www.facebook.com/reel/2202394560311119/';
     const short = 'https://vm.tiktok.com/example/';

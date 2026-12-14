@@ -40,9 +40,9 @@
   --bubble-out-text: #1c1200;
   --bubble-out-meta: #634020;
   --bubble-out-inset: #1c1200;
-  --chat-receipt-seen: #28bde7;
+  --chat-receipt-seen: #0894d4;
   --chat-receipt-outline-ink: #06131e;
-  --chat-receipt-outline: var(--chat-receipt-outline-ink);
+  --chat-receipt-outline: transparent;
   --bubble-receipt-outline: var(--chat-receipt-outline);
   /* Shades of the own-bubble text colour, for marks inside your own messages (play button, waveform, poll bars). */
   --bubble-ink-12: color-mix(in srgb, var(--bubble-out-text) 12%, transparent);
@@ -64,6 +64,7 @@
 }
 
 [data-theme='dark'] {
+  --chat-receipt-seen: #28bde7;
   --bg: #181a1d;
   --bg-glow-1: rgba(245, 158, 11, 0.06);
   --bg-glow-2: rgba(245, 158, 11, 0.025);

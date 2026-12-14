@@ -634,7 +634,11 @@ class Ticks extends StatelessWidget {
   final Color? color;
   final Color? background;
   static const seenColor = Color(0xff28bde7);
+  static const lightSeenColor = Color(0xff0894d4);
+  static Color seenFor(Brightness mode) => mode == Brightness.light ? lightSeenColor : seenColor;
   static const outlineColor = Color(0xff06131e);
+  static Color outlineFor(Color surface) =>
+      surface.computeLuminance() < .13 ? Colors.white : outlineColor;
 
   static bool needsOutline(Color surface, {Color ink = seenColor}) {
     final ratio = (ink.computeLuminance() + .05) / (surface.computeLuminance() + .05);
@@ -652,14 +656,16 @@ class Ticks extends StatelessWidget {
     final delivered = r != null && !newer(message.id, r.delivered);
     final t = context.read<Prefs>().t;
     final surface = background ?? p.surface;
+    final seenInk = seenFor(Theme.of(context).brightness);
     return Semantics(
       label: read ? t('দেখেছেন', 'Seen') : delivered ? t('পৌঁছেছে', 'Delivered') : t('পাঠানো হয়েছে', 'Sent'),
       child: CustomPaint(
         size: Size.square(size),
         painter: _ReceiptPainter(
-          color: read ? seenColor : base,
+          color: read ? seenInk : base,
           doubleTick: read || delivered,
-          outlined: read && (onBubble || needsOutline(surface)),
+          outline: !read ? null : onBubble ? outlineColor
+              : needsOutline(surface, ink: seenInk) ? outlineFor(surface) : null,
           seen: read,
         ),
       ),
@@ -668,9 +674,10 @@ class Ticks extends StatelessWidget {
 }
 
 class _ReceiptPainter extends CustomPainter {
-  const _ReceiptPainter({required this.color, required this.doubleTick, required this.outlined, required this.seen});
+  const _ReceiptPainter({required this.color, required this.doubleTick, required this.outline, required this.seen});
   final Color color;
-  final bool doubleTick, outlined, seen;
+  final Color? outline;
+  final bool doubleTick, seen;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -683,13 +690,13 @@ class _ReceiptPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    if (outlined) canvas.drawPath(path, stroke..color = Ticks.outlineColor..strokeWidth = 2.5);
+    if (outline != null) canvas.drawPath(path, stroke..color = outline!..strokeWidth = 2.5);
     canvas.drawPath(path, stroke..color = color..strokeWidth = seen ? 1.8 : 2);
   }
 
   @override
   bool shouldRepaint(_ReceiptPainter oldDelegate) =>
-      color != oldDelegate.color || doubleTick != oldDelegate.doubleTick || outlined != oldDelegate.outlined || seen != oldDelegate.seen;
+      color != oldDelegate.color || doubleTick != oldDelegate.doubleTick || outline != oldDelegate.outline || seen != oldDelegate.seen;
 }
 
 
