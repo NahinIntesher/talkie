@@ -95,7 +95,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-dvh flex-col-reverse bg-bg md:flex-row">
       {/* Navigation rail (desktop) / tab bar (mobile) */}
-      <nav aria-label="App" className={clsx('z-30 shrink-0', inChat ? 'hidden md:flex' : 'flex', ' items-center justify-around border-t border-border bg-surface px-2 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] md:w-[76px] md:flex-col md:justify-start md:gap-2 md:border-t-0 md:border-r md:px-0 md:py-4')}>
+      <nav aria-label="App" className={clsx('z-30 shrink-0', inChat ? 'hidden md:flex' : 'flex', ' items-center justify-around border-t border-border bg-surface px-2 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] md:w-[76px] md:bg-surface-2 md:flex-col md:justify-start md:gap-2 md:border-t-0 md:border-r md:px-0 md:py-4')}>
         <Link href="/" className="mb-4 hidden md:block" aria-label="Talkie home">
           <LogoMark size={40} />
         </Link>
@@ -124,12 +124,12 @@ function RailLink({ href, label, icon: Icon, active, badge = 0 }: { href: string
       aria-current={active ? 'page' : undefined}
       className={clsx(
         'group relative flex flex-col items-center gap-0.5 rounded-2xl px-3 py-1.5 text-[0.7rem] font-semibold transition-colors md:size-12 md:justify-center md:p-0',
-        active ? 'text-brand' : 'text-muted hover:text-text',
+        active ? 'text-on-brand' : 'text-muted hover:text-text',
       )}
       title={label}
     >
-      {active && <motion.span layoutId="rail-active" className="absolute inset-0 rounded-2xl bg-brand-soft" />}
-      <Icon className="relative size-[1.4rem]" aria-hidden strokeWidth={active ? 2.4 : 2} />
+      {active && <motion.span layoutId="rail-active" className="absolute inset-0 rounded-2xl bg-[var(--fill-2)]" />}
+      <Icon className="relative size-[1.4rem]" aria-hidden strokeWidth={active ? 2 : 1.8} />
       <span className="relative md:sr-only">{label}</span>
       {badge > 0 && (
         <span className="bg-brand-gradient absolute top-0 right-1 inline-flex h-[1.1rem] min-w-[1.1rem] items-center justify-center rounded-full px-1 text-[0.65rem] font-bold text-on-brand md:top-1 md:right-1">

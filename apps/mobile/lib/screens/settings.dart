@@ -334,8 +334,8 @@ class _Row extends StatelessWidget {
       leading: Container(
         width: 34,
         height: 34,
-        decoration: BoxDecoration(color: danger ? p.danger : (tone ?? p.brand2), borderRadius: BorderRadius.circular(10)),
-        child: Icon(icon, size: 18, color: Colors.white),
+        decoration: BoxDecoration(color: danger ? p.danger.withValues(alpha: .1) : (tone?.withValues(alpha: .1) ?? p.surface2), borderRadius: BorderRadius.circular(12)),
+        child: Icon(icon, size: 19, color: danger ? p.danger : p.text),
       ),
       title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w500, color: color)),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -363,7 +363,7 @@ class _SettingsIntro extends StatelessWidget {
         CircleAvatar(radius: 24, backgroundColor: p.surface, child: Icon(icon, color: p.brand)),
         const SizedBox(width: 14),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w800)),
+          Text(title, style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
           Text(description, style: TextStyle(color: p.muted)),
         ])),

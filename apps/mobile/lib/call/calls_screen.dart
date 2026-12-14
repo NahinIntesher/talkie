@@ -202,21 +202,49 @@ class _CallsScreenState extends State<CallsScreen> with WidgetsBindingObserver {
                 decoration: InputDecoration(hintText: t('খুঁজুন', 'Search'), filled: false, border: InputBorder.none, focusedBorder: InputBorder.none, enabledBorder: InputBorder.none),
               ),
             )
-          : AppBar(title: PageTitle(missedOnly ? t('মিসড কল', 'Missed calls') : t('কল', 'Calls')), titleSpacing: 20, actions: [
+          : AppBar(
+              title: PageTitle(t('কল', 'Calls')),
+              titleSpacing: 20,
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(48),
+                child: SizedBox(
+                  height: 48,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    children: [
+                      for (final missed in [false, true])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(missed ? t('মিসড', 'Missed') : t('সব', 'All')),
+                            selected: missedOnly == missed,
+                            showCheckmark: false,
+                            side: BorderSide.none,
+                            shape: const StadiumBorder(),
+                            backgroundColor: p.surface2,
+                            selectedColor: p.text,
+                            labelStyle: TextStyle(color: missedOnly == missed ? p.bg : p.muted),
+                            onSelected: (_) => setState(() => missedOnly = missed),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
               BarButton(icon: LucideIcons.search, tooltip: t('খুঁজুন', 'Search'), onPressed: () => setState(() => searching = true)),
-              PopupMenuButton<String>(
+              if (calls?.isNotEmpty ?? false) PopupMenuButton<String>(
                 tooltip: t('আরও', 'More'),
                 position: PopupMenuPosition.under,
                 offset: const Offset(0, 8),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
                 color: p.surface,
                 onSelected: (action) {
-                  if (action == 'missed') setState(() => missedOnly = !missedOnly);
                   if (action == 'clear') _confirmHide();
                 },
                 itemBuilder: (_) => [
                   for (final (value, icon, label) in [
-                    ('missed', missedOnly ? LucideIcons.phone : LucideIcons.phoneMissed, missedOnly ? t('সব কল', 'All calls') : t('মিসড কল', 'Missed calls')),
                     if (calls?.isNotEmpty ?? false) ('clear', LucideIcons.trash2, t('কল লগ মুছে ফেলুন', 'Clear call log')),
                   ])
                     PopupMenuItem(
@@ -299,7 +327,7 @@ class _CallsScreenState extends State<CallsScreen> with WidgetsBindingObserver {
                             ? null
                             : IconButton.filledTonal(
                                 tooltip: video ? t('ভিডিও কল', 'Video call') : t('ভয়েস কল', 'Voice call'),
-                                style: IconButton.styleFrom(backgroundColor: p.brandSoft, foregroundColor: p.brand),
+                                style: IconButton.styleFrom(backgroundColor: p.surface2, foregroundColor: p.text),
                                 icon: Icon(video ? LucideIcons.video : LucideIcons.phone, size: 19),
                                 onPressed: () => _callChat(context, call['conversationId'] as String, video),
                               ),

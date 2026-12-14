@@ -39,7 +39,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variants: Record<Variant, string> = {
   primary:
-    'bg-brand-gradient text-on-brand shadow-[0_10px_30px_-10px_var(--brand)] hover:brightness-110 hover:shadow-[0_14px_34px_-10px_var(--brand)] active:brightness-95',
+    'bg-brand-gradient text-on-brand shadow-[0_4px_14px_-9px_var(--brand)] hover:brightness-105 hover:shadow-soft active:brightness-95',
   secondary: 'bg-surface-2 text-text hover:bg-surface-3',
   outline: 'border border-border-strong bg-surface text-text hover:bg-surface-2',
   ghost: 'text-muted hover:bg-surface-2 hover:text-text',
@@ -118,7 +118,7 @@ export const TextField = forwardRef<HTMLInputElement, FieldProps>(function TextF
       </label>
       <div
         className={clsx(
-          'group flex h-12 items-center gap-2.5 rounded-2xl border bg-surface px-4 transition-all duration-200',
+          'group flex h-12 items-center gap-2.5 rounded-2xl border bg-surface-2 px-4 transition-all duration-200',
           'focus-within:ring-1',
           error
             ? 'border-danger focus-within:border-transparent focus-within:ring-[var(--danger)]'

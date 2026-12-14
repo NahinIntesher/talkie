@@ -183,9 +183,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       bottomNavigationBar: NavigationBarTheme(
         data: NavigationBarThemeData(
           backgroundColor: p.surface,
-          indicatorColor: p.brandSoft,
-          labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(fontSize: 12, fontWeight: s.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w600, color: s.contains(WidgetState.selected) ? p.brand : p.subtle)),
-          iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(color: s.contains(WidgetState.selected) ? p.brand : p.subtle, size: 24)),
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          indicatorColor: Palette.fill[1],
+          labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(fontSize: 12, fontWeight: s.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w500, color: s.contains(WidgetState.selected) ? p.text : p.subtle)),
+          iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(color: s.contains(WidgetState.selected) ? Palette.onBrand : p.subtle, size: 22)),
         ),
         child: NavigationBar(
           selectedIndex: tab,
@@ -193,7 +195,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onDestinationSelected: (i) => setState(() => tab = i),
           destinations: [
             NavigationDestination(
-              icon: Badge(isLabelVisible: unread > 0, label: Text(digits('$unread', prefs)), backgroundColor: p.brand, child: const Icon(LucideIcons.messageCircle)),
+              icon: Badge(isLabelVisible: unread > 0, label: Text(digits('$unread', prefs)), backgroundColor: p.text, textColor: p.bg, child: const Icon(LucideIcons.messageCircle)),
               label: prefs.t('চ্যাট', 'Chats'),
             ),
             NavigationDestination(

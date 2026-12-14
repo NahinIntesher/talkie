@@ -86,7 +86,9 @@ class StatusScreen extends StatelessWidget {
       ]),
       body: RefreshIndicator(
         onRefresh: statuses.load,
-        child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(top: 8, bottom: 120), children: [
+        child: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
+          SliverList.list(children: [
+          const SizedBox(height: 8),
           if (statuses.loadFailed)
             TextButton(onPressed: statuses.load, child: Text(t('স্ট্যাটাস আবার লোড করুন', 'Retry loading statuses'))),
           // "My status" as a card: views and reactions at a glance.
@@ -128,15 +130,18 @@ class StatusScreen extends StatelessWidget {
             ),
           ),
           if (recent.isNotEmpty) _Header(t('সাম্প্রতিক', 'Recent')),
-          // New updates as tall preview cards, like the stories rail in WhatsApp.
+          ]),
           if (recent.isNotEmpty)
-            SizedBox(
-              height: 168,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              sliver: SliverGrid.builder(
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 210,
+                  mainAxisExtent: 182,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                ),
                 itemCount: recent.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
                 itemBuilder: (_, i) => _StoryCard(
                   group: recent[i],
                   name: chat.nameOf(recent[i].ownerId),
@@ -146,10 +151,13 @@ class StatusScreen extends StatelessWidget {
                 ),
               ),
             ),
+          SliverList.list(children: [
           if (viewed.isNotEmpty) _Header(t('দেখা হয়েছে', 'Viewed')),
           ...viewed.map(row),
           if (mutedGroups.isNotEmpty) _Header(t('মিউট করা', 'Muted')),
           ...mutedGroups.map((g) => row(g, dim: true)),
+          const SizedBox(height: 100),
+          ]),
         ]),
       ),
     );
@@ -232,7 +240,6 @@ class _StoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     final item = group.items.firstWhere((i) => !i.viewed, orElse: () => group.items.last);
     final body = item.body ?? const {};
     final attachment = body['attachment'] as Map<String, dynamic>?;
@@ -241,7 +248,7 @@ class _StoryCard extends StatelessWidget {
     final bg = Color(int.tryParse('ff$bgHex', radix: 16) ?? 0xFFD97706);
     final text = body['text'] as String? ?? '';
     return SizedBox(
-      width: 104,
+      width: double.infinity,
       child: Material(
         color: bg,
         borderRadius: BorderRadius.circular(18),
@@ -257,14 +264,14 @@ class _StoryCard extends StatelessWidget {
                 child: Center(child: Text(text, maxLines: 4, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800))),
               ),
             const DecoratedBox(
-              decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.center, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0x99000000)])),
+              decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.center, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xCD000000)])),
             ),
             Positioned(
               top: 8,
               left: 8,
               child: Container(
                 padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: p.brand, width: 2.5)),
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Palette.fill[1], width: 2)),
                 child: Avatar(name: name, url: avatarUrl, size: 30),
               ),
             ),
@@ -272,7 +279,10 @@ class _StoryCard extends StatelessWidget {
               left: 9,
               right: 9,
               bottom: 9,
-              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
+                Text(listTime(group.items.last.time, context.watch<Prefs>()), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12)),
+              ]),
             ),
           ]),
         ),

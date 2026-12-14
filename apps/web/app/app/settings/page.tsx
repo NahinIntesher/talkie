@@ -58,8 +58,8 @@ export default function SettingsPage() {
   ];
   return (
     <div className="flex h-full flex-col md:flex-row">
-      <aside className={clsx('flex-1 overflow-y-auto bg-surface md:w-[300px] md:flex-none md:border-r md:border-border', opened && 'hidden md:block')}>
-        <h1 className="flex h-[4.25rem] items-center px-5 pt-2 text-2xl font-extrabold tracking-tight">{t.settings.title}</h1>
+      <aside className={clsx('flex-1 overflow-y-auto bg-surface md:w-[320px] md:flex-none md:border-r md:border-border', opened && 'hidden md:block')}>
+        <h1 className="flex h-[4.25rem] items-center px-5 pt-2 text-[1.65rem] font-bold tracking-tight">{t.settings.title}</h1>
         {user && (
           <button
             onClick={() => open('profile')}
@@ -79,12 +79,12 @@ export default function SettingsPage() {
               onClick={() => open(item.id)}
               aria-current={section === item.id ? 'page' : undefined}
               className={clsx(
-                'relative flex min-w-0 items-center gap-3 rounded-2xl px-3 py-3.5 text-left text-[0.97rem] font-semibold transition-colors md:px-4 md:py-3 md:text-[0.95rem]',
+                'relative flex min-w-0 items-center gap-3 rounded-2xl px-3 py-3.5 text-left text-[0.97rem] font-medium transition-colors md:px-4 md:py-3 md:text-[0.95rem]',
                 section === item.id ? 'text-text md:text-brand' : 'text-text hover:bg-surface-2 md:text-muted md:hover:text-text',
               )}
             >
               {section === item.id && <motion.span layoutId="settings-active" className="absolute inset-0 hidden rounded-2xl bg-brand-soft md:block" />}
-              <span className={clsx('relative inline-flex size-8 shrink-0 items-center justify-center rounded-[0.6rem] text-white', item.tone)}>
+              <span className={clsx('relative inline-flex size-8 shrink-0 items-center justify-center rounded-xl text-white', item.tone)}>
                 <item.icon className="size-[1.05rem]" aria-hidden />
               </span>
               <span className="relative min-w-0 flex-1 truncate">{item.label}</span>

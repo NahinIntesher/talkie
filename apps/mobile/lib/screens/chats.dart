@@ -383,6 +383,12 @@ class ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
             : [
                 BarButton(icon: LucideIcons.camera, tooltip: t('ক্যামেরা', 'Camera'), onPressed: () => openCameraShare(context)),
                 _HomeMenu(onAction: (action) => _homeAction(chat, action)),
+                if (MediaQuery.sizeOf(context).width >= 355)
+                  IconButton(
+                    tooltip: t('সেটিংস', 'Settings'),
+                    onPressed: () => _homeAction(chat, 'settings'),
+                    icon: Avatar(name: chat.session.user?['displayName'] as String? ?? '', url: chat.session.user?['avatarUrl'] as String?, size: 33),
+                  ),
                 const SizedBox(width: 12),
               ],
       ),
@@ -431,8 +437,8 @@ class ChatsScreenState extends State<ChatsScreen> with WidgetsBindingObserver {
                         selected: filter == key,
                         onSelected: (_) => setState(() => filter = key),
                         showCheckmark: false,
-                        labelStyle: TextStyle(fontWeight: FontWeight.w500, color: filter == key ? p.brand : p.muted),
-                        selectedColor: p.brandSoft,
+                        labelStyle: TextStyle(fontWeight: FontWeight.w500, color: filter == key ? p.bg : p.muted),
+                        selectedColor: p.text,
                         backgroundColor: p.surface2,
                         side: BorderSide.none,
                         shape: const StadiumBorder(),
@@ -547,7 +553,7 @@ class _ChatRow extends StatelessWidget {
             StatusRing(
               userId: selecting || c.isGroup || self ? null : c.peerId,
               onTap: selecting || chat.avatarOf(c) == null ? null : () => showProfilePhoto(context, name: title, url: chat.avatarOf(c)!),
-              child: Avatar(name: title, url: chat.avatarOf(c), size: 54, group: c.isGroup && chat.avatarOf(c) == null),
+              child: Avatar(name: title, url: chat.avatarOf(c), size: 51, group: c.isGroup && chat.avatarOf(c) == null),
             ),
             if (online && !selected)
               Positioned(
@@ -619,7 +625,7 @@ class _TalkieWordmark extends StatelessWidget {
     final color = Theme.of(context).brightness == Brightness.light ? Colors.black : context.palette.text;
     return Text(
       'Talkie',
-      style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -.5, color: color),
+      style: TextStyle(fontSize: 29, fontWeight: FontWeight.w700, letterSpacing: -1.1, color: color),
     );
   }
 }

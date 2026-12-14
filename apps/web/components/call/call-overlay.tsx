@@ -230,7 +230,7 @@ function ActiveCall() {
         className="chat-wallpaper pointer-events-none absolute inset-0 [color-scheme:dark]"
         style={{ ...chatThemeStyle(preset), ...(preset === 'gold' ? { '--chat-doodle': "url('/chat-wallpapers/gold-dark.png')" } : {}) } as React.CSSProperties}
       />
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/65 via-black/15 to-black/70" />
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/65 via-black/5 to-black/70" />
       {/* Header */}
       <div className="absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/70 to-transparent px-4 pt-4 pb-12">
         <div className="mx-auto flex max-w-5xl items-center gap-3">
@@ -274,8 +274,8 @@ function ActiveCall() {
               <VideoTile participant={remotes[0]} name={nameFor(remotes[0])} avatarUrl={avatarFor(remotes[0])} className={clsx('absolute inset-0 !rounded-none', !remotes[0].isCameraEnabled && '!bg-transparent')} />
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <div className="pointer-events-none absolute size-[34rem] max-w-full rounded-full bg-amber-500/15 blur-3xl" />
-                <div className="pointer-events-none absolute right-[10%] bottom-[8%] size-[24rem] max-w-full rounded-full bg-indigo-500/15 blur-3xl" />
+                <div className="pointer-events-none absolute size-[34rem] max-w-full rounded-full bg-amber-500/5 blur-3xl" />
+                <div className="pointer-events-none absolute right-[10%] bottom-[8%] size-[24rem] max-w-full rounded-full bg-indigo-500/5 blur-3xl" />
                 <motion.div animate={phase === 'outgoing' ? { scale: [1, 1.04, 1] } : {}} transition={{ repeat: Infinity, duration: 1.6 }} className="rounded-full border-2 border-amber-400/20 p-4">
                   <div className="rounded-full border-2 border-amber-400/30 p-2.5">
                     <Avatar name={title} src={conversation?.group?.avatarUrl ?? chat.profiles[others[0]?.userId ?? '']?.avatarUrl} size={144} className="shadow-2xl" />
@@ -297,7 +297,7 @@ function ActiveCall() {
 
       {/* Controls */}
       <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center bg-gradient-to-t from-black/70 to-transparent px-3 pt-12 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <div className="flex max-w-full items-start gap-1 overflow-x-auto rounded-[1.75rem] border border-white/10 bg-[#0f1a20]/85 px-2 pt-3.5 pb-3 backdrop-blur-xl sm:gap-2 sm:px-3">
+        <div className="flex max-w-full items-start gap-1 overflow-x-auto rounded-[1.75rem] border border-white/10 bg-[#202327]/90 px-2 pt-3.5 pb-3 backdrop-blur-xl sm:gap-2 sm:px-3">
           <AudioOutputButton room={session.room} caption={locale === 'bn' ? 'অডিও' : 'Audio'} className="inline-flex size-12 items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20" />
           <Control label={session.camOn ? t.cameraOff : t.cameraOn} caption={locale === 'bn' ? 'ভিডিও' : 'Video'} active={session.camOn} onClick={() => void toggleCamera()}>
             {session.camOn ? <Video className="size-5" /> : <VideoOff className="size-5" />}

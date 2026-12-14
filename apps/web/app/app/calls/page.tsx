@@ -94,7 +94,7 @@ export default function CallsPage() {
         </div>
         <div className="flex gap-2 px-4 pt-2 pb-3" role="tablist">
           {(['all', 'missed'] as const).map((value) => (
-            <button key={value} role="tab" aria-selected={filter === value} onClick={() => setFilter(value)} className={clsx('h-8 rounded-full px-3.5 text-sm font-semibold', filter === value ? 'bg-brand-soft text-brand' : 'bg-surface-2 text-muted hover:text-text')}>
+            <button key={value} role="tab" aria-selected={filter === value} onClick={() => setFilter(value)} className={clsx('h-8 rounded-full px-3.5 text-sm font-semibold', filter === value ? 'bg-text text-bg' : 'bg-surface-2 text-muted hover:text-text')}>
               {t[value]}
             </button>
           ))}

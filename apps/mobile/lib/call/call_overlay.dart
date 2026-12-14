@@ -707,7 +707,7 @@ class _CallScreenState extends State<_CallScreen> {
             ),
             const SizedBox(height: 7),
             Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Color(0xFFB2C2CB), fontSize: 11.5, fontWeight: FontWeight.w700)),
+                style: const TextStyle(color: Color(0xFFB2C2CB), fontSize: 11.5, fontWeight: FontWeight.w500)),
           ]),
         );
 
@@ -795,7 +795,7 @@ class _CallScreenState extends State<_CallScreen> {
                             const Icon(LucideIcons.lock, size: 12, color: Color(0xFFCFE0E8)),
                             const SizedBox(width: 6),
                             Text(t('এন্ড-টু-এন্ড এনক্রিপ্টেড', 'End-to-end encrypted'),
-                                style: const TextStyle(color: Color(0xFFCFE0E8), fontSize: 11.5, fontWeight: FontWeight.w700)),
+                                style: const TextStyle(color: Color(0xFFCFE0E8), fontSize: 11.5, fontWeight: FontWeight.w500)),
                           ]),
                         ),
                       ),
@@ -851,7 +851,7 @@ class _CallScreenState extends State<_CallScreen> {
                   margin: const EdgeInsets.fromLTRB(12, 0, 12, 14),
                   padding: const EdgeInsets.fromLTRB(6, 16, 6, 14),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF0F1A20).withValues(alpha: 0.82),
+                    color: const Color(0xFF202327).withValues(alpha: 0.82),
                     borderRadius: BorderRadius.circular(30),
                     border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
                   ),
@@ -949,7 +949,7 @@ class _PersonCard extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.fromLTRB(8, 14, 8, 6),
               decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black54])),
-              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w500)),
             ),
           ),
         ]),
@@ -975,7 +975,7 @@ class CallBackdrop extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xA6000000), Color(0x26000000), Color(0x26000000), Color(0xB3000000)],
+            colors: [Color(0xA6000000), Color(0x10000000), Color(0x10000000), Color(0xB3000000)],
             stops: [0, 0.32, 0.62, 1],
           ),
         ),

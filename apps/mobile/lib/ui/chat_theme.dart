@@ -169,7 +169,7 @@ enum ChatThemePreset {
           ? (dark ? Colors.white : const Color(0xff634020))
           : ink,
       inset: (this == gold && dark ? Colors.black : ink).withValues(alpha: .06),
-      incoming: dark ? const Color(0xff20272b) : Colors.white,
+      incoming: dark ? const Color(0xff282b2f) : Colors.white,
       doodle: this == gold
           ? (dark ? 'gold-dark' : 'gold-light')
           : (doodle ? name : null),
@@ -223,6 +223,8 @@ Future<void> showChatThemePicker(
     isScrollControlled: true,
     builder: (sheet) {
       final brightness = Theme.of(sheet).brightness;
+      final active = current == null ? inherited : ChatThemePreset.resolve(current);
+      final colors = active.colors(brightness);
       return SafeArea(
         child: ConstrainedBox(
           constraints: BoxConstraints(
@@ -239,6 +241,24 @@ Future<void> showChatThemePicker(
                 style: Theme.of(sheet).textTheme.titleLarge,
               ),
               const SizedBox(height: 12),
+              Container(
+                decoration: chatWallpaper(colors).copyWith(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _SampleBubble(t('আজ দেখা হবে?', 'See you today?'), colors.incoming),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: _SampleBubble(t('হ্যাঁ, বিকেল পাঁচটায়', 'Yes, at 5 pm'), colors.bubble, colors.ink),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
               if (conversation != null)
                 ListTile(
                   leading: const Icon(Icons.refresh),
@@ -289,6 +309,21 @@ Future<void> showChatThemePicker(
       chosen == 'default' ? null : chosen,
     );
   }
+}
+
+class _SampleBubble extends StatelessWidget {
+  const _SampleBubble(this.text, this.fill, [this.ink]);
+
+  final String text;
+  final Color fill;
+  final Color? ink;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(14)),
+    child: Text(text, style: TextStyle(color: ink)),
+  );
 }
 
 class _ChatSwatch extends StatelessWidget {

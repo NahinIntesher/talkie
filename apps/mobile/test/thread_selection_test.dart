@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:provider/provider.dart';
+import 'package:talkie/call/call_overlay.dart' show CallBackdrop;
 import 'package:talkie/call/calls.dart';
 import 'package:talkie/chat/chat.dart';
 import 'package:talkie/chat/emoji.dart';
@@ -163,6 +164,31 @@ class _TestStatuses extends Statuses {
 
 void main() {
   setUpAll(() => initializeDateFormatting('en'));
+
+  testWidgets('call wallpaper follows the chat doodle and falls back to the default', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final prefs = Prefs();
+    await prefs.setChatTheme('1', null, 'river');
+    await prefs.setChatTheme('1', '10', 'orbit');
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<Chat>(create: (_) => _TestChat()),
+        ChangeNotifierProvider<Prefs>.value(value: prefs),
+      ],
+      child: const MaterialApp(home: CallBackdrop(conversationId: '10')),
+    ));
+
+    void expectWallpaper(ChatThemePreset preset) {
+      final expected = chatWallpaper(preset.colors(Brightness.dark));
+      expect(find.byWidgetPredicate((widget) =>
+          widget is DecoratedBox && widget.decoration == expected), findsOneWidget);
+    }
+
+    expectWallpaper(ChatThemePreset.orbit);
+    await prefs.setChatTheme('1', '10', null);
+    await tester.pump();
+    expectWallpaper(ChatThemePreset.river);
+  });
 
   test('social preview only trusts the matching HTTPS provider and video identifiers', () {
     const reel = 'https://www.facebook.com/reel/2202394560311119/';

@@ -100,6 +100,10 @@ export function ChatThemePicker({ user, conversation, onSelect }: { user: string
 
   return (
     <div className="space-y-3">
+      <div className="chat-wallpaper flex flex-col gap-2 rounded-2xl p-4 text-sm" style={chatThemeStyle(preset)} aria-hidden>
+        <span className="chat-bubble-in self-start rounded-2xl bg-[var(--message-fill)] px-3 py-2">{locale === 'bn' ? 'আজ দেখা হবে?' : 'See you today?'}</span>
+        <span className="self-end rounded-2xl bg-[var(--bubble-out)] px-3 py-2 text-[color:var(--bubble-out-text)]">{locale === 'bn' ? 'হ্যাঁ, বিকেল পাঁচটায়' : 'Yes, at 5 pm'}</span>
+      </div>
       {conversation && (
         <button type="button" aria-pressed={selected === null} onClick={() => choose(null)} className="flex w-full items-center justify-between rounded-xl border border-border px-3 py-2.5 text-left font-semibold hover:bg-surface-2">
           {locale === 'bn' ? 'ডিফল্ট থিম ব্যবহার করুন' : 'Use default theme'}

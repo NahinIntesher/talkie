@@ -89,7 +89,7 @@ export function ConversationList({
         <SelectionBar count={selected.length} items={actions.items(selected, { all: visibleIds })} onCancel={clearSelection} moreLabel={actions.moreLabel} cancelLabel={s.cancel} />
       ) : (
         <div className="flex h-[4.25rem] items-center justify-between px-5 pt-2">
-          <h1 className="text-2xl font-bold tracking-tight"><span className="talkie-home-wordmark">Talkie</span><span className="sr-only"> · {t.app.chats}</span></h1>
+          <h1 className="text-[1.8rem] font-bold tracking-[-0.04em]"><span className="talkie-home-wordmark">Talkie</span><span className="sr-only"> · {t.app.chats}</span></h1>
           <div className="flex items-center gap-1">
             <ConnectionBadge />
             <IconButton label={locale === 'bn' ? 'তারকাচিহ্নিত বার্তা' : 'Starred messages'} onClick={() => setStarred(true)}>
@@ -103,7 +103,7 @@ export function ConversationList({
       )}
 
       <div className="px-4 pt-2">
-        <label className="flex h-11 items-center gap-2.5 rounded-xl bg-surface-2 px-4 transition focus-within:bg-surface focus-within:ring-1 focus-within:ring-[var(--ring-field)]">
+        <label className="flex h-11 items-center gap-2.5 rounded-2xl bg-surface-2 px-4 transition focus-within:bg-surface focus-within:ring-1 focus-within:ring-[var(--ring-field)]">
           <Search className="size-[1.1rem] text-subtle" aria-hidden />
           <span className="sr-only">{s.searchChats}</span>
           <input
@@ -132,7 +132,7 @@ export function ConversationList({
             onClick={() => setFilter(value)}
             className={clsx(
               'h-8 shrink-0 rounded-full px-3.5 text-sm font-medium transition-colors',
-              filter === value ? 'bg-brand-soft text-brand' : 'bg-surface-2 text-muted hover:text-text',
+              filter === value ? 'bg-text text-bg' : 'bg-surface-2 text-muted hover:text-text',
             )}
           >
             {value === 'archived' ? `${s.archived} · ${archivedCount}` : s[value]}

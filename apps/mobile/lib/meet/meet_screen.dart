@@ -510,7 +510,7 @@ class _MeetScreenState extends State<MeetScreen> {
 
     // One of the card's actions: equal width, side by side, the label shrinking to fit narrow phones.
     Widget action(IconData icon, String label, VoidCallback onTap, {Color? fill, Color? ink}) => Material(
-          color: fill ?? p.surface2,
+          color: fill ?? p.surface,
           borderRadius: BorderRadius.circular(14),
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
@@ -524,7 +524,7 @@ class _MeetScreenState extends State<MeetScreen> {
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(icon, size: 16, color: ink ?? p.text),
                     const SizedBox(width: 6),
-                    Text(label, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: ink ?? p.text)),
+                    Text(label, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: ink ?? p.text)),
                   ]),
                 ),
               ),
@@ -579,10 +579,10 @@ class _MeetScreenState extends State<MeetScreen> {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Material(
-                color: live ? Color.alphaBlend(p.success.withValues(alpha: 0.07), p.surface) : p.surface,
+                color: live ? p.brandSoft : p.surface2,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(18),
-                  side: BorderSide(color: live ? p.success.withValues(alpha: 0.45) : p.border),
+                  side: BorderSide.none,
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
@@ -597,7 +597,7 @@ class _MeetScreenState extends State<MeetScreen> {
                         width: 42,
                         height: 42,
                         decoration: BoxDecoration(
-                          color: live ? p.success : (when != null ? p.brandSoft : p.surface2),
+                          color: live ? Palette.fill[1] : p.surface,
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Icon(
@@ -609,10 +609,10 @@ class _MeetScreenState extends State<MeetScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                          Text(_title(m), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, height: 1.25, color: p.text)),
+                          Text(_title(m), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: live ? 18 : 16, height: 1.25, color: p.text)),
                           const SizedBox(height: 3),
                           Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: live ? p.success : p.subtle, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                              style: TextStyle(color: p.subtle, fontWeight: FontWeight.w500, fontSize: 12.5)),
                           if ((m['title'] as String?)?.isNotEmpty == true) ...[
                             const SizedBox(height: 2),
                             Text(m['code'] as String, maxLines: 1, style: TextStyle(color: p.subtle, fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 0.3)),
@@ -625,7 +625,7 @@ class _MeetScreenState extends State<MeetScreen> {
                     Row(children: [
                       if (live || recentlyJoined) ...[
                         Expanded(child: action(LucideIcons.video, t('যোগ দিন', 'Join'), () => open(m['code'] as String),
-                          fill: live ? p.success : p.brandSoft, ink: live ? const Color(0xFF04150C) : p.brand)),
+                          fill: Palette.fill[1], ink: Palette.onBrand)),
                         const SizedBox(width: 8),
                       ],
                       Expanded(
@@ -672,7 +672,7 @@ class _MeetScreenState extends State<MeetScreen> {
                 [if (host != null) chat.nameOf(host), if (live) t('চলছে', 'Live now') else if (when != null) '${listTime(when, prefs)} · ${clock(when, prefs)}'].join(' · '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: live ? p.success : p.subtle, fontWeight: FontWeight.w700, fontSize: 12.5),
+                style: TextStyle(color: p.subtle, fontWeight: FontWeight.w500, fontSize: 12.5),
               ),
             ]),
           ),

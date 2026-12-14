@@ -29,21 +29,21 @@ class Palette {
 
   /// Text and icons on the gold gradient fills.
   static const onBrand = Color(0xFF1F1300);
-  static const fill = [Color(0xFFFCC93A), Color(0xFFF59E0B), Color(0xFFE08A0B)];
+  static const fill = [Color(0xFFFFCF58), Color(0xFFFFC437), Color(0xFFFFB51D)];
 
   static const light = Palette(
     bg: Color(0xFFFFFFFF),
     surface: Color(0xFFFFFFFF),
-    surface2: Color(0xFFF1F3F8),
-    surface3: Color(0xFFE8EBF2),
-    border: Color(0xFFE6E8ED),
-    text: Color(0xFF202432),
-    muted: Color(0xFF586174),
-    subtle: Color(0xFF5F697C),
-    brand: Color(0xFFB45309),
+    surface2: Color(0xFFF5F5F6),
+    surface3: Color(0xFFEDEDEF),
+    border: Color(0xFFEAEAEC),
+    text: Color(0xFF191B20),
+    muted: Color(0xFF60626C),
+    subtle: Color(0xFF676973),
+    brand: Color(0xFF945100),
     brand2: Color(0xFFD97706),
     accent: Color(0xFFEA580C),
-    brandSoft: Color(0xFFFFEFBB),
+    brandSoft: Color(0xFFFFF2CF),
     success: Color(0xFF12A150),
     danger: Color(0xFFDC2645),
     bubbleOut: Color(0xFFFFBC00),
@@ -53,18 +53,18 @@ class Palette {
 
   /// Neutral charcoal backgrounds shared with the web app.
   static const dark = Palette(
-    bg: Color(0xFF0D1215),
-    surface: Color(0xFF101619),
-    surface2: Color(0xFF20272B),
-    surface3: Color(0xFF2A3338),
-    border: Color(0xFF242C30),
-    text: Color(0xFFEDF1F3),
-    muted: Color(0xFFA7B1B6),
-    subtle: Color(0xFF9AA5AA),
+    bg: Color(0xFF181A1D),
+    surface: Color(0xFF1C1E21),
+    surface2: Color(0xFF282B2F),
+    surface3: Color(0xFF33363B),
+    border: Color(0xFF34373B),
+    text: Color(0xFFF6F6F7),
+    muted: Color(0xFFB6BBC5),
+    subtle: Color(0xFFABB0BA),
     brand: Color(0xFFFBBF24),
-    brand2: Color(0xFFF59E0B),
+    brand2: Color(0xFFFFC437),
     accent: Color(0xFFFB923C),
-    brandSoft: Color(0xFF332910),
+    brandSoft: Color(0xFF493918),
     success: Color(0xFF3FD08A),
     danger: Color(0xFFFF6F86),
     bubbleOut: Color(0xFF956C13),
@@ -103,7 +103,21 @@ ThemeData buildTheme(Brightness brightness, {required bool bangla, String? font}
       bodyMedium: text.bodyMedium?.copyWith(fontSize: 15, fontWeight: FontWeight.w400, letterSpacing: 0),
       bodySmall: text.bodySmall?.copyWith(letterSpacing: 0),
     ),
-    appBarTheme: AppBarTheme(systemOverlayStyle: _bars(brightness), backgroundColor: p.bg, toolbarHeight: 64, foregroundColor: p.text, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleLarge?.copyWith(fontSize: 23, fontWeight: FontWeight.w600, letterSpacing: bangla ? 0 : -0.4, height: 1.25, leadingDistribution: TextLeadingDistribution.even)),
+    appBarTheme: AppBarTheme(systemOverlayStyle: _bars(brightness), backgroundColor: p.bg, toolbarHeight: 64, foregroundColor: p.text, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleLarge?.copyWith(fontSize: 21, fontWeight: FontWeight.w600, letterSpacing: bangla ? 0 : -0.4, height: 1.25, leadingDistribution: TextLeadingDistribution.even)),
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
+      backgroundColor: Palette.fill[1],
+      foregroundColor: Palette.onBrand,
+      minimumSize: const Size(64, 46),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+    )),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
+      foregroundColor: p.text,
+      side: BorderSide(color: p.border),
+      minimumSize: const Size(64, 46),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+    )),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(elevation: 3, highlightElevation: 5),
     dividerTheme: DividerThemeData(color: p.border, thickness: 1, space: 1),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -116,7 +130,7 @@ ThemeData buildTheme(Brightness brightness, {required bool bangla, String? font}
       hintStyle: TextStyle(color: p.subtle, fontWeight: FontWeight.w400),
     ),
     snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: p.text, contentTextStyle: TextStyle(color: p.bg, fontWeight: FontWeight.w600), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-    bottomSheetTheme: BottomSheetThemeData(backgroundColor: p.surface, showDragHandle: true, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28)))),
+    bottomSheetTheme: BottomSheetThemeData(backgroundColor: p.surface, surfaceTintColor: Colors.transparent, showDragHandle: true, dragHandleColor: p.surface3, dragHandleSize: const Size(40, 4), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28)))),
     dialogTheme: DialogThemeData(backgroundColor: p.surface, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26))),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {TargetPlatform.android: PredictiveBackPageTransitionsBuilder()}),
   );

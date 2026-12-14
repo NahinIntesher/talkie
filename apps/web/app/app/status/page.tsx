@@ -134,7 +134,7 @@ export default function StatusPage() {
     <div className="flex h-full">
       <section className="flex h-full w-full flex-col border-r border-border bg-surface md:w-[380px] lg:w-[420px]">
         <div className="flex h-[4.25rem] shrink-0 items-center justify-between px-5 pt-2">
-          <h1 className="text-2xl font-extrabold tracking-tight">{t.title}</h1>
+          <h1 className="text-[1.65rem] font-bold tracking-tight">{t.title}</h1>
           <div className="flex gap-1">
             <IconButton label={t.text} onClick={() => setComposer('text')}>
               <Pencil className="size-5" />
@@ -196,9 +196,11 @@ export default function StatusPage() {
           </button>
 
           {!!recent.length && <ListTitle>{t.recent}</ListTitle>}
+          {recent.length > 0 && <div className="grid grid-cols-2 gap-2.5 px-2 py-1">
           {recent.map((group) => (
             <OwnerRow key={group.ownerId} ownerId={group.ownerId} items={group.items} onOpen={() => setViewing({ ownerId: group.ownerId, index: Math.max(0, group.items.findIndex((i) => !i.viewed)) })} />
           ))}
+          </div>}
           {!!seen.length && <ListTitle>{t.viewed}</ListTitle>}
           {seen.map((group) => (
             <OwnerRow key={group.ownerId} ownerId={group.ownerId} items={group.items} onOpen={() => setViewing({ ownerId: group.ownerId, index: 0 })} />
@@ -319,10 +321,26 @@ function OwnerRow({ ownerId, items, onOpen, muted = false }: { ownerId: string; 
   const chat = useChat();
   const profile = chat.profiles[ownerId];
   const name = nameOf(chat, ownerId);
+  const fresh = muted ? undefined : items.find((item) => !item.viewed);
+  const preview = embeddedThumb(fresh?.body?.attachment?.thumb);
   const label = muted ? (locale === 'bn' ? 'আনমিউট করুন' : 'Unmute') : locale === 'bn' ? 'মিউট করুন' : 'Mute';
   return (
-    <div className={clsx('group flex items-center rounded-2xl transition-colors hover:bg-surface-2', muted && 'opacity-60')}>
-      <button onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left">
+    <div className={clsx('group', fresh ? 'relative overflow-hidden rounded-[1.25rem] text-white' : 'flex items-center rounded-2xl transition-colors hover:bg-surface-2', muted && 'opacity-60')}>
+      {fresh ? (
+        <button onClick={onOpen} className="relative flex h-46 w-full flex-col justify-between overflow-hidden p-3 text-left"
+          style={{ backgroundColor: fresh.body?.background ?? '#674728' }}>
+          {preview && <img src={preview} alt="" className="absolute inset-0 size-full object-cover transition-transform group-hover:scale-105" />}
+          <span className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/80" />
+          <span className="relative rounded-full p-0.5 ring-2 ring-[var(--fill-2)]">
+            <Avatar name={name} src={profile?.avatarUrl} size={32} />
+          </span>
+          {!preview && <span className="relative line-clamp-3 w-full text-center text-sm font-medium wrap-anywhere">{fresh.body?.text}</span>}
+          <span className="relative w-full">
+            <span className="block truncate text-sm font-semibold">{name}</span>
+            <span className="block text-xs text-white/90">{timeOf(items.at(-1)!.createdAt, locale)}</span>
+          </span>
+        </button>
+      ) : <button onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left">
         <StatusRing count={items.length} viewed={items.filter((i) => i.viewed).length} size={56}>
           <Avatar name={name} src={profile?.avatarUrl} size={48} />
         </StatusRing>
@@ -330,11 +348,11 @@ function OwnerRow({ ownerId, items, onOpen, muted = false }: { ownerId: string; 
           <span className="block truncate font-semibold">{name}</span>
           <span className="block text-sm text-muted">{timeOf(items.at(-1)!.createdAt, locale)}</span>
         </span>
-      </button>
+      </button>}
       <Menu
         label={label}
         trigger={(props) => (
-          <button type="button" aria-label={locale === 'bn' ? 'আরও' : 'More'} {...props} className="mr-2 inline-flex size-9 shrink-0 items-center justify-center rounded-full text-subtle transition-colors hover:bg-surface-3 hover:text-text">
+          <button type="button" aria-label={locale === 'bn' ? 'আরও' : 'More'} {...props} className={clsx('inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-colors', fresh ? 'absolute top-2 right-2 bg-black/40 text-white hover:bg-black/60' : 'mr-2 text-subtle hover:bg-surface-3 hover:text-text')}>
             <MoreVertical className="size-4" aria-hidden />
           </button>
         )}

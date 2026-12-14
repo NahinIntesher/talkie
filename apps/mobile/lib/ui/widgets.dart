@@ -164,7 +164,7 @@ class PageTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: EdgeInsets.only(top: _bangla.hasMatch(text) ? 5 : 0),
-        child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+        child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: _bangla.hasMatch(text) ? 0 : -0.8)),
       );
 }
 
@@ -175,7 +175,7 @@ class SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
-        child: Text(text.toUpperCase(), style: TextStyle(fontSize: 12.5, letterSpacing: 0, fontWeight: FontWeight.w600, color: context.palette.subtle)),
+        child: Text(text, style: TextStyle(fontSize: 12.5, letterSpacing: 0, fontWeight: FontWeight.w600, color: context.palette.subtle)),
       );
 }
 
@@ -268,7 +268,7 @@ class GradientButton extends StatelessWidget {
       duration: const Duration(milliseconds: 200),
       opacity: enabled ? 1 : 0.55,
       child: DecoratedBox(
-        decoration: BoxDecoration(gradient: p.gradient, borderRadius: radius, boxShadow: [if (enabled) BoxShadow(color: p.brand.withValues(alpha: 0.35), blurRadius: 24, offset: const Offset(0, 10))]),
+        decoration: BoxDecoration(gradient: p.gradient, borderRadius: radius, boxShadow: [if (enabled) BoxShadow(color: p.brand.withValues(alpha: 0.16), blurRadius: 14, offset: const Offset(0, 5))]),
         child: Material(
           color: Colors.transparent,
           child: InkWell(

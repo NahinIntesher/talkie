@@ -640,7 +640,7 @@ class _ComposerState extends State<Composer> {
     final prefs = context.read<Prefs>();
     final hasText = text.text.trim().isNotEmpty;
     final quoted = widget.editing ?? widget.replyTo;
-    final shadow = [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 12, offset: const Offset(0, 3))];
+    final shadow = [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 9, offset: const Offset(0, 3))];
     final mentions = emoji || recording ? const <String>[] : _mentionCandidates();
     return PopScope(
       canPop: !emoji || widget.selecting,
@@ -779,7 +779,7 @@ class _ComposerState extends State<Composer> {
                   duration: const Duration(milliseconds: 180),
                   width: 48,
                   height: 48,
-                  decoration: BoxDecoration(gradient: p.gradient, shape: BoxShape.circle, boxShadow: [BoxShadow(color: p.brand.withValues(alpha: 0.35), blurRadius: 14, offset: const Offset(0, 5))]),
+                  decoration: BoxDecoration(gradient: p.gradient, shape: BoxShape.circle, boxShadow: [BoxShadow(color: p.brand.withValues(alpha: 0.16), blurRadius: 12, offset: const Offset(0, 5))]),
                   child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 160),
                     transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
