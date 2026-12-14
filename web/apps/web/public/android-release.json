@@ -1,0 +1,22 @@
+{
+  "version": 4070,
+  "versionName": "0.1.20",
+  "minimumSupportedBuild": 4070,
+  "sizeBytes": 67431319,
+  "sha256": "0e25a7c7b3e17d1fdedc649cbda3a0fd7c29259694fe860ca131096444e74eff",
+  "abis": [
+    "armeabi-v7a",
+    "arm64-v8a",
+    "x86_64"
+  ],
+  "notes": {
+    "en": [
+      "Open Facebook videos and Reels directly in the in-app player",
+      "See read receipts more clearly with a deeper blue in light mode"
+    ],
+    "bn": [
+      "অ্যাপের প্লেয়ারে সরাসরি Facebook ভিডিও ও রিল দেখুন",
+      "লাইট মোডে মেসেজ দেখার ডাবল টিক এখন একটু গাঢ় নীল"
+    ]
+  }
+}

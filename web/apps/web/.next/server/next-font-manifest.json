@@ -1,0 +1,24 @@
+{
+  "app": {
+    "[project]/apps/web/app/_not-found/page": [],
+    "[project]/apps/web/app/app/admin/audit/page": [],
+    "[project]/apps/web/app/app/admin/page": [],
+    "[project]/apps/web/app/app/admin/reports/page": [],
+    "[project]/apps/web/app/app/admin/users/[id]/page": [],
+    "[project]/apps/web/app/app/admin/users/page": [],
+    "[project]/apps/web/app/app/calls/page": [],
+    "[project]/apps/web/app/app/meet/page": [],
+    "[project]/apps/web/app/app/page": [],
+    "[project]/apps/web/app/app/settings/page": [],
+    "[project]/apps/web/app/app/status/page": [],
+    "[project]/apps/web/app/join/[code]/page": [],
+    "[project]/apps/web/app/meet/[code]/page": [],
+    "[project]/apps/web/app/page": [],
+    "[project]/apps/web/app/signin/page": [],
+    "[project]/apps/web/app/update/page": [],
+    "[project]/apps/web/app/video-player/page": []
+  },
+  "appUsingSizeAdjust": true,
+  "pages": {},
+  "pagesUsingSizeAdjust": false
+}
